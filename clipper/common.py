@@ -41,6 +41,15 @@ def db():
         id integer primary key autoincrement, video_id text, start real, "end" real,
         title text, description text, file text, youtube_id text, publish_at text,
         created_at text)""")
+    con.execute("""create table if not exists uploads(
+        id integer primary key autoincrement, clip_id integer, platform text, remote_id text,
+        url text, status text, error text, created_at text)""")
+    # older databases: copy YouTube ids that were stored on the clip row
+    con.execute("""insert into uploads(clip_id, platform, remote_id, url, status, created_at)
+        select id, 'youtube', youtube_id, 'https://youtube.com/shorts/' || youtube_id, 'ok', created_at
+        from clips where youtube_id is not null and youtube_id != '' and id not in
+        (select clip_id from uploads where platform = 'youtube')""")
+    con.commit()
     return con
 
 

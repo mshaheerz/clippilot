@@ -1,6 +1,6 @@
-"""Upload to YouTube with the YouTube Data API (OAuth)."""
+"""YouTube Shorts via the YouTube Data API (OAuth, token in data/youtube_token.json)."""
 from pathlib import Path
-from .common import ROOT, log
+from ..common import ROOT, log
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 SECRET = ROOT / "client_secret.json"
@@ -27,7 +27,7 @@ def get_service():
     return build("youtube", "v3", credentials=creds)
 
 
-def upload(file: Path, title, description, tags, category_id, privacy, publish_at=None):
+def upload_video(file: Path, title, description, tags, category_id, privacy, publish_at=None):
     from googleapiclient.http import MediaFileUpload
     yt = get_service()
     status = {"privacyStatus": privacy, "selfDeclaredMadeForKids": False}
@@ -43,3 +43,21 @@ def upload(file: Path, title, description, tags, category_id, privacy, publish_a
         _, resp = req.next_chunk()
     log.info("uploaded https://youtube.com/shorts/%s", resp["id"])
     return resp["id"]
+
+
+def upload(clip_file, meta, cfg):
+    """Common platform interface -> {id, url}. meta may carry publish_at (scheduled publish)."""
+    tags = list(cfg.get("default_tags", [])) + meta.get("moment", {}).get("hashtags", [])
+    title = meta["title"] if "#shorts" in meta["title"].lower() else meta["title"][:90] + " #shorts"
+    yid = upload_video(Path(clip_file), title, meta["description"], tags, cfg.get("category_id", "24"),
+                       cfg.get("privacy", "private"), meta.get("publish_at"))
+    return {"id": yid, "url": f"https://youtube.com/shorts/{yid}"}
+
+
+def connect():
+    get_service()
+    return "YouTube connected."
+
+
+def status():
+    return (True, "connected") if TOKEN.exists() else (False, "not set up")

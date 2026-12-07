@@ -1,11 +1,14 @@
 # Roadmap
 
-## More platforms (planned)
+## More platforms (done)
 
-Post the same clip to **Instagram Reels**, **TikTok** and **Facebook Reels** as well as YouTube
-Shorts. Finding, clipping and uploading are separate steps, so each platform is one more uploader
-with its own on/off switch in the control panel. Each needs its own official API access
-(Meta Graph API for Instagram/Facebook, TikTok Content Posting API).
+Clips can now go to **Instagram Reels**, **Facebook Page Reels** and **TikTok** as well as YouTube
+Shorts, each with its own on/off switch (see [Instagram + Facebook](INSTAGRAM-FACEBOOK-SETUP.md),
+[TikTok](TIKTOK-SETUP.md)). Next steps here:
+
+- TikTok audit so posts can be public (until then TikTok only allows private `SELF_ONLY` posts).
+- Spread Instagram/Facebook/TikTok posts over the day like YouTube's `publish_spacing_hours`.
+- Retry a failed platform post on the next run.
 
 ## Phone control (planned)
 

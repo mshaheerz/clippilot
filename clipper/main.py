@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso
-from . import discover, media, ai
+from . import discover, media, ai, platforms
 
 
 def build_description(clip, v):
@@ -90,25 +90,42 @@ def run(args):
         log.error("no clips produced")
         return 1
 
-    if cfg.get("upload") and not args.no_upload:
-        from . import upload
-        spacing = cfg.get("publish_spacing_hours", 6)
-        for i, meta in enumerate(made):
-            publish_at = None
-            if i > 0 and cfg["privacy"] == "public":
-                t = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=spacing * i)
-                publish_at = t.strftime("%Y-%m-%dT%H:%M:%SZ")
-            tags = list(cfg.get("default_tags", [])) + meta["moment"].get("hashtags", [])
-            title = meta["title"] if "#shorts" in meta["title"].lower() else meta["title"][:90] + " #shorts"
-            yid = upload.upload(__import__("pathlib").Path(meta["file"]), title, meta["description"],
-                                tags, cfg["category_id"], cfg["privacy"], publish_at)
-            meta["youtube_id"], meta["publish_at"] = yid, publish_at
     for meta in made:
-        con.execute("insert into clips(video_id,start,\"end\",title,description,file,youtube_id,publish_at,created_at)"
-                    " values(?,?,?,?,?,?,?,?,?)",
-                    (meta["source"]["id"], meta["moment"]["start"], meta["moment"]["end"], meta["title"],
-                     meta["description"], meta["file"], meta.get("youtube_id"), meta.get("publish_at"), now_iso()))
+        cur = con.execute("insert into clips(video_id,start,\"end\",title,description,file,youtube_id,publish_at,"
+                          "created_at) values(?,?,?,?,?,?,?,?,?)",
+                          (meta["source"]["id"], meta["moment"]["start"], meta["moment"]["end"], meta["title"],
+                           meta["description"], meta["file"], None, None, now_iso()))
+        meta["clip_id"] = cur.lastrowid
     con.commit()
+
+    names = platforms.enabled(cfg) if cfg.get("upload", True) and not args.no_upload else []
+    if names:
+        log.info("posting to: %s", ", ".join(names))
+    else:
+        log.info("posting is off (--no-upload, upload: false, or no platform enabled)")
+    spacing = cfg.get("publish_spacing_hours", 6)
+    for i, meta in enumerate(made):
+        if not names:
+            break
+        meta["publish_at"] = None
+        if i > 0 and cfg.get("privacy") == "public":  # YouTube: schedule later clips of the day
+            t = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=spacing * i)
+            meta["publish_at"] = t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def record(name, res, err, meta=meta):
+            con.execute("insert into uploads(clip_id,platform,remote_id,url,status,error,created_at)"
+                        " values(?,?,?,?,?,?,?)",
+                        (meta["clip_id"], name, res and res.get("id"), res and res.get("url"),
+                         "ok" if res else "failed", err, now_iso()))
+            if name == "youtube" and res:
+                con.execute("update clips set youtube_id=?, publish_at=? where id=?",
+                            (res["id"], meta["publish_at"], meta["clip_id"]))
+            con.commit()
+
+        meta["posted"] = platforms.post_all(meta["file"], meta, cfg, names, record)
+        ok = [n for n, r in meta["posted"].items() if r["status"] == "ok"]
+        log.info("clip %s: posted to %s; failed: %s", meta["title"], ", ".join(ok) or "none",
+                 ", ".join(n for n in meta["posted"] if n not in ok) or "none")
     log.info("done: %d clip(s)", len(made))
     return 0
 
@@ -120,13 +137,27 @@ def main():
     p.add_argument("--video", help="use this YouTube URL instead of searching")
     p.add_argument("--keep", action="store_true", help="keep work files")
     p.add_argument("--login", action="store_true", help="only connect your YouTube account")
+    p.add_argument("--connect-meta", action="store_true",
+                   help="connect Instagram + Facebook Page (paste a Graph API Explorer token)")
+    p.add_argument("--connect-tiktok", action="store_true", help="connect TikTok (opens a browser login)")
     p.add_argument("--catch-up", metavar="HH:MM",
                    help="(used by the Linux/macOS @reboot job) run only if today's HH:MM run was missed")
     a = p.parse_args()
-    if a.login:
-        from . import upload
-        upload.get_service()
-        print("YouTube connected.")
+    if a.login or a.connect_meta or a.connect_tiktok:
+        try:
+            if a.login:
+                msg = platforms.get("youtube").connect()
+            elif a.connect_meta:
+                from .platforms import meta_connect
+                msg = meta_connect.connect_cli()
+            else:
+                msg = platforms.get("tiktok").connect()
+        except Exception as e:  # noqa: BLE001
+            log.error("connect failed: %s", e)
+            print(f"Connect failed: {e}")
+            return 1
+        log.info(msg)
+        print(msg)
         return 0
     if a.catch_up:
         now = datetime.datetime.now()

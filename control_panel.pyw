@@ -112,6 +112,27 @@ def _set_flow_list(text, key, items):
     return text.rstrip("\n") + "\n" + block + "\n"
 
 
+def _set_platform_enabled(text, name, on):
+    """platforms:\n  <name>:\n    enabled: x  -- set one platform switch, creating the block if needed."""
+    val = "true" if on else "false"
+    m = re.search(r"^platforms:[ \t]*(#[^\n]*)?\n((?:[ \t]+[^\n]*\n?|[ \t]*\n)*)", text, re.M)
+    if not m:
+        return text.rstrip("\n") + f"\nplatforms:\n  {name}:\n    enabled: {val}\n"
+    body = m.group(2)
+    pm = re.search(rf"^  {re.escape(name)}:[ \t]*\n((?:    [^\n]*\n?)*)", body, re.M)
+    if not pm:
+        nb = body.rstrip("\n") + f"\n  {name}:\n    enabled: {val}\n"
+    else:
+        sub = pm.group(1)
+        if re.search(r"^    enabled:", sub, re.M):
+            sub2 = re.sub(r"^(    enabled:[ \t]*)([^#\n]*?)([ \t]*(#[^\n]*)?)$",
+                          lambda x: x.group(1) + val + x.group(3), sub, count=1, flags=re.M)
+        else:
+            sub2 = f"    enabled: {val}\n" + sub
+        nb = body[:pm.start(1)] + sub2 + body[pm.end(1):]
+    return text[:m.start(2)] + nb + text[m.end(2):]
+
+
 def load_config():
     return yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}
 
@@ -120,7 +141,9 @@ def save_config(changes: dict):
     """Apply {key: value} to config.yaml in place, verify it parses to exactly those values, write."""
     text = CONFIG.read_text(encoding="utf-8")
     for k, v in changes.items():
-        if k == "search_topics":
+        if k.startswith("platforms."):
+            text = _set_platform_enabled(text, k.split(".", 1)[1], v)
+        elif k == "search_topics":
             text = _set_block_list(text, k, v)
         elif k in ("exclude_keywords", "languages"):
             text = _set_flow_list(text, k, v)
@@ -128,8 +151,10 @@ def save_config(changes: dict):
             text = _set_scalar(text, k, v)
     parsed = yaml.safe_load(text)
     for k, v in changes.items():
-        if parsed.get(k) != v:
-            raise ValueError(f"config.yaml check failed for '{k}' (got {parsed.get(k)!r})")
+        got = (parsed.get("platforms") or {}).get(k.split(".", 1)[1], {}).get("enabled") \
+            if k.startswith("platforms.") else parsed.get(k)
+        if got != v:
+            raise ValueError(f"config.yaml check failed for '{k}' (got {got!r})")
     nl = "\r\n" if b"\r\n" in CONFIG.read_bytes() else "\n"  # keep the file's line endings
     tmp = CONFIG.with_suffix(".yaml.tmp")
     with open(tmp, "w", encoding="utf-8", newline=nl) as f:
@@ -262,25 +287,72 @@ def tail(path: Path, n=20):
         return "(no log yet)"
 
 
+PLATFORMS = [("youtube", "YouTube", "YT"), ("instagram", "Instagram", "IG"),
+             ("facebook", "Facebook", "FB"), ("tiktok", "TikTok", "TT")]
+SHORT = {k: s for k, _, s in PLATFORMS}
+
+
 def recent_clips(limit=50):
+    """[(when, title, posted_summary, [(platform, url, status), ...])]"""
     if not DB.exists():
         return []
     con = sqlite3.connect(DB)
+    ups = {}
     try:
-        rows = con.execute("select created_at, title, youtube_id from clips order by id desc limit ?",
+        rows = con.execute("select id, created_at, title, youtube_id from clips order by id desc limit ?",
                            (limit,)).fetchall()
+        try:
+            for cid, plat, url, status in con.execute(
+                    "select clip_id, platform, url, status from uploads order by id"):
+                ups.setdefault(cid, {})[plat] = (url, status)  # latest attempt per platform wins
+        except sqlite3.Error:
+            pass
     except sqlite3.Error:
         rows = []
     finally:
         con.close()
     res = []
-    for created, title, yid in rows:
+    for cid, created, title, yid in rows:
         try:
             when = datetime.datetime.fromisoformat(created).astimezone().strftime("%Y-%m-%d %H:%M")
         except (TypeError, ValueError):
             when = created or ""
-        res.append((when, title or "", f"https://youtube.com/shorts/{yid}" if yid else "(not uploaded)"))
+        u = ups.get(cid, {})
+        if yid and "youtube" not in u:
+            u["youtube"] = (f"https://youtube.com/shorts/{yid}", "ok")
+        links = [(p, u[p][0], u[p][1]) for p, _, _ in PLATFORMS if p in u]
+        summary = "  ".join(f"{SHORT[p]} {'✓' if st == 'ok' else '✗'}" for p, _, st in links) or "(not posted)"
+        res.append((when, title or "", summary, links))
     return res
+
+
+def platform_status(name):
+    """(connected, text) without importing the clipper package (reads data/ files)."""
+    d = ROOT / "data"
+
+    def js(f):
+        try:
+            return json.loads((d / f).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+    if name == "youtube":
+        return ((d / "youtube_token.json").exists(), "connected" if (d / "youtube_token.json").exists()
+                else "not set up")
+    if name == "instagram":
+        m = js("meta.json")
+        if m.get("ig_user_id"):
+            return True, f"connected as @{m.get('ig_username') or m['ig_user_id']}"
+        return False, "Page connected, but no Instagram linked" if m.get("page_id") else "not set up"
+    if name == "facebook":
+        m = js("meta.json")
+        return (True, f"connected as {m.get('page_name') or m['page_id']}") if m.get("page_token") \
+            else (False, "not set up")
+    t = js("tiktok_token.json")
+    if not t.get("access_token"):
+        return False, "not set up"
+    if datetime.datetime.now().timestamp() > t.get("refresh_expires_at", 0):
+        return False, "login expired - reconnect"
+    return True, f"connected as @{t.get('username') or '?'}"
 
 
 # ---------------------------------------------------------------- UI
@@ -289,8 +361,8 @@ class Panel(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("ClipPilot - Control Panel")
-        self.geometry("980x720")
-        self.minsize(860, 620)
+        self.geometry("1000x800")
+        self.minsize(880, 720)
         self.proc = None
         self.proc_label = ""
         self._style()
@@ -323,6 +395,8 @@ class Panel(tk.Tk):
         ttk.Label(top, text="ClipPilot", style="Title.TLabel").pack(side="left")
         ttk.Button(top, text="Refresh", command=self.reload_all).pack(side="right")
 
+        bar = ttk.Frame(self, padding=(16, 8, 16, 14))
+        bar.pack(side="bottom", fill="x")  # packed first so it never gets squeezed off-screen
         nb = self.nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=16, pady=4)
         dash = ttk.Frame(nb, padding=12)
@@ -332,8 +406,6 @@ class Panel(tk.Tk):
         self._build_dashboard(dash)
         self._build_settings(sett)
 
-        bar = ttk.Frame(self, padding=(16, 8, 16, 14))
-        bar.pack(fill="x")
         self.run_btn = ttk.Button(bar, text="▶  Run now", style="Accent.TButton", command=self.run_now)
         self.run_btn.pack(side="left")
         self.login_btn = ttk.Button(bar, text="Reconnect YouTube", command=self.reconnect)
@@ -374,12 +446,13 @@ class Panel(tk.Tk):
         sb.grid(row=0, column=1, sticky="ns")
         self.log_txt.configure(yscrollcommand=sb.set)
 
-        cf = ttk.LabelFrame(f, text="Recent clips (double-click to open on YouTube)", padding=8)
+        cf = ttk.LabelFrame(f, text="Recent clips (double-click to open a posted clip)", padding=8)
         cf.grid(row=2, column=0, sticky="nsew", pady=(10, 0))
         cf.columnconfigure(0, weight=1)
         cf.rowconfigure(0, weight=1)
         self.tree = ttk.Treeview(cf, columns=("date", "title", "link"), show="headings", height=6)
-        for col, w, txt in (("date", 130, "Date"), ("title", 420, "Title"), ("link", 260, "YouTube link")):
+        self.clip_links = {}
+        for col, w, txt in (("date", 130, "Date"), ("title", 420, "Title"), ("link", 260, "Posted to")):
             self.tree.heading(col, text=txt, anchor="w")
             self.tree.column(col, width=w, anchor="w", stretch=(col == "title"))
         self.tree.grid(row=0, column=0, sticky="nsew")
@@ -413,8 +486,8 @@ class Panel(tk.Tk):
         ttk.Spinbox(g, from_=1, to=3, textvariable=self.v_count, width=6, state="readonly").grid(
             row=3, column=1, sticky="w", pady=(10, 3))
         ttk.Separator(g).grid(row=4, column=0, columnspan=2, sticky="ew", pady=8)
-        ttk.Checkbutton(g, text="Upload to YouTube", variable=self.v_upload).grid(row=5, column=0, columnspan=2, sticky="w", pady=3)
-        ttk.Checkbutton(g, text="Auto-publish as Public", variable=self.v_public).grid(
+        ttk.Checkbutton(g, text="Post clips (switch each platform below)", variable=self.v_upload).grid(row=5, column=0, columnspan=2, sticky="w", pady=3)
+        ttk.Checkbutton(g, text="YouTube: auto-publish as Public", variable=self.v_public).grid(
             row=6, column=0, columnspan=2, sticky="w", pady=3)
         ttk.Label(g, text=PRIVATE_NOTE, style="Note.TLabel", wraplength=380, justify="left").grid(
             row=7, column=0, columnspan=2, sticky="w")
@@ -430,11 +503,15 @@ class Panel(tk.Tk):
         self.cc_warn.grid(row=11, column=0, columnspan=2, sticky="w")
         g.columnconfigure(1, weight=1)
 
-        t = ttk.LabelFrame(f, text="Topics to search", padding=(14, 10))
-        t.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        rc = ttk.Frame(f)
+        rc.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        rc.columnconfigure(0, weight=1)
+        rc.rowconfigure(0, weight=1)
+        t = ttk.LabelFrame(rc, text="Topics to search", padding=(14, 10))
+        t.grid(row=0, column=0, sticky="nsew")
         t.columnconfigure(0, weight=1)
         t.rowconfigure(0, weight=1)
-        self.topics = tk.Listbox(t, height=9, activestyle="none", relief="solid", bd=1,
+        self.topics = tk.Listbox(t, height=4, activestyle="none", relief="solid", bd=1,
                                  highlightthickness=0, selectbackground="#2563eb")
         self.topics.grid(row=0, column=0, columnspan=3, sticky="nsew")
         self.v_new_topic = tk.StringVar()
@@ -452,6 +529,23 @@ class Panel(tk.Tk):
         self.exclude.grid(row=0, column=0, sticky="ew")
         ttk.Label(x, text="Changes here are saved with the Save settings button below.",
                   style="Note.TLabel").grid(row=1, column=0, sticky="w", pady=(6, 0))
+
+        pf = ttk.LabelFrame(rc, text="Platforms (where clips are posted)", padding=(14, 8))
+        pf.grid(row=1, column=0, sticky="nsew", pady=(10, 0))
+        pf.columnconfigure(2, weight=1)
+        self.v_plat, self.plat_status, self.plat_btn = {}, {}, {}
+        for i, (key, label, _) in enumerate(PLATFORMS):
+            self.v_plat[key] = tk.BooleanVar()
+            ttk.Checkbutton(pf, text=label, variable=self.v_plat[key], width=11).grid(
+                row=i, column=0, sticky="w", pady=1)
+            b = ttk.Button(pf, text="Connect", width=12, command=lambda k=key: self.connect_platform(k))
+            b.grid(row=i, column=1, sticky="w", padx=(4, 12), pady=2)
+            self.plat_btn[key] = b
+            self.plat_status[key] = ttk.Label(pf, text="-", style="Note.TLabel")
+            self.plat_status[key].grid(row=i, column=2, sticky="w")
+        ttk.Label(pf, text="Setup guides are in the docs folder. Instagram and Facebook share one "
+                  "Meta connection.",
+                  style="Note.TLabel", wraplength=400, justify="left").grid(row=len(PLATFORMS), column=0, columnspan=3, sticky="w", pady=(4, 0))
         f.rowconfigure(0, weight=1)
 
     # ------------------------------------------------------------ actions
@@ -487,12 +581,19 @@ class Panel(tk.Tk):
         for i in reversed(self.topics.curselection()):
             self.topics.delete(i)
 
-    def _open_clip(self, _e):
+    def _open_clip(self, e):
         sel = self.tree.selection()
-        if sel:
-            link = self.tree.item(sel[0], "values")[2]
-            if link.startswith("http"):
-                webbrowser.open(link)
+        if not sel:
+            return
+        links = [(p, u) for p, u, st in self.clip_links.get(sel[0], []) if st == "ok" and u]
+        if len(links) == 1:
+            webbrowser.open(links[0][1])
+        elif links:
+            menu = tk.Menu(self, tearoff=0)
+            names = {k: lbl for k, lbl, _ in PLATFORMS}
+            for p, u in links:
+                menu.add_command(label=f"Open on {names[p]}", command=lambda u=u: webbrowser.open(u))
+            menu.tk_popup(e.x_root, e.y_root)
 
     def flash(self, text):
         self.msg.configure(text=text)
@@ -522,6 +623,12 @@ class Panel(tk.Tk):
         self.v_malayalam.set("ml" in langs)
         self.v_cc.set(bool(cfg.get("creative_commons_only", True)))
         self.v_upload.set(bool(cfg.get("upload", True)))
+        pl = cfg.get("platforms")
+        for key, _, _ in PLATFORMS:
+            p = (pl or {}).get(key)
+            on = (key == "youtube") if pl is None else bool(p.get("enabled") if isinstance(p, dict) else p)
+            self.v_plat[key].set(on)
+        self.refresh_platforms()
         self._cc_warn_update()
         self.topics.delete(0, "end")
         for t in cfg.get("search_topics") or []:
@@ -532,6 +639,12 @@ class Panel(tk.Tk):
         self.task = info
         self.v_sched.set(bool(info and info["_enabled"]))
         self.v_time.set(info["_time"] if info and info["_time"] else "12:30")
+
+    def refresh_platforms(self):
+        for key, _, _ in PLATFORMS:
+            ok, txt = platform_status(key)
+            self.plat_status[key].configure(text=txt, foreground="#15803d" if ok else "#b91c1c")
+            self.plat_btn[key].configure(text="Reconnect" if ok else "Connect")
 
     def refresh_status(self):
         info = task_info()
@@ -561,8 +674,10 @@ class Panel(tk.Tk):
 
     def refresh_clips(self):
         self.tree.delete(*self.tree.get_children())
-        for row in recent_clips():
-            self.tree.insert("", "end", values=row)
+        self.clip_links = {}
+        for when, title, summary, links in recent_clips():
+            iid = self.tree.insert("", "end", values=(when, title, summary))
+            self.clip_links[iid] = links
 
     def _tick(self):
         busy = self.proc and self.proc.poll() is None
@@ -574,6 +689,7 @@ class Panel(tk.Tk):
             self.login_btn.configure(state="normal")
             self.flash(f"{self.proc_label} finished ({'OK' if code == 0 else f'exit code {code}'})")
             self.refresh_clips()
+            self.refresh_platforms()
         self.refresh_status()
         self.after(2000 if busy else 10000, self._tick)
 
@@ -617,6 +733,12 @@ class Panel(tk.Tk):
         }
         cfg = load_config()
         changes = {k: v for k, v in changes.items() if cfg.get(k) != v}
+        pl = cfg.get("platforms") or {}
+        for key, _, _ in PLATFORMS:
+            cur = pl.get(key)
+            cur = (key == "youtube") if not pl else bool(cur.get("enabled") if isinstance(cur, dict) else cur)
+            if cur != self.v_plat[key].get() or not pl:
+                changes[f"platforms.{key}"] = self.v_plat[key].get()
         done = []
         try:
             if changes:
@@ -653,15 +775,105 @@ class Panel(tk.Tk):
 
     def run_now(self):
         cfg = load_config()
-        extra = "and upload them to YouTube" if cfg.get("upload") else "(upload is off)"
+        pl = cfg.get("platforms")
+        on = [lbl for k, lbl, _ in PLATFORMS
+              if ((pl or {}).get(k) or {}).get("enabled") or (pl is None and k == "youtube")]
+        extra = (f"and post them to {', '.join(on)}" if cfg.get("upload") and on else "(posting is off)")
         if messagebox.askyesno("Run now?", f"Find videos and make {cfg.get('clips_per_day', 1)} clip(s) now "
                                f"{extra}?\n\nThis can take 10-30 minutes.", parent=self):
             self._launch([], "Run now")
+
+    def connect_platform(self, key):
+        if key == "youtube":
+            return self.reconnect()
+        if self.proc and self.proc.poll() is None:
+            messagebox.showinfo("Busy", "Wait until the current run finishes.", parent=self)
+            return
+        if key == "tiktok":
+            messagebox.showinfo("Connect TikTok", "A browser window will open. Log in to TikTok and allow "
+                                "access. Needs TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET in .env "
+                                "(docs/TIKTOK-SETUP.md).", parent=self)
+            return self._launch(["--connect-tiktok"], "Connect TikTok")
+        MetaConnect(self)
 
     def reconnect(self):
         messagebox.showinfo("Reconnect YouTube", "A browser window will open. Sign in with the Google "
                             "account that owns your channel and allow access.", parent=self)
         self._launch(["--login"], "Reconnect YouTube")
+
+
+class MetaConnect(tk.Toplevel):
+    """Paste a Graph API Explorer token -> long-lived token -> pick a Page (+ its Instagram)."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self.title("Connect Instagram + Facebook")
+        self.transient(panel)
+        self.resizable(False, False)
+        self.pages = []
+        f = ttk.Frame(self, padding=14)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="1. In Graph API Explorer, pick your app, add the permissions from\n"
+                  "   docs/INSTAGRAM-FACEBOOK-SETUP.md and press Generate Access Token.\n"
+                  "2. Paste the token here and press Next.", justify="left").grid(row=0, column=0, columnspan=2,
+                                                                                 sticky="w")
+        self.v_tok = tk.StringVar()
+        ttk.Entry(f, textvariable=self.v_tok, width=70, show="•").grid(row=1, column=0, sticky="ew", pady=8)
+        self.next_btn = ttk.Button(f, text="Next", command=self.fetch)
+        self.next_btn.grid(row=1, column=1, padx=(6, 0))
+        ttk.Button(f, text="Open Graph API Explorer", command=lambda: webbrowser.open(
+            "https://developers.facebook.com/tools/explorer/")).grid(row=2, column=0, sticky="w")
+        self.v_page = tk.StringVar()
+        self.combo = ttk.Combobox(f, textvariable=self.v_page, state="disabled", width=66)
+        self.combo.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        self.save_btn = ttk.Button(f, text="Save", state="disabled", command=self.save)
+        self.save_btn.grid(row=3, column=1, padx=(6, 0), pady=(10, 0))
+        self.msg = ttk.Label(f, text="", style="Note.TLabel", wraplength=520)
+        self.msg.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self.grab_set()
+
+    def fetch(self):
+        tok = self.v_tok.get().strip()
+        if not tok:
+            return
+        self.next_btn.configure(state="disabled")
+        self.msg.configure(text="Checking token...")
+
+        def work():
+            try:
+                sys.path.insert(0, str(ROOT))
+                from clipper.platforms import meta_connect
+                long_tok = meta_connect.exchange(tok)
+                pages = meta_connect.list_pages(long_tok)
+                self.after(0, lambda: self._got(long_tok, pages, None))
+            except Exception as e:  # noqa: BLE001
+                self.after(0, lambda e=e: self._got(None, [], str(e)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _got(self, long_tok, pages, err):
+        self.next_btn.configure(state="normal")
+        if err or not pages:
+            self.msg.configure(text=f"Couldn't connect: {err or 'no Facebook Pages found for this login'}")
+            return
+        self.long_tok, self.pages = long_tok, pages
+        self.combo.configure(state="readonly", values=[
+            f"{p['name']}  -  " + (f"Instagram @{p['ig_username']}" if p.get("ig_id") else "no Instagram linked")
+            for p in pages])
+        self.combo.current(0)
+        self.save_btn.configure(state="normal")
+        self.msg.configure(text="Pick the Page to post to, then Save.")
+
+    def save(self):
+        from clipper.platforms import meta_connect
+        try:
+            data = meta_connect.save(self.long_tok, self.pages[self.combo.current()])
+        except Exception as e:  # noqa: BLE001
+            self.msg.configure(text=f"Couldn't save: {e}")
+            return
+        self.panel.refresh_platforms()
+        self.panel.flash("Connected: " + meta_connect.describe(data))
+        self.destroy()
 
 
 def _dpi_aware():

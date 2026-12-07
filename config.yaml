@@ -39,11 +39,31 @@ clip_min_seconds: 30
 clip_max_seconds: 59           # under 60s so YouTube treats it as a Short
 
 # Upload settings
-upload: true
-privacy: private               # private while testing; change to public when happy
+upload: true                   # master switch: post clips at all (each platform below has its own switch)
+privacy: private               # YouTube: private while testing; change to public when happy
 publish_spacing_hours: 6       # 2nd clip of the day is scheduled this many hours after the 1st
 category_id: "24"              # 24 = Entertainment
 default_tags: [shorts, clips, viral]
+
+# Where clips are posted. Turn each on/off here or in the control panel (Settings -> Platforms).
+# Logins/tokens are NOT stored here: they live in .env and data/ (never committed).
+# Setup guides: docs/YOUTUBE-SETUP.md, docs/INSTAGRAM-FACEBOOK-SETUP.md, docs/TIKTOK-SETUP.md
+platforms:
+  youtube:
+    enabled: true
+  instagram:
+    enabled: false
+    share_to_feed: true          # also show the Reel on the profile grid
+    ig_user_id: ""               # filled by --connect-meta (data/meta.json); set only to override
+    extra_hashtags: [reels]
+  facebook:
+    enabled: false
+    page_id: ""                  # filled by --connect-meta (data/meta.json); set only to override
+    extra_hashtags: [reels]
+  tiktok:
+    enabled: false
+    privacy: SELF_ONLY           # unaudited TikTok apps can only post private (SELF_ONLY)
+    extra_hashtags: [fyp]
 
 # AI that picks moments and writes titles.
 #   claude-code = uses the Claude Code app on this PC with your Claude plan (no API key)

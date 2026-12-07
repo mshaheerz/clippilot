@@ -18,13 +18,37 @@ edit `config.yaml` with any text editor. Comments (`# ...`) are fine to keep.
 | `min_video_minutes` / `max_video_minutes` | 3 / 40 | Length of source videos to consider. |
 | `candidates_per_topic` | 15 | Search results looked at per topic. |
 | `clip_min_seconds` / `clip_max_seconds` | 30 / 59 | Length of each Short (under 60 s so YouTube treats it as a Short). |
-| ● `upload` | true | Upload to YouTube, or only save clips to `output/`. |
-| ● `privacy` | private | `public` or `private`. See the note about private uploads in [YOUTUBE-SETUP.md](YOUTUBE-SETUP.md). |
+| ● `upload` | true | Master switch: post clips (to the platforms switched on below), or only save them to `output/`. |
+| ● `privacy` | private | YouTube: `public` or `private`. See the note about private uploads in [YOUTUBE-SETUP.md](YOUTUBE-SETUP.md). |
 | `publish_spacing_hours` | 6 | When public, the 2nd clip of the day is scheduled this many hours after the 1st. |
 | `category_id` | "24" | YouTube category (24 = Entertainment, 22 = People & Blogs, 27 = Education, 28 = Science & Technology). |
-| `default_tags` | shorts, clips, viral | Tags added to every upload. |
+| `default_tags` | shorts, clips, viral | YouTube tags added to every upload. |
+| ● `platforms` | YouTube on, others off | Where clips are posted. See below. |
 | `llm_model` | claude-code | Which AI to use. See [AI-SETUP.md](AI-SETUP.md). |
 | `whisper_model` | base | Speech model for English: `tiny`, `base`, `small`, `medium`. |
+
+## Platforms
+
+```yaml
+platforms:
+  youtube:   {enabled: true}
+  instagram: {enabled: false, share_to_feed: true, ig_user_id: "", extra_hashtags: [reels]}
+  facebook:  {enabled: false, page_id: "", extra_hashtags: [reels]}
+  tiktok:    {enabled: false, privacy: SELF_ONLY, extra_hashtags: [fyp]}
+```
+
+| Setting | Meaning |
+|---|---|
+| ● `enabled` | Post to this platform (control panel → Settings → Platforms). |
+| `share_to_feed` | Instagram: also show the Reel on your profile grid. |
+| `ig_user_id` / `page_id` | Normally empty: `--connect-meta` saves them in `data/meta.json`. Set only to override. |
+| `privacy` | TikTok: `SELF_ONLY` (only you; the only option before TikTok audits your app), `MUTUAL_FOLLOW_FRIENDS`, `FOLLOWER_OF_CREATOR`, `PUBLIC_TO_EVERYONE`. |
+| `extra_hashtags` | Added to the AI hashtags on that platform. |
+
+Captions are built from the AI title, description and hashtags plus a credit line, within each
+platform's limit (Instagram 2200 characters / 30 hashtags, TikTok 2200). Logins and secrets are
+never in `config.yaml`: they are in `.env` and `data/` (both gitignored). Setup:
+[Instagram + Facebook](INSTAGRAM-FACEBOOK-SETUP.md), [TikTok](TIKTOK-SETUP.md).
 
 Schedule (run time, on/off) is not in `config.yaml`: it lives in Windows Task Scheduler or
 cron, and the control panel changes it for you.
