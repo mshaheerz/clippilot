@@ -329,3 +329,51 @@ class TestRunLock(unittest.TestCase):
             p.write_text(json.dumps({"pid": os.getpid(), "t": 0}), encoding="utf-8")
             self.assertIsNone(runlock.acquire(p))
             runlock.release(p)
+
+
+class TestQualityAndHistory(unittest.TestCase):
+    def test_promo_signals(self):
+        from clipper.discover import promo_signals
+        ad = {"title": "Cheaper than iron pipe", "description": "for purchase FRP Rod\nSALES : 8884408299\n"
+                                                                 "DEALERSHIP : 8884411304"}
+        self.assertTrue(promo_signals(ad))
+        self.assertTrue(promo_signals({"title": "Big ഓഫർ today", "description": ""}))
+        footer = {"title": "Interview", "description": "Talk.\nTo advertise in this channel, WhatsApp 94460 27488"}
+        self.assertEqual(promo_signals(footer), [])
+        self.assertEqual(promo_signals({"title": "Bitcoin crash explained", "description": "Why the price fell"}), [])
+
+    def test_used_videos_from_every_record(self):
+        import sqlite3
+        from clipper import history
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "out").mkdir()
+            (d / "out" / "2026-12-07_1_YsCohOpnC4g.mp4").write_bytes(b"")          # file name only
+            (d / "out" / "x.json").write_text(json.dumps({"source": {"id": "AAAAAAAAAAA"}}), encoding="utf-8")
+            (d / "used.txt").write_text("BBBBBBBBBBB\tSome Channel\t2999-01-01T00:00:00+00:00\n", encoding="utf-8")
+            con = sqlite3.connect(":memory:")
+            con.execute("create table sources(video_id, title, channel, url, license, views, used_at)")
+            con.execute("create table clips(video_id)")
+            con.execute("insert into clips values('CCCCCCCCCCC')")
+            with mock.patch.object(history, "OUT", d / "out"), mock.patch.object(history, "USED_FILE", d / "used.txt"):
+                ids = history.used_videos(con)
+                self.assertTrue({"YsCohOpnC4g", "AAAAAAAAAAA", "BBBBBBBBBBB", "CCCCCCCCCCC"} <= ids)
+                self.assertEqual(history.recent_channels(con, 7), {"some channel"})
+                history.remember("DDDDDDDDDDD", "Other")
+                self.assertIn("DDDDDDDDDDD", history.used_videos(con))
+
+    def test_ai_gate(self):
+        from clipper import ai
+        cfg = {"llm_model": "claude-code", "clip_min_seconds": 30, "clip_max_seconds": 59,
+               "skip_promotional": True, "min_quality": 6, "min_clip_score": 7}
+        video = {"title": "t", "channel": "c", "duration": 600}
+        clip = {"start": 10, "end": 50, "title": "a", "score": 8}
+        def answer(src, clips):
+            return mock.patch.object(ai, "chat", lambda m, p: json.dumps({"source": src, "clips": clips}))
+        with answer({"is_promotional": True, "content_quality": 9}, [clip]):
+            self.assertEqual(ai.pick_moments(cfg, video, "x", 2), [])            # ad -> skipped
+        with answer({"is_promotional": False, "content_quality": 4}, [clip]):
+            self.assertEqual(ai.pick_moments(cfg, video, "x", 2), [])            # low quality
+        low = dict(clip, start=100, end=140, score=5, title="b")
+        with answer({"is_promotional": False, "content_quality": 8}, [clip, low]):
+            self.assertEqual([c["title"] for c in ai.pick_moments(cfg, video, "x", 2)], ["a"])  # score 5 dropped

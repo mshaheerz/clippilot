@@ -29,6 +29,12 @@ clips_per_day: 2
 # Strongly recommended: turning this off greatly raises copyright-strike risk.
 creative_commons_only: true
 
+# Quality filters (also in the control panel)
+skip_promotional: true         # skip ads / product promotions (sales words + phone numbers, and Claude's check)
+min_quality: 6                 # Claude rates each video 1-10; skip videos below this (0 = off)
+min_clip_score: 7              # skip clips Claude scores below this (1-10, 0 = off)
+channel_cooldown_days: 7       # don't use the same channel again within this many days (0 = off)
+
 upload_window: month          # how recent source videos must be: week | month | year
 min_views: 20000              # ignore small videos
 min_video_minutes: 3

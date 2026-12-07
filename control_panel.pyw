@@ -702,6 +702,31 @@ class Panel(tk.Tk):
                         command=self._cc_changed).grid(row=10, column=0, columnspan=2, sticky="w", pady=3)
         self.cc_warn = ttk.Label(g, text="", style="Warn.TLabel", wraplength=380, justify="left")
         self.cc_warn.grid(row=11, column=0, columnspan=2, sticky="w")
+        g = qbox = ttk.LabelFrame(f, text="Quality filters", padding=(14, 8))
+        qbox.grid(row=1, column=0, sticky="nsew", padx=(0, 8), pady=(12, 0))
+        self.v_skip_ads = tk.BooleanVar()
+        self.v_min_quality = tk.StringVar()
+        self.v_min_clip = tk.StringVar()
+        self.v_cooldown = tk.StringVar()
+        ttk.Checkbutton(g, text="Skip ads / product promotions", variable=self.v_skip_ads).grid(
+            row=13, column=0, columnspan=2, sticky="w", pady=2)
+        qf = ttk.Frame(g)
+        qf.grid(row=14, column=0, columnspan=2, sticky="w", pady=2)
+        ttk.Label(qf, text="Min video quality").pack(side="left")
+        ttk.Spinbox(qf, from_=0, to=10, textvariable=self.v_min_quality, width=4, state="readonly").pack(
+            side="left", padx=(6, 14))
+        ttk.Label(qf, text="Min clip score").pack(side="left")
+        ttk.Spinbox(qf, from_=0, to=10, textvariable=self.v_min_clip, width=4, state="readonly").pack(
+            side="left", padx=(6, 0))
+        cf2 = ttk.Frame(g)
+        cf2.grid(row=15, column=0, columnspan=2, sticky="w", pady=2)
+        ttk.Label(cf2, text="Same channel again after").pack(side="left")
+        ttk.Spinbox(cf2, from_=0, to=60, textvariable=self.v_cooldown, width=4, state="readonly").pack(
+            side="left", padx=(6, 4))
+        ttk.Label(cf2, text="days").pack(side="left")
+        ttk.Label(g, text="Claude rates each video 1-10 and flags ads; lower numbers = more clips, "
+                  "higher = only the best.", style="Note.TLabel", wraplength=380, justify="left").grid(
+            row=16, column=0, columnspan=2, sticky="w")
         g.columnconfigure(1, weight=1)
 
         rc = ttk.Frame(f)
@@ -723,12 +748,12 @@ class Panel(tk.Tk):
         ttk.Button(t, text="Remove selected", command=self._remove_topic).grid(
             row=1, column=2, padx=(6, 0), pady=(8, 0))
 
-        x = ttk.LabelFrame(f, text="Skip videos whose title/tags contain (comma-separated)", padding=(14, 10))
-        x.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(12, 0))
+        x = ttk.LabelFrame(f, text="Skip videos whose title/tags contain", padding=(14, 10))
+        x.grid(row=1, column=1, sticky="nsew", padx=(8, 0), pady=(12, 0))
         x.columnconfigure(0, weight=1)
         self.exclude = tk.Text(x, height=4, wrap="word", relief="solid", bd=1, font=FN(10))
         self.exclude.grid(row=0, column=0, sticky="ew")
-        ttk.Label(x, text="Changes here are saved with the Save settings button below.",
+        ttk.Label(x, text="Comma-separated. Saved with the Save settings button below.",
                   style="Note.TLabel").grid(row=1, column=0, sticky="w", pady=(6, 0))
 
         pf = ttk.LabelFrame(rc, text="Platforms (where clips are posted)", padding=(14, 8))
@@ -824,6 +849,10 @@ class Panel(tk.Tk):
         self.v_malayalam.set("ml" in langs)
         self.v_cc.set(bool(cfg.get("creative_commons_only", True)))
         self.v_upload.set(bool(cfg.get("upload", True)))
+        self.v_skip_ads.set(bool(cfg.get("skip_promotional", True)))
+        self.v_min_quality.set(str(cfg.get("min_quality", 6)))
+        self.v_min_clip.set(str(cfg.get("min_clip_score", 7)))
+        self.v_cooldown.set(str(cfg.get("channel_cooldown_days", 7)))
         pl = cfg.get("platforms")
         for key, _, _ in PLATFORMS:
             p = (pl or {}).get(key)
@@ -1074,6 +1103,10 @@ class Panel(tk.Tk):
             "upload": self.v_upload.get(),
             "search_topics": topics,
             "exclude_keywords": excl,
+            "skip_promotional": self.v_skip_ads.get(),
+            "min_quality": int(self.v_min_quality.get() or 0),
+            "min_clip_score": int(self.v_min_clip.get() or 0),
+            "channel_cooldown_days": int(self.v_cooldown.get() or 0),
         }
         cfg = load_config()
         changes = {k: v for k, v in changes.items() if cfg.get(k) != v}

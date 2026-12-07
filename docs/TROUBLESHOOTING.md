@@ -4,6 +4,14 @@ Look at the panel first: the activity bar and Dashboard feed show which step is 
 failed (✗), and the **Logs** tab has the full log (`data/clipper.log`) and, for runs started
 from the panel, the console output with any Python error (`data/panel_run.log`).
 
+**The same video was clipped twice**
+Every used video is remembered in four places (database, `data/used_videos.txt`, the `.json` next
+to each clip, and the clip's file name), so this only happens if all of them were deleted.
+
+**Clips from ads or boring videos**
+Keep "Skip ads / product promotions" on and raise "Min video quality" in Settings → Quality filters.
+`run_daily.bat --discover-only` lists what would be picked and why the others were skipped.
+
 **"Another ClipPilot run is already going" / Run now shows "Already running"**
 Only one run at a time is allowed (schedule, panel or command line), so two runs never fight over
 the CPU or the same files. Wait for it to finish. If the PC crashed mid-run the lock

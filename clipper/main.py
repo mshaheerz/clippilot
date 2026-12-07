@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock
+from . import discover, media, ai, platforms, runlock, history
 
 
 def build_description(clip, v):
@@ -17,10 +17,14 @@ def run(args):
     cfg = load_config()
     con = db()
     target = args.count or cfg["clips_per_day"]
-    used = {r[0] for r in con.execute("select video_id from sources")}
+    used = history.used_videos(con)  # db + data/used_videos.txt + output/ files
+    recent = history.recent_channels(con, cfg.get("channel_cooldown_days", 7))
     if args.video:
-        used = set()
-    vids = discover.find_candidates(cfg, used) if not args.video else None
+        used, recent = set(), set()
+    vids = discover.find_candidates(cfg, used, recent) if not args.video else None
+    if args.discover_only:
+        discover.print_report()
+        return 0 if vids else 1
     if args.video:
         import yt_dlp
         info = yt_dlp.YoutubeDL({"quiet": True}).extract_info(args.video, download=False)
@@ -61,6 +65,7 @@ def run(args):
         con.execute("insert or replace into sources values(?,?,?,?,?,?,?)",
                     (v["id"], v["title"], v["channel"], v["url"], v["license"], v["views"], now_iso()))
         con.commit()
+        history.remember(v["id"], v["channel"])  # second, append-only record of used videos
         # one clip per source video keeps channel variety (and lowers reuse per creator)
         for m in moments[:1 if len(vids) > 1 else target]:
             if len(made) >= target:
@@ -138,6 +143,8 @@ def main():
     p.add_argument("--count", type=int, help="override clips_per_day")
     p.add_argument("--video", help="use this YouTube URL instead of searching")
     p.add_argument("--keep", action="store_true", help="keep work files")
+    p.add_argument("--discover-only", action="store_true",
+                   help="only search + screen videos and list what would be picked (no download, no upload)")
     p.add_argument("--login", action="store_true", help="only connect your YouTube account")
     p.add_argument("--connect-meta", action="store_true",
                    help="connect Instagram + Facebook Page (paste a Graph API Explorer token)")
@@ -181,6 +188,12 @@ def main():
 
 
 def _run_locked(a):
+    if a.discover_only:  # a look only: don't count as today's run (catch-up uses last_run.json)
+        progress_reset()
+        progress("discovery only: searching and screening videos", "nothing is downloaded or posted")
+        code = run(a)
+        progress("finished (discovery only)", "", 100, running=False)
+        return code
     _write_last_run(start=datetime.datetime.now().isoformat(timespec="seconds"), running=True)
     progress_reset()
     progress("starting the daily run", "--no-upload: clips only" if a.no_upload else "")

@@ -22,8 +22,14 @@ For each clip write:
 - "hashtags": 3-5 relevant hashtags without the # sign
 - "score": 1-10 how likely it goes viral
 
+Also judge the whole video:
+- "is_promotional": true if it is mainly an advertisement / product promotion / sales pitch
+  (selling something, prices, dealers, "buy/contact us"), false for real content
+- "content_quality": 1-10, how interesting and convincing it is for viewers
+- "reason": max 12 words, in English
+
 {lang_rule}
-Answer ONLY with JSON: {{"clips":[{{"start":12.3,"end":55.0,"hook":"...","title":"...","description":"...","hashtags":["..."],"score":8}}]}}
+Answer ONLY with JSON: {{"source":{{"is_promotional":false,"content_quality":7,"reason":"..."}},"clips":[{{"start":12.3,"end":55.0,"hook":"...","title":"...","description":"...","hashtags":["..."],"score":8}}]}}
 
 TRANSCRIPT:
 {transcript}
@@ -63,6 +69,43 @@ def chat(model, prompt):
     return r.json()["choices"][0]["message"]["content"]
 
 
+SCREEN_PROMPT = """You screen YouTube videos before we cut Shorts from them (credited, Creative Commons).
+For each video below decide:
+- "promotional": true if it is mainly an advertisement, product promotion, sales pitch, paid
+  promotion or shop/brand marketing (e.g. selling a product with prices, dealers, phone numbers),
+  false for real content (talks, podcasts, explainers, stories, news, reviews that are not sales).
+- "quality": 1-10, how interesting and convincing it is for viewers as standalone short clips
+  (10 = gripping, credible, broad appeal; 1 = boring, spammy, low effort).
+- "reason": max 12 words, in English.
+Answer ONLY with JSON: {{"videos":[{{"id":"...","promotional":false,"quality":7,"reason":"..."}}]}}
+
+VIDEOS:
+{videos}
+"""
+
+
+def screen_candidates(cfg, cands):
+    """{video_id: {promotional, quality, reason}} from one AI call over the candidates' metadata."""
+    who = ai_name(cfg["llm_model"])
+    progress(f"screening {len(cands)} videos for ads and quality", "titles, descriptions, tags", actor=who)
+    items = []
+    for c in cands:
+        items.append(json.dumps({"id": c["id"], "title": c.get("title"), "channel": c.get("channel"),
+                                 "tags": (c.get("tags") or [])[:12],
+                                 "description": (c.get("description") or "")[:700]}, ensure_ascii=False))
+    data = parse_json(chat(cfg["llm_model"], SCREEN_PROMPT.format(videos="\n".join(items))))
+    out = {}
+    for v in data.get("videos", []):
+        try:
+            out[str(v["id"])] = {"promotional": bool(v.get("promotional")), "quality": int(v.get("quality", 0)),
+                                 "reason": str(v.get("reason", ""))[:120]}
+        except (KeyError, TypeError, ValueError):
+            continue
+    bad = sum(1 for v in out.values() if v["promotional"])
+    progress(f"screened {len(out)} videos", f"{bad} look like ads", 100, actor=who)
+    return out
+
+
 def parse_json(text):
     m = re.search(r"\{.*\}", text, re.S)
     return json.loads(m.group(0)) if m else {"clips": []}
@@ -86,6 +129,22 @@ def pick_moments(cfg, video, transcript, n, lang="en"):
     progress("reading the transcript, picking the best moments and writing titles",
              f"{len(transcript.splitlines())} transcript lines, wants {n} moment(s)", actor=who)
     data = parse_json(chat(cfg["llm_model"], prompt))
+    src = data.get("source") or {}
+    why = str(src.get("reason") or "")
+    try:
+        quality = int(src.get("content_quality")) if src.get("content_quality") is not None else None
+    except (TypeError, ValueError):
+        quality = None
+    min_q = int(cfg.get("min_quality", 6) or 0)
+    if cfg.get("skip_promotional", True) and src.get("is_promotional"):
+        log.info("AI: skip, looks like an ad / product promotion: %s (%s)", video["title"], why)
+        progress("skipped: looks like a product ad", why, actor=who)
+        return []
+    if min_q and quality is not None and quality < min_q:
+        log.info("AI: skip, content quality %s < %s: %s (%s)", quality, min_q, video["title"], why)
+        progress(f"skipped: quality {quality}/10 is below {min_q}", why, actor=who)
+        return []
+    min_score = int(cfg.get("min_clip_score", 7) or 0)
     clips = []
     for c in data.get("clips", []):
         try:
@@ -96,10 +155,19 @@ def pick_moments(cfg, video, transcript, n, lang="en"):
             e = s + cfg["clip_max_seconds"]
         if e - s < cfg["clip_min_seconds"] * 0.8 or s < 0 or e > video["duration"]:
             continue
+        try:
+            sc = float(c.get("score", 0))
+        except (TypeError, ValueError):
+            sc = 0
+        if min_score and sc < min_score:
+            log.info("AI: clip score %s < %s, dropped: %s", sc, min_score, c.get("title"))
+            continue
         c["start"], c["end"] = s, e
         clips.append(c)
     clips.sort(key=lambda c: c.get("score", 0), reverse=True)
     log.info("AI picked %d usable moments", len(clips))
-    progress(f"picked {len(clips)} usable moment(s)",
+    if quality is not None:
+        log.info("AI: content quality %s/10 (%s)", quality, why)
+    progress(f"picked {len(clips)} usable moment(s)" + (f", quality {quality}/10" if quality is not None else ""),
              "; ".join(c.get("title", "") for c in clips[:3]), 100, actor=who)
     return clips

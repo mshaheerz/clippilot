@@ -13,6 +13,10 @@ edit `config.yaml` with any text editor. Comments (`# ...`) are fine to keep.
 | `ml_max_minutes` | 15 | Only the first N minutes of a Malayalam video are used (speech-to-text is slow on a normal CPU). |
 | ● `clips_per_day` | 2 | Shorts made per run (1-3). |
 | ● `creative_commons_only` | true | Only use videos the creator marked "Creative Commons". Keep this on. |
+| ● `skip_promotional` | true | Skip ads / product promotions: sales words + phone/WhatsApp in the description, ad words in the title, and Claude's check. |
+| ● `min_quality` | 6 | Claude rates each video 1-10 (from its title/description, then from the transcript); lower ones are skipped. 0 = off. |
+| ● `min_clip_score` | 7 | Clips Claude scores below this (1-10) are dropped. 0 = off. |
+| ● `channel_cooldown_days` | 7 | Don't use the same channel again within this many days (also: at most one video per channel per run). 0 = off. |
 | `upload_window` | month | How recent source videos must be: `week`, `month` or `year`. |
 | `min_views` | 20000 | Ignore videos with fewer views. |
 | `min_video_minutes` / `max_video_minutes` | 3 / 40 | Length of source videos to consider. |

@@ -70,6 +70,7 @@ All settings live in `config.yaml` (explained in [docs/SETTINGS.md](docs/SETTING
 | `run_daily.bat` | `./run_daily.sh` | find videos, make clips, upload |
 | `run_daily.bat --no-upload` | `./run_daily.sh --no-upload` | make clips only, to review them |
 | `run_daily.bat --video URL` | `./run_daily.sh --video URL` | clip one specific video |
+| `run_daily.bat --discover-only` | `./run_daily.sh --discover-only` | only search + screen videos and list what would be picked, and why others were skipped |
 | `run_daily.bat --count 1` | `./run_daily.sh --count 1` | make a different number of clips this time |
 | `run_daily.bat --login` | `./run_daily.sh --login` | connect / reconnect your YouTube channel |
 | `run_daily.bat --connect-meta` | `./run_daily.sh --connect-meta` | connect Instagram + Facebook Page |
