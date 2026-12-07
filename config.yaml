@@ -1,0 +1,52 @@
+# ===== AI Clipper settings =====
+# Topics the AI searches for. It picks the hottest videos across all of these.
+search_topics:
+  - podcast motivation
+  - interesting facts
+  - technology explained
+  - business advice
+  - interview stories
+
+# Skip videos whose title/tags contain these (game footage, music and compilations
+# often contain other people's content even when tagged Creative Commons)
+exclude_keywords: [gameplay, gta, minecraft, fortnite, roblox, hearthstone, compilation,
+                   "best of", fails, music video, song, lyrics, movie, trailer, episode, anime,
+                   courtesy]
+# Skip videos whose description contains these ("courtesy" usually means re-used TV footage)
+exclude_description_keywords: [courtesy]
+
+# Spoken languages to clip: en = English, ml = Malayalam (e.g. [en] or [en, ml]).
+# Checks YouTube's language tag / title before download, then the spoken language
+# right after download (skips without full transcription). With ml on, topics are
+# also searched with "malayalam" added, and titles/captions are written in Malayalam.
+languages: [en, ml]
+whisper_model_ml: small        # Malayalam needs a bigger speech model than English
+ml_max_minutes: 15             # Malayalam: only the first N minutes are listened to (slow on CPU)
+
+clips_per_day: 2
+
+# Only use videos the creator marked "Creative Commons (reuse allowed)".
+# Strongly recommended: turning this off greatly raises copyright-strike risk.
+creative_commons_only: true
+
+upload_window: month          # how recent source videos must be: week | month | year
+min_views: 20000              # ignore small videos
+min_video_minutes: 3
+max_video_minutes: 40
+candidates_per_topic: 15
+
+clip_min_seconds: 30
+clip_max_seconds: 59           # under 60s so YouTube treats it as a Short
+
+# Upload settings
+upload: true
+privacy: private               # private while testing; change to public when happy
+publish_spacing_hours: 6       # 2nd clip of the day is scheduled this many hours after the 1st
+category_id: "24"              # 24 = Entertainment
+default_tags: [shorts, clips, viral]
+
+# AI that picks moments and writes titles.
+#   claude-code = uses the Claude Code app on this PC with your Claude plan (no API key)
+#   or an AI Gateway model id like anthropic/claude-sonnet-5.5 (key in .env)
+llm_model: claude-code
+whisper_model: base            # tiny | base | small | medium (bigger = better, slower)

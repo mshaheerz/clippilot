@@ -1,0 +1,163 @@
+"""Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
+import argparse, datetime, json, shutil, sys
+from .common import load_config, db, log, OUT, WORK, DATA, now_iso
+from . import discover, media, ai
+
+
+def build_description(clip, v):
+    tags = " ".join("#" + h.strip("#").replace(" ", "") for h in clip.get("hashtags", []))
+    return (f"{clip.get('description', '')}\n\n"
+            f"Original video: \"{v['title']}\" by {v['channel']}\n{v['url']}\n"
+            f"Credit: {v['channel']} {v.get('channel_url') or ''}\n"
+            f"License: {v['license'] or 'see original'}\n"
+            f"Clip edited with captions and commentary.\n\n{tags} #shorts")
+
+
+def run(args):
+    cfg = load_config()
+    con = db()
+    target = args.count or cfg["clips_per_day"]
+    used = {r[0] for r in con.execute("select video_id from sources")}
+    if args.video:
+        used = set()
+    vids = discover.find_candidates(cfg, used) if not args.video else None
+    if args.video:
+        import yt_dlp
+        info = yt_dlp.YoutubeDL({"quiet": True}).extract_info(args.video, download=False)
+        vids = [{"id": info["id"], "title": info["title"], "channel": info.get("channel"),
+                 "channel_url": info.get("channel_url"), "url": info["webpage_url"],
+                 "license": info.get("license") or "", "views": info.get("view_count") or 0,
+                 "duration": info.get("duration") or 0}]
+    if not vids:
+        log.error("no suitable videos found today; try more search_topics in config.yaml")
+        return 1
+
+    made = []
+    today = datetime.date.today().isoformat()
+    for v in vids:
+        if len(made) >= target:
+            break
+        log.info("working on: %s (%s)", v["title"], v["url"])
+        wd = WORK / v["id"]
+        wd.mkdir(exist_ok=True)
+        try:
+            audio = media.download_audio(v["id"], wd)
+            words, lang = media.transcribe(audio, cfg.get("whisper_model", "small"), cfg["languages"],
+                                           {"ml": cfg.get("whisper_model_ml", "small")},
+                                           int(cfg.get("ml_max_minutes", 15) * 60))
+            if len(words) < 80:
+                log.info("too little speech, skipping")
+                raise StopIteration
+            moments = ai.pick_moments(cfg, v, media.transcript_lines(words), max(2, target - len(made)), lang)
+        except StopIteration:
+            moments = []
+        except media.WrongLanguage as e:
+            log.info("skip (spoken language is %s, allowed: %s)", e, cfg["languages"])
+            moments = []
+        except Exception as e:
+            log.exception("failed on %s: %s", v["id"], e)
+            moments = []
+        con.execute("insert or replace into sources values(?,?,?,?,?,?,?)",
+                    (v["id"], v["title"], v["channel"], v["url"], v["license"], v["views"], now_iso()))
+        con.commit()
+        # one clip per source video keeps channel variety (and lowers reuse per creator)
+        for m in moments[:1 if len(vids) > 1 else target]:
+            if len(made) >= target:
+                break
+            n = len(made) + 1
+            try:
+                pad = 0.25
+                raw = media.download_section(v["id"], max(0, m["start"] - pad), m["end"] + pad,
+                                             wd / f"raw{n}.mp4")
+                ass = wd / f"subs{n}.ass"
+                # Malayalam: the transcript is an English translation, so no spoken captions
+                media.write_ass(words if lang != "ml" else [], m["start"] - pad, m["end"] + pad, m["hook"], ass,
+                                f"Credit: {v['channel']} (YouTube)", lang)
+                out = OUT / f"{today}_{n}_{v['id']}.mp4"
+                media.render_vertical(raw, ass, out)
+            except Exception as e:
+                log.exception("render failed: %s", e)
+                continue
+            desc = build_description(m, v)
+            meta = {"file": str(out), "title": m["title"], "description": desc, "source": v, "moment": m}
+            out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+            made.append(meta)
+            log.info("clip ready: %s  -> %s", m["title"], out)
+        if not args.keep:
+            shutil.rmtree(wd, ignore_errors=True)
+
+    if not made:
+        log.error("no clips produced")
+        return 1
+
+    if cfg.get("upload") and not args.no_upload:
+        from . import upload
+        spacing = cfg.get("publish_spacing_hours", 6)
+        for i, meta in enumerate(made):
+            publish_at = None
+            if i > 0 and cfg["privacy"] == "public":
+                t = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=spacing * i)
+                publish_at = t.strftime("%Y-%m-%dT%H:%M:%SZ")
+            tags = list(cfg.get("default_tags", [])) + meta["moment"].get("hashtags", [])
+            title = meta["title"] if "#shorts" in meta["title"].lower() else meta["title"][:90] + " #shorts"
+            yid = upload.upload(__import__("pathlib").Path(meta["file"]), title, meta["description"],
+                                tags, cfg["category_id"], cfg["privacy"], publish_at)
+            meta["youtube_id"], meta["publish_at"] = yid, publish_at
+    for meta in made:
+        con.execute("insert into clips(video_id,start,\"end\",title,description,file,youtube_id,publish_at,created_at)"
+                    " values(?,?,?,?,?,?,?,?,?)",
+                    (meta["source"]["id"], meta["moment"]["start"], meta["moment"]["end"], meta["title"],
+                     meta["description"], meta["file"], meta.get("youtube_id"), meta.get("publish_at"), now_iso()))
+    con.commit()
+    log.info("done: %d clip(s)", len(made))
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(description="AI YouTube clipper")
+    p.add_argument("--no-upload", action="store_true", help="make clips but don't upload")
+    p.add_argument("--count", type=int, help="override clips_per_day")
+    p.add_argument("--video", help="use this YouTube URL instead of searching")
+    p.add_argument("--keep", action="store_true", help="keep work files")
+    p.add_argument("--login", action="store_true", help="only connect your YouTube account")
+    p.add_argument("--catch-up", metavar="HH:MM",
+                   help="(used by the Linux/macOS @reboot job) run only if today's HH:MM run was missed")
+    a = p.parse_args()
+    if a.login:
+        from . import upload
+        upload.get_service()
+        print("YouTube connected.")
+        return 0
+    if a.catch_up:
+        now = datetime.datetime.now()
+        h, m = map(int, a.catch_up.split(":"))
+        last = _read_last_run().get("start", "")
+        if now.time() < datetime.time(h, m) or last[:10] == now.date().isoformat():
+            return 0  # not due yet, or already ran today
+    _write_last_run(start=datetime.datetime.now().isoformat(timespec="seconds"), running=True)
+    code = 1
+    try:
+        code = run(a)
+    finally:
+        prev = _read_last_run()
+        _write_last_run(start=prev.get("start"), running=False, code=code,
+                        end=datetime.datetime.now().isoformat(timespec="seconds"))
+    return code
+
+
+LAST_RUN = DATA / "last_run.json"
+
+
+def _read_last_run():
+    try:
+        return json.loads(LAST_RUN.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_last_run(**kw):
+    LAST_RUN.write_text(json.dumps(kw), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

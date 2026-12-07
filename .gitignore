@@ -1,0 +1,12 @@
+# Personal - never commit
+.env
+client_secret*.json
+data/
+# Generated
+output/
+work/
+.venv/
+__pycache__/
+*.pyc
+*.tmp
+config.yaml.tmp

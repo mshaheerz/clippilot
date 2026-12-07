@@ -1,0 +1,165 @@
+"""Download, transcribe, and render vertical clips."""
+import os, subprocess
+from pathlib import Path
+import yt_dlp
+from .common import log
+
+_whisper = None
+
+
+def download_audio(video_id, workdir: Path):
+    opts = {"quiet": True, "format": "bestaudio/best", "outtmpl": str(workdir / "audio.%(ext)s"),
+            "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}]}
+    with yt_dlp.YoutubeDL(opts) as y:
+        y.download([f"https://www.youtube.com/watch?v={video_id}"])
+    return workdir / "audio.m4a"
+
+
+def download_section(video_id, start, end, out: Path):
+    opts = {"quiet": True, "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
+            "merge_output_format": "mp4", "outtmpl": str(out),
+            "download_ranges": yt_dlp.utils.download_range_func(None, [(start, end)]),
+            "force_keyframes_at_cuts": True}
+    with yt_dlp.YoutubeDL(opts) as y:
+        y.download([f"https://www.youtube.com/watch?v={video_id}"])
+    if not out.exists():  # yt-dlp may add an extension
+        for p in out.parent.glob(out.stem + "*"):
+            if p.suffix in (".mp4", ".mkv", ".webm"):
+                return p
+    return out
+
+
+class WrongLanguage(Exception):
+    pass
+
+
+def _model(size):
+    global _whisper
+    from faster_whisper import WhisperModel
+    if _whisper is None:
+        _whisper = {}
+    if size not in _whisper:
+        log.info("loading whisper model %s (first time downloads it)", size)
+        _whisper[size] = WhisperModel(size, device="auto", compute_type="int8")
+    return _whisper[size]
+
+
+def transcribe(audio: Path, model_size="small", allowed_langs=None, model_by_lang=None, ml_max_seconds=900):
+    """Returns (words, language); words are {start, end, word}.
+    If allowed_langs is set (e.g. ["en", "ml"]), stops right after language detection when
+    the video is in another language, so we don't spend minutes transcribing it.
+    model_by_lang can name a bigger model for a language (e.g. {"ml": "small"})."""
+    segments, info = _model(model_size).transcribe(str(audio), word_timestamps=True, vad_filter=True)
+    lang = info.language
+    if allowed_langs and lang not in allowed_langs:
+        raise WrongLanguage(f"{lang} ({info.language_probability:.0%})")
+    better = (model_by_lang or {}).get(lang)
+    if lang == "ml":
+        # Whisper's Malayalam text is unreliable (it drifts into English anyway), so translate
+        # to English on purpose: the AI understands the clip, captions are left off for ml.
+        # Only the first ml_max_minutes are used to keep CPU time reasonable.
+        cut = audio.with_name("audio_ml.m4a")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(audio), "-t", str(ml_max_seconds),
+                        "-c", "copy", str(cut)], check=True)
+        size = better or model_size
+        log.info("detected ml, translating first %d min with whisper %s", ml_max_seconds // 60, size)
+        segments, info = _model(size).transcribe(str(cut), word_timestamps=True, vad_filter=True,
+                                                  language="ml", task="translate")
+    elif better and better != model_size:
+        log.info("detected %s, transcribing with whisper %s", lang, better)
+        segments, info = _model(better).transcribe(str(audio), word_timestamps=True, vad_filter=True,
+                                                    language=lang)
+    words = []
+    for seg in segments:
+        for w in seg.words or []:
+            if w.word.strip():
+                words.append({"start": w.start, "end": w.end, "word": w.word.strip()})
+    log.info("transcribed %d words (lang=%s)", len(words), lang)
+    return words, lang
+
+
+def transcript_lines(words, every=8.0):
+    """Group words into timestamped lines for the AI to read."""
+    lines, cur, t0 = [], [], None
+    for w in words:
+        if t0 is None:
+            t0 = w["start"]
+        cur.append(w["word"])
+        if w["end"] - t0 >= every:
+            lines.append(f"[{t0:.1f}] {' '.join(cur)}")
+            cur, t0 = [], None
+    if cur:
+        lines.append(f"[{t0:.1f}] {' '.join(cur)}")
+    return "\n".join(lines)
+
+
+def _ts(t):
+    h, rem = divmod(max(t, 0), 3600)
+    m, s = divmod(rem, 60)
+    return f"{int(h)}:{int(m):02d}:{s:05.2f}"
+
+
+def _esc(s):
+    return s.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
+
+
+def write_ass(words, start, end, hook, path: Path, credit: str, lang="en"):
+    """Word-by-word style captions plus a hook title on top and a credit line."""
+    # Arial Black has no Malayalam letters; Nirmala UI (built into Windows) does
+    # (on Linux: Noto Sans Malayalam / DejaVu Sans, installed by install.sh)
+    win = os.name == "nt"
+    ml_font = "Nirmala UI" if win else "Noto Sans Malayalam"
+    font = ml_font if lang == "ml" else ("Arial Black" if win else "DejaVu Sans")
+    hdr = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Arial Black,80,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,6,3,2,60,60,430,1
+Style: Hook,Arial Black,64,&H0000F0FF,&H00FFFFFF,&H00000000,&HA0000000,1,0,0,0,100,100,0,0,3,4,0,8,60,60,180,1
+Style: Credit,Arial,34,&H00DDDDDD,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,0,2,40,40,90,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+""".replace("Arial Black", font)
+    if lang == "ml":
+        hdr = hdr.replace("Credit,Arial,", f"Credit,{ml_font},").replace(f"Cap,{ml_font},80,", f"Cap,{ml_font},70,")
+    elif not win:
+        hdr = hdr.replace("Credit,Arial,", "Credit,DejaVu Sans,")
+    dur = end - start
+    ev = [f"Dialogue: 1,{_ts(0)},{_ts(dur)},Hook,,0,0,0,,{_esc(hook.upper())}",
+          f"Dialogue: 1,{_ts(0)},{_ts(dur)},Credit,,0,0,0,,{_esc(credit)}"]
+    clip_words = [w for w in words if w["start"] >= start - 0.05 and w["end"] <= end + 0.3]
+    chunk = []
+    for i, w in enumerate(clip_words):
+        chunk.append(w)
+        last = i == len(clip_words) - 1
+        if len(chunk) >= 3 or last or w["word"].endswith((".", "?", "!", ",")):
+            for j, cw in enumerate(chunk):  # highlight current word
+                s = cw["start"] - start
+                e = (chunk[j + 1]["start"] if j + 1 < len(chunk) else cw["end"]) - start
+                parts = []
+                for k, x in enumerate(chunk):
+                    t = _esc(x["word"].upper())
+                    parts.append("{\\c&H0000FFFF&}" + t + "{\\c&H00FFFFFF&}" if k == j else t)
+                ev.append(f"Dialogue: 0,{_ts(s)},{_ts(max(e, s + 0.05))},Cap,,0,0,0,,{' '.join(parts)}")
+            chunk = []
+    path.write_text(hdr + "\n".join(ev) + "\n", encoding="utf-8")
+
+
+def render_vertical(src: Path, ass: Path, out: Path):
+    """9:16: blurred full-frame background, original video centered, captions burned in."""
+    vf = ("[0:v]split=2[a][b];"
+          "[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:5,eq=brightness=-0.15[bg];"
+          "[b]scale=1080:-2[fg];"
+          "[bg][fg]overlay=(W-w)/2:(H-h)/2,"
+          f"subtitles={ass.name},format=yuv420p[v]")
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", src.name, "-filter_complex", vf,
+           "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+           "-c:a", "aac", "-b:a", "160k", "-r", "30", "-movflags", "+faststart", str(out.resolve())]
+    # run inside the clip folder so the subtitles path needs no escaping (Windows-safe)
+    subprocess.run(cmd, check=True, cwd=src.parent)
+    return out
