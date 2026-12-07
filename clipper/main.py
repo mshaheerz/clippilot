@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms
+from . import discover, media, ai, platforms, runlock
 
 
 def build_description(clip, v):
@@ -167,6 +167,20 @@ def main():
         last = _read_last_run().get("start", "")
         if now.time() < datetime.time(h, m) or last[:10] == now.date().isoformat():
             return 0  # not due yet, or already ran today
+    busy = runlock.acquire(what="run")
+    if busy:  # another run (schedule, panel or command line) is going: don't start a second one
+        msg = (f"Another ClipPilot run is already going (started {busy.get('started')}, "
+               f"process {busy.get('pid')}). Not starting a second one.")
+        log.warning(msg)
+        print(msg)
+        return 3
+    try:
+        return _run_locked(a)
+    finally:
+        runlock.release()
+
+
+def _run_locked(a):
     _write_last_run(start=datetime.datetime.now().isoformat(timespec="seconds"), running=True)
     progress_reset()
     progress("starting the daily run", "--no-upload: clips only" if a.no_upload else "")

@@ -4,6 +4,11 @@ Look at the panel first: the activity bar and Dashboard feed show which step is 
 failed (✗), and the **Logs** tab has the full log (`data/clipper.log`) and, for runs started
 from the panel, the console output with any Python error (`data/panel_run.log`).
 
+**"Another ClipPilot run is already going" / Run now shows "Already running"**
+Only one run at a time is allowed (schedule, panel or command line), so two runs never fight over
+the CPU or the same files. Wait for it to finish. If the PC crashed mid-run the lock
+(`data/run.lock`) is ignored automatically once that process is gone.
+
 **The panel says a step is running but nothing changes for a long time**
 Whisper (speech to text) and Claude can take several minutes; the timers keep counting while they
 work. If the timer passes about 20 minutes on one step with no change, the run probably died:

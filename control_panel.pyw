@@ -17,6 +17,9 @@ from tkinter import ttk, messagebox
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from clipper import runlock  # noqa: E402  (standard library only)
+
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "config.yaml"
 LOG = ROOT / "data" / "clipper.log"
@@ -483,6 +486,7 @@ class Panel(tk.Tk):
         self.pbar.grid_remove()
         self.spin_i = 0
         self.prog = {}
+        self.lock_holder = None
         self.busy_since = None
 
         bar = ttk.Frame(self, padding=(16, 8, 16, 14))
@@ -924,9 +928,21 @@ class Panel(tk.Tk):
 
     # ------------------------------------------------------------ live activity
     def _is_busy(self):
-        return bool((self.proc and self.proc.poll() is None) or self.prog.get("running"))
+        return bool((self.proc and self.proc.poll() is None) or self.prog.get("running")
+                    or getattr(self, "lock_holder", None))
+
+    def _update_run_button(self):
+        own = self.proc and self.proc.poll() is None
+        if own:
+            self.run_btn.configure(text="▶  Run now", state="disabled")
+        elif self.lock_holder:
+            self.run_btn.configure(text="Already running", state="disabled")
+        else:
+            self.run_btn.configure(text="▶  Run now", state="normal")
 
     def refresh_activity(self):
+        self.lock_holder = runlock.holder()
+        self._update_run_button()
         self.prog = read_progress()
         p = self.prog
         own = self.proc and self.proc.poll() is None
@@ -939,6 +955,8 @@ class Panel(tk.Tk):
                 step, detail, pct = p.get("step") or "working", p.get("detail") or "", p.get("pct")
             elif self.proc_label.startswith(("Reconnect", "Connect")):
                 step, detail, pct = self.proc_label, "waiting for you to finish the login in your browser", None
+            elif self.lock_holder and not own:
+                step, detail, pct = "a run is going", f"started {self.lock_holder.get('started')}", None
             else:
                 step, detail, pct = "starting", "updating yt-dlp, loading Python", None
             self.actor_lbl.configure(text=actor + ": ", fg=actor_color(actor))
@@ -1012,7 +1030,8 @@ class Panel(tk.Tk):
             self.proc = None
             self.run_btn.configure(state="normal")
             self.login_btn.configure(state="normal")
-            self.flash(f"{self.proc_label} finished ({'OK' if code == 0 else f'exit code {code} - see Logs tab'})")
+            self.flash(f"{self.proc_label}: another run was already going, so it did not start" if code == 3 else
+                       f"{self.proc_label} finished ({'OK' if code == 0 else f'exit code {code} - see Logs tab'})")
             self.refresh_clips()
             self.refresh_platforms()
         self.refresh_status()
@@ -1105,6 +1124,12 @@ class Panel(tk.Tk):
         self.refresh_status()
 
     def run_now(self):
+        h = runlock.holder()
+        if h:
+            messagebox.showinfo("Already running", f"A run is already going (started {h.get('started')}).\n\n"
+                                "Watch it in the activity bar; you can start a new one when it has finished.",
+                                parent=self)
+            return
         cfg = load_config()
         pl = cfg.get("platforms")
         on = [lbl for k, lbl, _ in PLATFORMS

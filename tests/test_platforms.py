@@ -306,3 +306,26 @@ class TestProgressEvents(unittest.TestCase):
         self.assertEqual([(e["actor"], e["step"]) for e in evs],
                          [("yt-dlp", "downloading the audio"), ("Whisper", "transcribing the speech (en)")])
         self.assertEqual(evs[0]["detail"], "5.9 MB of 5.9 MB")  # final detail, not the first one
+
+
+class TestRunLock(unittest.TestCase):
+    def test_lock(self):
+        from clipper import runlock
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "run.lock"
+            self.assertIsNone(runlock.acquire(p))                 # free -> ours
+            self.assertEqual(runlock.holder(p)["pid"], os.getpid())
+            self.assertEqual(runlock.acquire(p)["pid"], os.getpid())  # second run is refused
+            runlock.release(p)
+            self.assertFalse(p.exists())
+            # stale lock: process that no longer exists
+            import subprocess
+            dead = subprocess.Popen([sys.executable, "-c", "pass"]); dead.wait()
+            p.write_text(json.dumps({"pid": dead.pid, "t": __import__("time").time()}), encoding="utf-8")
+            self.assertIsNone(runlock.holder(p))
+            self.assertIsNone(runlock.acquire(p))                 # taken over
+            runlock.release(p)
+            # too old, even if the PID is alive (reused)
+            p.write_text(json.dumps({"pid": os.getpid(), "t": 0}), encoding="utf-8")
+            self.assertIsNone(runlock.acquire(p))
+            runlock.release(p)
