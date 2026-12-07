@@ -2,21 +2,24 @@
 import os, subprocess
 from pathlib import Path
 import yt_dlp
-from .common import log
+from .common import log, progress, ytdlp_hook
 
 _whisper = None
 
 
 def download_audio(video_id, workdir: Path):
     opts = {"quiet": True, "format": "bestaudio/best", "outtmpl": str(workdir / "audio.%(ext)s"),
-            "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}]}
+            "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}],
+            "progress_hooks": [ytdlp_hook("downloading the audio")]}
     with yt_dlp.YoutubeDL(opts) as y:
         y.download([f"https://www.youtube.com/watch?v={video_id}"])
     return workdir / "audio.m4a"
 
 
-def download_section(video_id, start, end, out: Path):
-    opts = {"quiet": True, "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
+def download_section(video_id, start, end, out: Path, label="downloading the clip"):
+    # cut downloads go through ffmpeg, which reports no byte progress: announce the step here
+    progress(label, f"{_mmss(start)}-{_mmss(end)} of the video", actor="yt-dlp")
+    opts = {"progress_hooks": [ytdlp_hook(label)],"quiet": True, "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
             "merge_output_format": "mp4", "outtmpl": str(out),
             "download_ranges": yt_dlp.utils.download_range_func(None, [(start, end)]),
             "force_keyframes_at_cuts": True}
@@ -49,6 +52,7 @@ def transcribe(audio: Path, model_size="small", allowed_langs=None, model_by_lan
     If allowed_langs is set (e.g. ["en", "ml"]), stops right after language detection when
     the video is in another language, so we don't spend minutes transcribing it.
     model_by_lang can name a bigger model for a language (e.g. {"ml": "small"})."""
+    progress("loading the speech model and detecting the language", f"model {model_size}", actor="Whisper")
     segments, info = _model(model_size).transcribe(str(audio), word_timestamps=True, vad_filter=True)
     lang = info.language
     if allowed_langs and lang not in allowed_langs:
@@ -63,19 +67,31 @@ def transcribe(audio: Path, model_size="small", allowed_langs=None, model_by_lan
                         "-c", "copy", str(cut)], check=True)
         size = better or model_size
         log.info("detected ml, translating first %d min with whisper %s", ml_max_seconds // 60, size)
+        progress("Malayalam detected: loading the bigger model to translate it", f"model {size}", actor="Whisper")
         segments, info = _model(size).transcribe(str(cut), word_timestamps=True, vad_filter=True,
                                                   language="ml", task="translate")
     elif better and better != model_size:
         log.info("detected %s, transcribing with whisper %s", lang, better)
+        progress(f"loading the {lang} speech model", f"model {better}", actor="Whisper")
         segments, info = _model(better).transcribe(str(audio), word_timestamps=True, vad_filter=True,
                                                     language=lang)
     words = []
+    total = getattr(info, "duration", 0) or 0
+    what = "translating the speech to English" if lang == "ml" else f"transcribing the speech ({lang})"
+    progress(what, f"0:00 of {_mmss(total)}" if total else "", 0 if total else None, actor="Whisper")
     for seg in segments:
+        if total:
+            progress(what, f"{_mmss(seg.end)} of {_mmss(total)}", min(100.0, seg.end / total * 100),
+                     actor="Whisper")
         for w in seg.words or []:
             if w.word.strip():
                 words.append({"start": w.start, "end": w.end, "word": w.word.strip()})
     log.info("transcribed %d words (lang=%s)", len(words), lang)
     return words, lang
+
+
+def _mmss(t):
+    return f"{int(t // 60)}:{int(t % 60):02d}"
 
 
 def transcript_lines(words, every=8.0):
@@ -150,16 +166,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     path.write_text(hdr + "\n".join(ev) + "\n", encoding="utf-8")
 
 
-def render_vertical(src: Path, ass: Path, out: Path):
+def render_vertical(src: Path, ass: Path, out: Path, label="rendering 9:16 with captions", seconds=None):
     """9:16: blurred full-frame background, original video centered, captions burned in."""
     vf = ("[0:v]split=2[a][b];"
           "[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:5,eq=brightness=-0.15[bg];"
           "[b]scale=1080:-2[fg];"
           "[bg][fg]overlay=(W-w)/2:(H-h)/2,"
           f"subtitles={ass.name},format=yuv420p[v]")
-    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", src.name, "-filter_complex", vf,
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", "-i", src.name, "-filter_complex", vf,
            "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
            "-c:a", "aac", "-b:a", "160k", "-r", "30", "-movflags", "+faststart", str(out.resolve())]
     # run inside the clip folder so the subtitles path needs no escaping (Windows-safe)
-    subprocess.run(cmd, check=True, cwd=src.parent)
+    progress(label, "", 0 if seconds else None, actor="ffmpeg")
+    p = subprocess.Popen(cmd, cwd=src.parent, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    for line in p.stdout:  # -progress: key=value lines, out_time_us = position in the output
+        if line.startswith("out_time_us=") and seconds:
+            try:
+                t = int(line.split("=", 1)[1]) / 1e6
+            except ValueError:
+                continue
+            progress(label, f"{_mmss(t)} of {_mmss(seconds)}", min(100.0, t / seconds * 100), actor="ffmpeg")
+    err = p.stderr.read()
+    if p.wait() != 0:
+        raise subprocess.CalledProcessError(p.returncode, cmd, stderr=err)
     return out

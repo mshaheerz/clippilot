@@ -1,6 +1,13 @@
 # Troubleshooting
 
-Look at the log first: control panel → Dashboard, or `data/clipper.log`.
+Look at the panel first: the activity bar and Dashboard feed show which step is running or
+failed (✗), and the **Logs** tab has the full log (`data/clipper.log`) and, for runs started
+from the panel, the console output with any Python error (`data/panel_run.log`).
+
+**The panel says a step is running but nothing changes for a long time**
+Whisper (speech to text) and Claude can take several minutes; the timers keep counting while they
+work. If the timer passes about 20 minutes on one step with no change, the run probably died:
+check the Logs tab. The panel then shows "the last run stopped unexpectedly".
 
 **"Access blocked: … has not completed the Google verification process"**
 The Google account you signed in with is not a test user. Add it: Google Cloud console →

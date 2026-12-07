@@ -6,7 +6,7 @@ Needs data/meta.json from `--connect-meta` (page token + linked IG professional 
 import os
 from . import base
 from .base import GRAPH, GRAPH_VERSION, PlatformError, call
-from ..common import log
+from ..common import log, progress, mb as base_mb
 
 RUPLOAD = "https://rupload.facebook.com/ig-api-upload"
 
@@ -32,11 +32,14 @@ def upload(clip_file, meta, cfg, sleep=None):
         "access_token": token})
     cid = c["id"]
     uri = c.get("uri") or f"{RUPLOAD}/{GRAPH_VERSION}/{cid}"
+    progress("uploading the video", base_mb(size), actor="Instagram API")
     with open(clip_file, "rb") as f:
         up = call("POST", uri, data=f.read(), headers={
             "Authorization": f"OAuth {token}", "offset": "0", "file_size": str(size)})
     if up.get("success") is False:
         raise PlatformError(f"Instagram upload failed: {up}")
+
+    progress("Instagram is processing the video", "usually 1-3 minutes", actor="Instagram API")
 
     def check():
         return call("GET", f"{GRAPH}/{cid}", params={"fields": "status_code,status", "access_token": token})
@@ -44,6 +47,7 @@ def upload(clip_file, meta, cfg, sleep=None):
     base.poll(check, lambda r: r.get("status_code") in ("FINISHED", "PUBLISHED"),
               lambda r: f"Instagram processing failed: {r.get('status')}"
               if r.get("status_code") in ("ERROR", "EXPIRED") else None, timeout=900, every=10, **kw)
+    progress("publishing the Reel", "", actor="Instagram API")
     pub = call("POST", f"{GRAPH}/{ig}/media_publish", data={"creation_id": cid, "access_token": token})
     mid = pub["id"]
     try:

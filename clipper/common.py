@@ -53,5 +53,75 @@ def db():
     return con
 
 
+PROGRESS = DATA / "progress.json"      # the current step (rewritten, read by the panel)
+EVENTS = DATA / "progress.jsonl"       # one JSON line per step of the current run (the panel's feed)
+_prog = {"key": None, "t": 0.0}
+
+
+def progress_reset():
+    _prog.update(key=None, t=0.0)
+    if os.environ.get("CLIPPILOT_NO_PROGRESS"):
+        return
+    try:
+        EVENTS.write_text("", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def progress(step, detail="", pct=None, running=True, actor="ClipPilot"):
+    """Structured progress for the control panel: WHO (actor: yt-dlp, Whisper, Claude, ffmpeg,
+    YouTube API ...) is doing WHAT (step), plus detail and percent. A new actor/step appends an
+    event to data/progress.jsonl and a line to the log; detail/pct updates only rewrite
+    data/progress.json, at most about once per second."""
+    if os.environ.get("CLIPPILOT_NO_PROGRESS"):  # tests
+        return
+    import time
+    now = time.time()
+    key = (actor, step)
+    new = key != _prog["key"]
+    if not new and running and now - _prog["t"] < 1.0:
+        _prog["last"] = detail  # remember the newest detail even when not written
+        return
+    pct = None if pct is None else round(float(pct), 1)
+    if new:
+        _prog["started"] = now
+        log.info("▶ %s: %s%s", actor, step, f" ({detail})" if detail else "")
+        try:
+            with open(EVENTS, "a", encoding="utf-8") as f:
+                if _prog["key"] is not None and _prog.get("last") is not None:
+                    # final detail of the step that just ended (e.g. "5.9 MB of 5.9 MB")
+                    f.write(json.dumps({"done": True, "detail": _prog["last"]}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"t": now, "actor": actor, "step": step, "detail": detail,
+                                    "running": running}, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+    _prog.update(key=key, t=now, last=detail)
+    data = {"running": running, "actor": actor, "step": step, "detail": detail, "pct": pct,
+            "step_started": _prog.get("started", now), "updated": now}
+    try:
+        tmp = PROGRESS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, PROGRESS)
+    except OSError:
+        pass
+
+
+def mb(n):
+    return f"{(n or 0) / 1048576:.1f} MB"
+
+
+def ytdlp_hook(step, detail=""):
+    """yt-dlp progress hook -> progress(actor='yt-dlp') with MB and percent."""
+    def hook(d):
+        if d.get("status") != "downloading":
+            return
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        got = d.get("downloaded_bytes") or 0
+        pct = got / total * 100 if total else None
+        size = f"{mb(got)} of {mb(total)}" if total else mb(got)
+        progress(step, f"{size}" + (f" · {detail}" if detail else ""), pct, actor="yt-dlp")
+    return hook
+
+
 def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")

@@ -1,7 +1,7 @@
 """Find trending, reusable YouTube videos for the configured topics."""
 import datetime, urllib.parse
 import yt_dlp
-from .common import log
+from .common import log, progress
 
 # YouTube search filter codes: upload window + Creative Commons
 _SP = {
@@ -55,7 +55,9 @@ def find_candidates(cfg, used_ids):
     flat = yt_dlp.YoutubeDL({"quiet": True, "extract_flat": True,
                              "playlistend": cfg.get("candidates_per_topic", 15)})
     full = yt_dlp.YoutubeDL({"quiet": True, "skip_download": True})
-    for query, topic in _queries(cfg):
+    qs = list(_queries(cfg))
+    for qi, (query, topic) in enumerate(qs, 1):
+        progress(f'searching YouTube for "{query}"', f"topic {qi} of {len(qs)}", qi / len(qs) * 100, actor="yt-dlp")
         try:
             res = flat.extract_info(_search_url(query, cc, window), download=False)
         except Exception as e:
@@ -78,7 +80,10 @@ def find_candidates(cfg, used_ids):
     # Fetch full details for the most viewed ones and score them
     cands.sort(key=lambda c: c["views"], reverse=True)
     scored = []
-    for c in cands[: max(10, cfg.get("clips_per_day", 1) * 5)]:
+    top = cands[: max(10, cfg.get("clips_per_day", 1) * 5)]
+    for ci, c in enumerate(top, 1):
+        progress("checking the most viewed videos (license, language, keywords)", f"{ci} of {len(top)}",
+                 ci / len(top) * 100, actor="yt-dlp")
         try:
             info = full.extract_info(f"https://www.youtube.com/watch?v={c['id']}", download=False)
         except Exception as e:

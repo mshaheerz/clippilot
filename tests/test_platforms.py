@@ -10,11 +10,13 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
+os.environ["CLIPPILOT_NO_PROGRESS"] = "1"  # don't touch data/progress.json (read by the panel)
 sys.path.insert(0, str(ROOT))
 
 from clipper import platforms  # noqa: E402
 import logging  # noqa: E402
 logging.getLogger("clipper").disabled = True  # keep fake posts out of data/clipper.log
+platforms.progress = lambda *a, **k: None  # keep data/progress.json (read by the panel) untouched
 from clipper.platforms import base, instagram, facebook, tiktok, meta_connect  # noqa: E402
 
 
@@ -279,3 +281,28 @@ class TestPanelConfig(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProgressEvents(unittest.TestCase):
+    def test_feed_records_actor_steps_and_final_detail(self):
+        import importlib.util
+        from clipper import common
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(common, "EVENTS", Path(d) / "progress.jsonl"), \
+                mock.patch.object(common, "PROGRESS", Path(d) / "progress.json"), \
+                mock.patch.dict(os.environ, {"CLIPPILOT_NO_PROGRESS": ""}):
+            common.progress_reset()
+            common.progress("downloading the audio", "0.0 MB of 5.9 MB", 0, actor="yt-dlp")
+            common._prog["t"] = 0  # pretend a second passed
+            common.progress("downloading the audio", "5.9 MB of 5.9 MB", 100, actor="yt-dlp")
+            common.progress("transcribing the speech (en)", "0:00 of 1:00", 0, actor="Whisper")
+            cur = json.loads((Path(d) / "progress.json").read_text(encoding="utf-8"))
+            self.assertEqual((cur["actor"], cur["running"]), ("Whisper", True))
+            spec = importlib.util.spec_from_file_location("panel2", ROOT / "control_panel.pyw")
+            panel = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(panel)
+            with mock.patch.object(panel, "EVENTS", Path(d) / "progress.jsonl"):
+                evs = panel.read_events()
+        self.assertEqual([(e["actor"], e["step"]) for e in evs],
+                         [("yt-dlp", "downloading the audio"), ("Whisper", "transcribing the speech (en)")])
+        self.assertEqual(evs[0]["detail"], "5.9 MB of 5.9 MB")  # final detail, not the first one

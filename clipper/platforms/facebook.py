@@ -6,7 +6,7 @@ saved by `--connect-meta` in data/meta.json."""
 import os
 from . import base
 from .base import GRAPH, GRAPH_VERSION, PlatformError, call
-from ..common import log
+from ..common import log, progress, mb
 
 RUPLOAD = "https://rupload.facebook.com/video-upload"
 
@@ -28,6 +28,7 @@ def upload(clip_file, meta, cfg, sleep=None):
     size = os.path.getsize(clip_file)
     st = call("POST", f"{GRAPH}/{page}/video_reels", data={"upload_phase": "start", "access_token": token})
     vid = st["video_id"]
+    progress("uploading the video", mb(size), actor="Facebook API")
     with open(clip_file, "rb") as f:
         up = call("POST", f"{RUPLOAD}/{GRAPH_VERSION}/{vid}", data=f.read(), headers={
             "Authorization": f"OAuth {token}", "offset": "0", "file_size": str(size)})
@@ -38,6 +39,8 @@ def upload(clip_file, meta, cfg, sleep=None):
         "description": desc, "access_token": token})
     if not fin.get("success"):
         raise PlatformError(f"Facebook publish failed: {fin}")
+
+    progress("Facebook is processing the Reel", "", actor="Facebook API")
 
     def check():
         return call("GET", f"{GRAPH}/{vid}", params={"fields": "status", "access_token": token}).get("status", {})

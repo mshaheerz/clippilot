@@ -1,7 +1,7 @@
 """Ask the AI to pick the best moments and write titles/descriptions."""
 import json, os, re, shutil, subprocess
 import requests
-from .common import log
+from .common import log, progress
 
 GATEWAY = os.environ.get("AI_GATEWAY_BASE_URL", "https://ai-gateway.vercel.sh/v1")
 
@@ -42,6 +42,13 @@ def chat_claude_cli(prompt):
     return r.stdout
 
 
+def ai_name(model):
+    m = str(model).lower()
+    if m in ("claude-code", "claude_cli", "claude") or "claude" in m or "anthropic" in m:
+        return "Claude"
+    return str(model).split("/")[-1]
+
+
 def chat(model, prompt):
     if model in ("claude-code", "claude_cli", "claude"):
         return chat_claude_cli(prompt)
@@ -75,6 +82,9 @@ def pick_moments(cfg, video, transcript, n, lang="en"):
                            min_s=cfg["clip_min_seconds"], max_s=cfg["clip_max_seconds"],
                            lang_rule=LANG_RULES.get(lang, "Write hook, title and description in English."),
                            transcript=transcript)
+    who = ai_name(cfg["llm_model"])
+    progress("reading the transcript, picking the best moments and writing titles",
+             f"{len(transcript.splitlines())} transcript lines, wants {n} moment(s)", actor=who)
     data = parse_json(chat(cfg["llm_model"], prompt))
     clips = []
     for c in data.get("clips", []):
@@ -90,4 +100,6 @@ def pick_moments(cfg, video, transcript, n, lang="en"):
         clips.append(c)
     clips.sort(key=lambda c: c.get("score", 0), reverse=True)
     log.info("AI picked %d usable moments", len(clips))
+    progress(f"picked {len(clips)} usable moment(s)",
+             "; ".join(c.get("title", "") for c in clips[:3]), 100, actor=who)
     return clips

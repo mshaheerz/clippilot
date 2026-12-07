@@ -20,6 +20,37 @@ import yaml
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "config.yaml"
 LOG = ROOT / "data" / "clipper.log"
+RUN_OUT = ROOT / "data" / "panel_run.log"  # console output of runs started from the panel
+PROGRESS = ROOT / "data" / "progress.json"
+EVENTS = ROOT / "data" / "progress.jsonl"
+ACTOR_COLORS = {"yt-dlp": "#dc2626", "Whisper": "#0d9488", "Claude": "#d97706", "ffmpeg": "#16a34a",
+                "YouTube API": "#b91c1c", "Instagram API": "#c026d3", "Facebook API": "#2563eb",
+                "TikTok API": "#111827", "ClipPilot": "#6b7280"}
+
+
+def actor_color(a):
+    return ACTOR_COLORS.get(a, "#7c3aed")  # any other AI model: purple
+
+
+def read_events(limit=60):
+    try:
+        lines = EVENTS.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    out = []
+    for ln in lines[-limit * 2:]:
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if e.get("done"):  # final detail of the previous step
+            if out:
+                out[-1]["detail"] = e.get("detail") or out[-1].get("detail")
+        else:
+            out.append(e)
+    return out[-limit:]
+SPINNER = "·✢✳✶✻✽✻✶✳✢"
+STALE = 20 * 60  # progress.json older than this = the run died without saying so
 DB = ROOT / "data" / "clipper.db"
 OUT = ROOT / "output"
 IS_WIN = sys.platform == "win32"
@@ -355,6 +386,34 @@ def platform_status(name):
     return True, f"connected as @{t.get('username') or '?'}"
 
 
+def read_progress():
+    try:
+        p = json.loads(PROGRESS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if p.get("running") and datetime.datetime.now().timestamp() - p.get("updated", 0) > STALE:
+        p["running"] = False
+        p["stale"] = True
+    return p
+
+
+def fmt_secs(t):
+    t = int(max(0, t))
+    return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+
+def log_tag(line):
+    if " ERROR " in line or "Traceback" in line or line.startswith(("  File ", "Exception", "RuntimeError")):
+        return "err"
+    if " WARNING " in line:
+        return "warn"
+    if " INFO ▶ " in line:
+        return "step"
+    if "HTTP Request:" in line:
+        return "dim"
+    return None
+
+
 # ---------------------------------------------------------------- UI
 
 class Panel(tk.Tk):
@@ -368,7 +427,8 @@ class Panel(tk.Tk):
         self._style()
         self._build()
         self.reload_all()
-        self.after(5000, self._tick)
+        self.after(300, self._tick)
+        self.after(130, self._spin)
 
     def _style(self):
         st = ttk.Style(self)
@@ -388,12 +448,42 @@ class Panel(tk.Tk):
         st.configure("Off.TLabel", foreground="#b91c1c", font=FB(11))
         st.configure("Treeview", rowheight=24)
         st.configure("Accent.TButton", font=FB(10))
+        st.configure("Spin.TLabel", foreground="#d97706", font=FB(18))
+        st.configure("SpinIdle.TLabel", foreground="#9ca3af", font=FB(18))
+        st.configure("Step.TLabel", font=FB(12))
+        st.configure("Detail.TLabel", foreground="#4b5563", font=FN(9))
+        st.configure("Act.TFrame", background="#fff7ed")
+        st.configure("Idle.TFrame")
 
     def _build(self):
         top = ttk.Frame(self, padding=(16, 12, 16, 4))
         top.pack(fill="x")
         ttk.Label(top, text="ClipPilot", style="Title.TLabel").pack(side="left")
         ttk.Button(top, text="Refresh", command=self.reload_all).pack(side="right")
+
+        # live activity strip: what the run is doing right now (visible on every tab)
+        act = self.act = tk.Frame(self, bg="#f3f4f6", padx=14, pady=8, highlightthickness=1,
+                                  highlightbackground="#e5e7eb")
+        act.pack(fill="x", padx=16, pady=(4, 4))
+        act.columnconfigure(1, weight=1)
+        self.spin_lbl = tk.Label(act, text="●", font=FB(18), fg="#9ca3af", bg="#f3f4f6", width=2)
+        self.spin_lbl.grid(row=0, column=0, rowspan=2, sticky="w")
+        line = tk.Frame(act, bg="#f3f4f6")
+        line.grid(row=0, column=1, sticky="ew")
+        self.actor_lbl = tk.Label(line, text="", font=FB(12), bg="#f3f4f6", anchor="w")
+        self.actor_lbl.pack(side="left")
+        self.step_lbl = tk.Label(line, text="Idle", font=FN(12), bg="#f3f4f6", anchor="w")
+        self.step_lbl.pack(side="left", fill="x", expand=True)
+        self.detail_lbl = tk.Label(act, text="", font=FN(9), fg="#4b5563", bg="#f3f4f6", anchor="w")
+        self.detail_lbl.grid(row=1, column=1, sticky="ew")
+        self.time_lbl = tk.Label(act, text="", font=FM(10), fg="#4b5563", bg="#f3f4f6", anchor="e")
+        self.time_lbl.grid(row=0, column=2, rowspan=2, sticky="e", padx=(10, 0))
+        self.pbar = ttk.Progressbar(act, mode="indeterminate", length=200)
+        self.pbar.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+        self.pbar.grid_remove()
+        self.spin_i = 0
+        self.prog = {}
+        self.busy_since = None
 
         bar = ttk.Frame(self, padding=(16, 8, 16, 14))
         bar.pack(side="bottom", fill="x")  # packed first so it never gets squeezed off-screen
@@ -402,9 +492,12 @@ class Panel(tk.Tk):
         dash = ttk.Frame(nb, padding=12)
         sett = ttk.Frame(nb, padding=12)
         nb.add(dash, text="  Dashboard  ")
+        logs = ttk.Frame(nb, padding=12)
         nb.add(sett, text="  Settings  ")
+        nb.add(logs, text="  Logs  ")
         self._build_dashboard(dash)
         self._build_settings(sett)
+        self._build_logs(logs)
 
         self.run_btn = ttk.Button(bar, text="▶  Run now", style="Accent.TButton", command=self.run_now)
         self.run_btn.pack(side="left")
@@ -420,8 +513,8 @@ class Panel(tk.Tk):
 
     def _build_dashboard(self, f):
         f.columnconfigure(0, weight=1)
-        f.rowconfigure(1, weight=1)
-        f.rowconfigure(2, weight=1)
+        f.rowconfigure(1, weight=3)  # live feed gets most of the room
+        f.rowconfigure(2, weight=2)
 
         st = ttk.LabelFrame(f, text="Status", padding=(12, 8))
         st.grid(row=0, column=0, sticky="ew")
@@ -435,16 +528,28 @@ class Panel(tk.Tk):
             v.grid(row=r * 2 + 1, column=c, sticky="w", padx=(0, 40), pady=(0, 6))
             self.status_vals[key] = v
 
-        lf = ttk.LabelFrame(f, text="Log (last 20 lines of data/clipper.log)", padding=8)
+        lf = ttk.LabelFrame(f, text="Live activity: who is doing what (full log: Logs tab)", padding=8)
         lf.grid(row=1, column=0, sticky="nsew", pady=(10, 0))
         lf.columnconfigure(0, weight=1)
         lf.rowconfigure(0, weight=1)
-        self.log_txt = tk.Text(lf, height=8, wrap="none", font=FM(9), bg="#fafafa",
-                               relief="flat", state="disabled")
-        self.log_txt.grid(row=0, column=0, sticky="nsew")
-        sb = ttk.Scrollbar(lf, orient="vertical", command=self.log_txt.yview)
+        self.feed = tk.Text(lf, height=9, wrap="word", font=FN(10), bg="#fafafa",
+                            relief="flat", state="disabled", spacing1=2, spacing3=2)
+        self.feed.grid(row=0, column=0, sticky="nsew")
+        sb = ttk.Scrollbar(lf, orient="vertical", command=self.feed.yview)
         sb.grid(row=0, column=1, sticky="ns")
-        self.log_txt.configure(yscrollcommand=sb.set)
+        self.feed.configure(yscrollcommand=sb.set)
+        self.feed.tag_configure("time", foreground="#9ca3af", font=FM(9))
+        self.feed.tag_configure("ok", foreground="#15803d")
+        self.feed.tag_configure("bad", foreground="#b91c1c")
+        self.feed.tag_configure("spin", foreground="#d97706", font=FB(10))
+        self.feed.tag_configure("detail", foreground="#6b7280", font=FN(9))
+        self.feed.tag_configure("cur", font=FB(10))
+        self.feed.tag_configure("dur", foreground="#9ca3af", font=FN(9))
+        self.feed_cur = None
+        self.feed_sig = None
+        self.feed_follow = True
+        # keep the newest line in view when the box is first drawn or resized
+        self.feed.bind("<Configure>", lambda _e: self.feed.yview_moveto(1.0) if self.feed_follow else None)
 
         cf = ttk.LabelFrame(f, text="Recent clips (double-click to open a posted clip)", padding=8)
         cf.grid(row=2, column=0, sticky="nsew", pady=(10, 0))
@@ -460,6 +565,98 @@ class Panel(tk.Tk):
         sb2.grid(row=0, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=sb2.set)
         self.tree.bind("<Double-1>", self._open_clip)
+
+    def _log_tags(self, t):
+        t.tag_configure("err", foreground="#b91c1c")
+        t.tag_configure("warn", foreground="#b45309")
+        t.tag_configure("step", foreground="#1d4ed8", font=(FM(9)[0], 9, "bold"))
+        t.tag_configure("dim", foreground="#9ca3af")
+
+    def _build_logs(self, f):
+        f.columnconfigure(0, weight=1)
+        f.rowconfigure(1, weight=1)
+        tb = ttk.Frame(f)
+        tb.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        ttk.Label(tb, text="Show:").pack(side="left")
+        self.v_logsrc = tk.StringVar(value="ClipPilot log (data/clipper.log)")
+        cb = ttk.Combobox(tb, textvariable=self.v_logsrc, state="readonly", width=44, values=[
+            "ClipPilot log (data/clipper.log)", "Console output of the last panel run (errors, crashes)"])
+        cb.pack(side="left", padx=(6, 12))
+        cb.bind("<<ComboboxSelected>>", lambda _e: self._logs_reload())
+        self.v_autoscroll = tk.BooleanVar(value=True)
+        ttk.Checkbutton(tb, text="Follow new lines", variable=self.v_autoscroll).pack(side="left")
+        self.v_hide_http = tk.BooleanVar(value=False)
+        ttk.Checkbutton(tb, text="Hide web requests", variable=self.v_hide_http,
+                        command=self._logs_reload).pack(side="left", padx=(10, 0))
+        ttk.Button(tb, text="Open log file", command=lambda: open_path(self._logs_file())).pack(side="right")
+        ttk.Button(tb, text="Copy all", command=self._logs_copy).pack(side="right", padx=(0, 6))
+        self.logs_txt = tk.Text(f, wrap="none", font=FM(9), bg="#fafafa", relief="flat", state="disabled",
+                                undo=False)
+        self.logs_txt.grid(row=1, column=0, sticky="nsew")
+        self._log_tags(self.logs_txt)
+        sy = ttk.Scrollbar(f, orient="vertical", command=self.logs_txt.yview)
+        sy.grid(row=1, column=1, sticky="ns")
+        sx = ttk.Scrollbar(f, orient="horizontal", command=self.logs_txt.xview)
+        sx.grid(row=2, column=0, sticky="ew")
+        self.logs_txt.configure(yscrollcommand=sy.set, xscrollcommand=sx.set)
+        ttk.Label(f, text="Blue ▶ lines are steps, red are errors. The newest lines are at the bottom.",
+                  style="Note.TLabel").grid(row=3, column=0, sticky="w", pady=(6, 0))
+        self.logs_pos = 0
+        self.logs_file_cur = None
+
+    def _logs_file(self):
+        return RUN_OUT if self.v_logsrc.get().startswith("Console") else LOG
+
+    def _logs_copy(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.logs_txt.get("1.0", "end"))
+        self.flash("Log copied to clipboard")
+
+    def _logs_reload(self):
+        self.logs_pos = 0
+        self.logs_file_cur = None
+        self.refresh_logs_tab()
+
+    def refresh_logs_tab(self, max_lines=3000):
+        """Append only the new part of the log file (re-read everything if it was replaced)."""
+        path = self._logs_file()
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        full = self.logs_file_cur != path or size < self.logs_pos
+        if not full and size == self.logs_pos:
+            return
+        try:
+            with open(path, "rb") as fh:
+                if full:
+                    fh.seek(max(0, size - 2_000_000))  # last ~2 MB is plenty
+                else:
+                    fh.seek(self.logs_pos)
+                chunk = fh.read()
+        except OSError:
+            chunk = b"(no log yet)\n" if full else b""
+        self.logs_pos, self.logs_file_cur = size, path
+        lines = chunk.decode("utf-8", errors="replace").splitlines(keepends=True)
+        if full and len(lines) > max_lines:
+            lines = lines[-max_lines:]
+        t = self.logs_txt
+        at_end = t.yview()[1] > 0.999
+        t.configure(state="normal")
+        if full:
+            t.delete("1.0", "end")
+        hide = self.v_hide_http.get()
+        for ln in lines:
+            tag = log_tag(ln)
+            if hide and tag == "dim":
+                continue
+            t.insert("end", ln, tag or ())
+        extra = int(t.index("end-1c").split(".")[0]) - max_lines
+        if extra > 0:
+            t.delete("1.0", f"{extra + 1}.0")
+        t.configure(state="disabled")
+        if self.v_autoscroll.get() and (at_end or full):
+            t.see("end")
 
     def _build_settings(self, f):
         f.columnconfigure(0, weight=1, uniform="c")
@@ -662,15 +859,61 @@ class Panel(tk.Tk):
             sv["result"].configure(text=last_result_text(info.get("Last Result", "")))
         busy = self.proc and self.proc.poll() is None
         task_running = bool(info and info.get("Status", "").lower() == "running")
-        sv["now"].configure(text=self.proc_label if busy else ("Daily run in progress" if task_running else "Idle"))
+        prog = (self.prog or {}).get("running")
+        sv["now"].configure(text=self.proc_label if busy else ("Daily run in progress" if task_running else
+                                                               "Run in progress" if prog else "Idle"))
 
     def refresh_log(self):
-        txt = tail(LOG, 20)
-        self.log_txt.configure(state="normal")
-        self.log_txt.delete("1.0", "end")
-        self.log_txt.insert("1.0", txt)
-        self.log_txt.see("end")
-        self.log_txt.configure(state="disabled")
+        """The live feed: one line per step of the current/last run, 'actor: step'."""
+        evs = read_events()
+        p = self.prog or read_progress()
+        sig = (len(evs), evs[-1]["t"] if evs else 0, p.get("detail"), p.get("pct"), p.get("running"))
+        if sig == self.feed_sig:
+            return
+        self.feed_sig = sig
+        t = self.feed
+        at_end = t.yview()[1] > 0.999 or self.feed_follow
+        t.configure(state="normal")
+        t.delete("1.0", "end")
+        self.feed_cur = None
+        if not evs:
+            t.insert("end", "Nothing yet. Press Run now: each step shows up here as it happens "
+                            "(yt-dlp, Whisper, Claude, ffmpeg, the platform uploads).", "detail")
+        now = datetime.datetime.now().timestamp()
+        for i, e in enumerate(evs):
+            last = i == len(evs) - 1
+            live = last and p.get("running") and not p.get("stale")
+            end_t = evs[i + 1]["t"] if not last else (now if live else e["t"])
+            failed = e.get("step", "").startswith(("FAILED", "stopped with an error"))
+            if i:
+                t.insert("end", "\n")
+            if live:
+                self.feed_cur = t.index("end-1c")
+                t.insert("end", SPINNER[self.spin_i], "spin")
+            elif failed:
+                t.insert("end", "✗", "bad")
+            else:
+                t.insert("end", "✓", "ok")
+            t.insert("end", "  " + datetime.datetime.fromtimestamp(e["t"]).strftime("%H:%M:%S") + "  ", "time")
+            a = e.get("actor") or "ClipPilot"
+            tag = "actor_" + re.sub(r"\W", "_", a)
+            t.tag_configure(tag, foreground=actor_color(a), font=FB(10))
+            t.insert("end", a + ": ", tag)
+            done_now = live and (p.get("pct") or 0) >= 100
+            t.insert("end", e.get("step", "") + ("…" if live and not done_now else ""), "cur" if live else ())
+            detail = p.get("detail") if live else e.get("detail")
+            if live and p.get("pct") is not None and not done_now:
+                detail = f"{p['pct']:.0f}%" + (f" · {detail}" if detail else "")
+            if detail:
+                detail = detail if len(detail) <= 110 else detail[:109] + "…"
+                t.insert("end", "   " + detail, "detail")
+            if not last or live:
+                t.insert("end", f"   {fmt_secs(end_t - e['t'])}", "dur")
+        t.configure(state="disabled")
+        self.feed_follow = bool(at_end or self.feed_cur)
+        if self.feed_follow:
+            t.see("end")
+            self.after(60, lambda: t.yview_moveto(1.0))  # again once the layout has settled
 
     def refresh_clips(self):
         self.tree.delete(*self.tree.get_children())
@@ -679,19 +922,101 @@ class Panel(tk.Tk):
             iid = self.tree.insert("", "end", values=(when, title, summary))
             self.clip_links[iid] = links
 
+    # ------------------------------------------------------------ live activity
+    def _is_busy(self):
+        return bool((self.proc and self.proc.poll() is None) or self.prog.get("running"))
+
+    def refresh_activity(self):
+        self.prog = read_progress()
+        p = self.prog
+        own = self.proc and self.proc.poll() is None
+        if self._is_busy():
+            if self.busy_since is None:
+                self.busy_since = datetime.datetime.now().timestamp()
+            actor = "ClipPilot"
+            if p.get("running"):
+                actor = p.get("actor") or "ClipPilot"
+                step, detail, pct = p.get("step") or "working", p.get("detail") or "", p.get("pct")
+            elif self.proc_label.startswith(("Reconnect", "Connect")):
+                step, detail, pct = self.proc_label, "waiting for you to finish the login in your browser", None
+            else:
+                step, detail, pct = "starting", "updating yt-dlp, loading Python", None
+            self.actor_lbl.configure(text=actor + ": ", fg=actor_color(actor))
+            if pct is not None and pct < 100:
+                detail = f"{pct:.0f}%  ·  {detail}" if detail else f"{pct:.0f}%"
+            if not own and p.get("running"):
+                detail = (detail + "  ·  " if detail else "") + "started outside this window (schedule or command line)"
+            self.step_lbl.configure(text=step + ("" if (pct or 0) >= 100 else "…"))
+            self.detail_lbl.configure(text=detail if len(detail) <= 140 else detail[:139] + "…")
+            self.pbar.grid()
+            if pct is None:
+                if str(self.pbar.cget("mode")) != "indeterminate":
+                    self.pbar.configure(mode="indeterminate", value=0)
+                self.pbar.start(15)
+            else:
+                self.pbar.stop()
+                self.pbar.configure(mode="determinate", maximum=100, value=pct)
+        else:
+            self.busy_since = None
+            self.pbar.stop()
+            self.pbar.grid_remove()
+            self.actor_lbl.configure(text="")
+            self.spin_lbl.configure(text="●", fg="#9ca3af")
+            self.time_lbl.configure(text="")
+            if p.get("step") and not p.get("stale"):
+                when = datetime.datetime.fromtimestamp(p.get("updated", 0)).strftime("%d %b %H:%M")
+                bad = "error" in p["step"].lower() or "no clips" in p["step"].lower()
+                self.spin_lbl.configure(text="✗" if bad else "✓", fg="#b91c1c" if bad else "#15803d")
+                self.step_lbl.configure(text=f"Idle  ·  last run: {p['step']}")
+                self.detail_lbl.configure(text=f"ended {when}. Press Run now, or wait for the daily schedule.")
+            elif p.get("stale"):
+                self.step_lbl.configure(text="Idle  ·  the last run stopped unexpectedly")
+                self.detail_lbl.configure(text=f"its last step was: {p.get('step')}. See the Logs tab.")
+            else:
+                self.step_lbl.configure(text="Idle")
+                self.detail_lbl.configure(text="Press Run now, or wait for the daily schedule.")
+
+    def _spin(self):
+        """Fast loop: animate the spinner and the timers while something runs."""
+        if self._is_busy():
+            self.spin_i = (self.spin_i + 1) % len(SPINNER)
+            self.spin_lbl.configure(text=SPINNER[self.spin_i],
+                                    fg=actor_color(self.prog.get("actor")) if self.prog.get("running") else "#d97706")
+            if self.feed_cur:
+                self.feed.configure(state="normal")
+                self.feed.delete(self.feed_cur, f"{self.feed_cur} +1c")
+                self.feed.insert(self.feed_cur, SPINNER[self.spin_i], "spin")
+                self.feed.configure(state="disabled")
+            now = datetime.datetime.now().timestamp()
+            p = self.prog
+            parts = []
+            if p.get("running") and p.get("step_started"):
+                parts.append(f"this step {fmt_secs(now - p['step_started'])}")
+            start = _last_run().get("start") if p.get("running") else None
+            try:
+                t0 = datetime.datetime.fromisoformat(start).timestamp() if start else self.busy_since
+            except ValueError:
+                t0 = self.busy_since
+            if t0:
+                parts.append(f"total {fmt_secs(now - t0)}")
+            self.time_lbl.configure(text="\n".join(parts))
+        self.after(130, self._spin)
+
     def _tick(self):
         busy = self.proc and self.proc.poll() is None
+        self.refresh_activity()
         self.refresh_log()
+        self.refresh_logs_tab()
         if self.proc and not busy:  # just finished
             code = self.proc.returncode
             self.proc = None
             self.run_btn.configure(state="normal")
             self.login_btn.configure(state="normal")
-            self.flash(f"{self.proc_label} finished ({'OK' if code == 0 else f'exit code {code}'})")
+            self.flash(f"{self.proc_label} finished ({'OK' if code == 0 else f'exit code {code} - see Logs tab'})")
             self.refresh_clips()
             self.refresh_platforms()
         self.refresh_status()
-        self.after(2000 if busy else 10000, self._tick)
+        self.after(1000 if self._is_busy() else 4000, self._tick)
 
     # ------------------------------------------------------------ save
     def save(self):
@@ -765,9 +1090,15 @@ class Panel(tk.Tk):
             return
         cmd = os.environ.get("CLIPPER_PANEL_RUN_CMD")  # testing hook: replace the real command
         cmd = cmd.split("|") if cmd else (["cmd", "/c", str(RUN_BAT)] if IS_WIN else ["/bin/bash", str(RUN_BAT)]) + list(args)
+        out = open(RUN_OUT, "w", encoding="utf-8")
+        out.write(f"=== {label} started {datetime.datetime.now():%Y-%m-%d %H:%M:%S} ===\n")
+        out.flush()
         self.proc = subprocess.Popen(cmd, cwd=ROOT, creationflags=NO_WINDOW,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                     stdout=out, stderr=subprocess.STDOUT)
+        out.close()  # the child keeps its own handle
         self.proc_label = label
+        self.busy_since = datetime.datetime.now().timestamp()
+        self.refresh_activity()
         self.run_btn.configure(state="disabled")
         self.login_btn.configure(state="disabled")
         self.flash(f"{label} started...")

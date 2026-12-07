@@ -1,6 +1,6 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, shutil, sys
-from .common import load_config, db, log, OUT, WORK, DATA, now_iso
+from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
 from . import discover, media, ai, platforms
 
 
@@ -38,6 +38,7 @@ def run(args):
         if len(made) >= target:
             break
         log.info("working on: %s (%s)", v["title"], v["url"])
+        progress("picked a video", f"{v['title']} by {v['channel']}")
         wd = WORK / v["id"]
         wd.mkdir(exist_ok=True)
         try:
@@ -68,13 +69,14 @@ def run(args):
             try:
                 pad = 0.25
                 raw = media.download_section(v["id"], max(0, m["start"] - pad), m["end"] + pad,
-                                             wd / f"raw{n}.mp4")
+                                             wd / f"raw{n}.mp4", f"downloading clip {n} of {target}")
                 ass = wd / f"subs{n}.ass"
                 # Malayalam: the transcript is an English translation, so no spoken captions
                 media.write_ass(words if lang != "ml" else [], m["start"] - pad, m["end"] + pad, m["hook"], ass,
                                 f"Credit: {v['channel']} (YouTube)", lang)
                 out = OUT / f"{today}_{n}_{v['id']}.mp4"
-                media.render_vertical(raw, ass, out)
+                media.render_vertical(raw, ass, out, f"rendering clip {n} of {target} (9:16 + captions)",
+                                      m["end"] - m["start"] + 2 * pad)
             except Exception as e:
                 log.exception("render failed: %s", e)
                 continue
@@ -166,10 +168,15 @@ def main():
         if now.time() < datetime.time(h, m) or last[:10] == now.date().isoformat():
             return 0  # not due yet, or already ran today
     _write_last_run(start=datetime.datetime.now().isoformat(timespec="seconds"), running=True)
+    progress_reset()
+    progress("starting the daily run", "--no-upload: clips only" if a.no_upload else "")
     code = 1
     try:
         code = run(a)
     finally:
+        crashed = sys.exc_info()[0] is not None
+        progress("stopped with an error (see the Logs tab)" if crashed else "finished" if code == 0
+                 else "finished: no clips made", "", 100, running=False)
         prev = _read_last_run()
         _write_last_run(start=prev.get("start"), running=False, code=code,
                         end=datetime.datetime.now().isoformat(timespec="seconds"))

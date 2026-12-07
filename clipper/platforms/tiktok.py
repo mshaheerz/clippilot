@@ -16,7 +16,7 @@ import webbrowser
 
 from . import base
 from .base import PlatformError, call
-from ..common import log
+from ..common import log, progress, mb
 
 API = "https://open.tiktokapis.com"
 AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
@@ -102,11 +102,15 @@ def upload(clip_file, meta, cfg, sleep=None):
             end = size - 1 if i == count - 1 else start + chunk - 1
             f.seek(start)
             data = f.read(end - start + 1)
+            progress("uploading the video", f"part {i + 1} of {count}, {mb(size)}", (i + 1) / count * 100,
+                     actor="TikTok API")
             r = base.request("PUT", url, data=data, headers={
                 "Content-Type": "video/mp4", "Content-Length": str(len(data)),
                 "Content-Range": f"bytes {start}-{end}/{size}"})
             if r.status_code not in (200, 201, 206):
                 raise PlatformError(f"TikTok upload chunk {i + 1}/{count} failed: HTTP {r.status_code}")
+
+    progress("TikTok is processing the video", f"privacy {privacy}", actor="TikTok API")
 
     def check():
         return _json("POST", "/v2/post/publish/status/fetch/", token, {"publish_id": pid})

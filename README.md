@@ -43,7 +43,18 @@ Step-by-step guides: [Windows](docs/INSTALL-WINDOWS.md) · [Linux / macOS](docs/
 
 Everything day-to-day is in the control panel, no file editing needed:
 
-- **Dashboard**: schedule on/off, next run, last result, live log, list of clips with where each
+- **Live activity bar** (top, on every tab): while a run is going you see an animated spinner,
+  **who** is working and what it is doing, a progress bar and timers, e.g.
+  `Whisper: transcribing the speech (en)… 65% · 6:12 of 9:30`. It also notices runs started by
+  the daily schedule or the command line.
+- **Live activity feed** (Dashboard): one line per step, newest at the bottom, like a chat:
+  `yt-dlp: searching YouTube for "business advice"`, `Whisper: transcribing…`,
+  `Claude: picking the best moments and writing titles…`, `ffmpeg: rendering clip 1 of 2…`,
+  `YouTube API: uploading… 60%`, with ✓ / ✗ and how long each step took.
+- **Logs tab**: the full detailed log, updating live (steps in blue, errors in red), plus the
+  console output of runs started from the panel (Python errors, crashes). Copy / open the file.
+
+- **Dashboard**: schedule on/off, next run, last result, live feed, list of clips with where each
   was posted (YT ✓ IG ✓ FB ✗ TT ✓; double-click opens it).
 - **Settings**: run time, clips per day, upload on/off, publish as public, English / Malayalam,
   Creative Commons only, search topics, words to skip, and **Platforms**: on/off, Connect /

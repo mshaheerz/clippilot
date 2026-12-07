@@ -6,11 +6,13 @@
 `platforms:` in config.yaml switches each one on/off."""
 import importlib
 
-from ..common import log
+from ..common import log, progress
 
 NAMES = ["youtube", "instagram", "facebook", "tiktok"]
 LABELS = {"youtube": "YouTube Shorts", "instagram": "Instagram Reels",
           "facebook": "Facebook Page Reels", "tiktok": "TikTok"}
+ACTORS = {"youtube": "YouTube API", "instagram": "Instagram API", "facebook": "Facebook API",
+          "tiktok": "TikTok API"}
 
 
 def get(name):
@@ -33,15 +35,18 @@ def post_all(clip_file, meta, cfg, names=None, record=None):
     record(platform, result_or_None, error_or_None) is called for each attempt."""
     results = {}
     for name in names if names is not None else enabled(cfg):
+        progress(f"posting to {LABELS.get(name, name)}", meta.get("title", ""), actor=ACTORS.get(name, name))
         try:
             res = get(name).upload(clip_file, meta, cfg)
             results[name] = {"status": "ok", **res}
             log.info("[%s] posted: %s", name, res.get("url"))
+            progress("posted", res.get("url") or "", 100, actor=ACTORS.get(name, name))
             if record:
                 record(name, res, None)
         except Exception as e:  # noqa: BLE001 - keep going with the other platforms
             results[name] = {"status": "failed", "error": str(e)}
             log.error("[%s] post failed: %s", name, e)
+            progress("FAILED", str(e)[:200], actor=ACTORS.get(name, name))
             if record:
                 record(name, None, str(e))
     return results

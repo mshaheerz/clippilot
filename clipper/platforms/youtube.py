@@ -1,6 +1,6 @@
 """YouTube Shorts via the YouTube Data API (OAuth, token in data/youtube_token.json)."""
 from pathlib import Path
-from ..common import ROOT, log
+from ..common import ROOT, log, progress
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 SECRET = ROOT / "client_secret.json"
@@ -37,10 +37,12 @@ def upload_video(file: Path, title, description, tags, category_id, privacy, pub
                         "tags": tags[:15], "categoryId": category_id},
             "status": status}
     req = yt.videos().insert(part="snippet,status", body=body,
-                             media_body=MediaFileUpload(str(file), chunksize=-1, resumable=True))
+                             media_body=MediaFileUpload(str(file), chunksize=4 * 1024 * 1024, resumable=True))
     resp = None
     while resp is None:
-        _, resp = req.next_chunk()
+        st, resp = req.next_chunk()
+        if st:
+            progress("uploading", f"{st.progress() * 100:.0f}%", st.progress() * 100, actor="YouTube API")
     log.info("uploaded https://youtube.com/shorts/%s", resp["id"])
     return resp["id"]
 
