@@ -6,11 +6,13 @@ search_topics:
   - technology explained
   - business advice
   - interview stories
+  - gameplay
+  - gta
 
 # Skip videos whose title/tags contain these (game footage, music and compilations
 # often contain other people's content even when tagged Creative Commons)
-exclude_keywords: [gameplay, gta, minecraft, fortnite, roblox, hearthstone, compilation,
-                   "best of", fails, music video, song, lyrics, movie, trailer, episode, anime,
+exclude_keywords: [minecraft, fortnite, roblox, hearthstone, compilation, best of,
+                   fails, music video, song, lyrics, movie, trailer, episode, anime,
                    courtesy]
 # Skip videos whose description contains these ("courtesy" usually means re-used TV footage)
 exclude_description_keywords: [courtesy]
@@ -19,7 +21,7 @@ exclude_description_keywords: [courtesy]
 # Checks YouTube's language tag / title before download, then the spoken language
 # right after download (skips without full transcription). With ml on, topics are
 # also searched with "malayalam" added, and titles/captions are written in Malayalam.
-languages: [en, ml]
+languages: [ml]
 whisper_model_ml: small        # Malayalam needs a bigger speech model than English
 ml_max_minutes: 15             # Malayalam: only the first N minutes are listened to (slow on CPU)
 
