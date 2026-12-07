@@ -1,6 +1,6 @@
 # Connect your YouTube channel (one time, about 10 minutes)
 
-The clipper uploads through Google's official YouTube API. Google needs a small "app" in
+ClipPilot uploads through Google's official YouTube API. Google needs a small "app" in
 your own Google Cloud account. It is free. **Everyone makes their own**: never share your
 `client_secret.json` or `data/youtube_token.json`.
 
@@ -35,7 +35,7 @@ process"* when you sign in.
 1. Open **Clients** (or **Credentials** → **Create credentials** → **OAuth client ID**).
 2. Application type: **Desktop app** → name: anything → **Create**.
 3. Click **Download JSON**.
-4. Rename the downloaded file to `client_secret.json` and put it in the clipper folder
+4. Rename the downloaded file to `client_secret.json` and put it in the ClipPilot folder
    (next to `config.yaml`).
 
 ## 5. Sign in once
@@ -50,7 +50,7 @@ app"* → **Continue** → tick the YouTube permission → **Continue**. You sho
 ## Two Google limits you should know about
 
 **1. Uploads stay private at first.** Google keeps every video uploaded through a new,
-unreviewed API project **private**. The clipper uploads them, and you open
+unreviewed API project **private**. ClipPilot uploads them, and you open
 [YouTube Studio](https://studio.youtube.com) and set each one to Public (about 10 seconds
 per clip). To lift this, Google must review your project with the
 [YouTube API audit form](https://support.google.com/youtube/contact/yt_api_form). After that,

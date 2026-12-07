@@ -1,6 +1,6 @@
 # AI setup (picks the moments and writes titles)
 
-The clipper sends the video's transcript to Claude, which picks the best moments and writes
+ClipPilot sends the video's transcript to Claude, which picks the best moments and writes
 the hook, title, description and hashtags. There are two ways to connect it. Choose one.
 
 ## Option A: Claude Code with your Claude plan (default, no API key)

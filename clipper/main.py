@@ -114,7 +114,7 @@ def run(args):
 
 
 def main():
-    p = argparse.ArgumentParser(description="AI YouTube clipper")
+    p = argparse.ArgumentParser(description="ClipPilot: daily AI short-clip maker")
     p.add_argument("--no-upload", action="store_true", help="make clips but don't upload")
     p.add_argument("--count", type=int, help="override clips_per_day")
     p.add_argument("--video", help="use this YouTube URL instead of searching")

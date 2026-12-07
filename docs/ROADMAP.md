@@ -1,5 +1,12 @@
 # Roadmap
 
+## More platforms (planned)
+
+Post the same clip to **Instagram Reels**, **TikTok** and **Facebook Reels** as well as YouTube
+Shorts. Finding, clipping and uploading are separate steps, so each platform is one more uploader
+with its own on/off switch in the control panel. Each needs its own official API access
+(Meta Graph API for Instagram/Facebook, TikTok Content Posting API).
+
 ## Phone control (planned)
 
 The clipping itself needs a real computer: downloading, speech-to-text and video rendering

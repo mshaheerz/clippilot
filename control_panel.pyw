@@ -1,4 +1,4 @@
-"""AI Clipper control panel: a small window to see status and change settings
+"""ClipPilot control panel: a small window to see status and change settings
 without editing config.yaml or running scripts.
 Works on Windows (Task Scheduler) and Linux/macOS (cron). Uses only tkinter (+ PyYAML from .venv)."""
 import ctypes
@@ -24,7 +24,7 @@ DB = ROOT / "data" / "clipper.db"
 OUT = ROOT / "output"
 IS_WIN = sys.platform == "win32"
 RUN_BAT = ROOT / ("run_daily.bat" if IS_WIN else "run_daily.sh")
-TASK = "AI YouTube Clipper"
+TASK = "ClipPilot"
 NO_WINDOW = 0x08000000 if IS_WIN else 0  # CREATE_NO_WINDOW
 
 
@@ -145,7 +145,7 @@ def run_hidden(cmd, **kw):
 
 # Linux / macOS: a tagged pair of lines in the user's crontab. The @reboot line catches up
 # a missed daily run when the computer was off at run time (like Windows' StartWhenAvailable).
-CRON_TAG = "# ai-youtube-clipper"
+CRON_TAG = "# clippilot"
 
 
 def _crontab():
@@ -288,7 +288,7 @@ def recent_clips(limit=50):
 class Panel(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("AI Clipper - Control Panel")
+        self.title("ClipPilot - Control Panel")
         self.geometry("980x720")
         self.minsize(860, 620)
         self.proc = None
@@ -320,7 +320,7 @@ class Panel(tk.Tk):
     def _build(self):
         top = ttk.Frame(self, padding=(16, 12, 16, 4))
         top.pack(fill="x")
-        ttk.Label(top, text="AI YouTube Clipper", style="Title.TLabel").pack(side="left")
+        ttk.Label(top, text="ClipPilot", style="Title.TLabel").pack(side="left")
         ttk.Button(top, text="Refresh", command=self.reload_all).pack(side="right")
 
         nb = self.nb = ttk.Notebook(self)
@@ -459,7 +459,7 @@ class Panel(tk.Tk):
         if not self.v_cc.get():
             ok = messagebox.askyesno(
                 "Turn off Creative Commons only?",
-                "Without this, the clipper may use videos that are NOT licensed for reuse.\n\n"
+                "Without this, ClipPilot may use videos that are NOT licensed for reuse.\n\n"
                 "That greatly raises the risk of copyright claims and strikes on your channel.\n\n"
                 "Turn it off anyway?", icon="warning", parent=self)
             if not ok:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the clipper every day at 12:30 (or the time given, e.g. ./schedule.sh 18:00) using cron.
+# Runs ClipPilot every day at 12:30 (or the time given, e.g. ./schedule.sh 18:00) using cron.
 # If the computer was off at that time, it runs about 3 minutes after the next boot (catch-up).
 # Turn it off/on or change the time later in the control panel.
 cd "$(dirname "$0")"

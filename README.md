@@ -1,7 +1,9 @@
-# AI YouTube Clipper
+# ClipPilot
 
 Turns popular **Creative Commons** YouTube videos into captioned **YouTube Shorts** and uploads
 them to your channel, every day, on its own. Runs on your own computer (Windows, Linux or macOS).
+
+YouTube Shorts today; Instagram Reels, TikTok and Facebook are planned (see the [roadmap](docs/ROADMAP.md)).
 
 ![Control panel](docs/images/control_panel.png)
 
@@ -25,7 +27,7 @@ Claude account (for the AI part). Setup takes about 30 minutes the first time.
 
 | Step | Windows | Linux / macOS |
 |---|---|---|
-| 1. Download | `git clone https://github.com/<you>/ai-youtube-clipper` (or Download ZIP) | same |
+| 1. Download | `git clone https://github.com/<you>/clippilot` (or Download ZIP) | same |
 | 2. Install | double-click `setup.bat` | `./install.sh` |
 | 3. YouTube key | [docs/YOUTUBE-SETUP.md](docs/YOUTUBE-SETUP.md) → save `client_secret.json` in the folder | same |
 | 4. AI | [docs/AI-SETUP.md](docs/AI-SETUP.md) (install Claude Code, sign in once) | same |

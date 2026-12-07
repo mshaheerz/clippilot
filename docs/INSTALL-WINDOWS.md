@@ -1,7 +1,7 @@
 # Install on Windows 10 / 11
 
 1. **Download** the project: on GitHub click **Code → Download ZIP** and unzip it somewhere
-   permanent, e.g. `C:\Users\<you>\Videos\ai-clipper`. (Or `git clone`.)
+   permanent, e.g. `C:\Users\<you>\Videos\clippilot`. (Or `git clone`.)
    Don't keep it in Downloads: the daily task runs from this folder.
 2. **Install**: double-click `setup.bat`. It installs Python 3.12, ffmpeg and Deno with winget
    (Windows' built-in installer) and the Python packages into a `.venv` folder.
@@ -22,7 +22,7 @@
    was off). Change the time in the control panel.
 8. **Control panel**: double-click `Control Panel.bat`. To get a Desktop icon: right-click
    `Control Panel.bat` → **Show more options → Send to → Desktop (create shortcut)**, then
-   rename the shortcut to `AI Clipper`.
+   rename the shortcut to `ClipPilot`.
 
-The scheduled task is called **AI YouTube Clipper** in Task Scheduler. The PC must be logged in
+The scheduled task is called **ClipPilot** in Task Scheduler. The PC must be logged in
 (it runs as you, because it uses your Claude Code sign-in).

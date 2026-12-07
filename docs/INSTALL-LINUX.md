@@ -5,8 +5,8 @@ YouTube sign-in; the daily run itself works on a server without a screen.
 
 1. **Download**:
    ```bash
-   git clone https://github.com/<you>/ai-youtube-clipper ~/ai-clipper
-   cd ~/ai-clipper
+   git clone https://github.com/<you>/clippilot ~/clippilot
+   cd ~/clippilot
    ```
 2. **Install** (asks for your password for `sudo`):
    ```bash
@@ -31,7 +31,7 @@ YouTube sign-in; the daily run itself works on a server without a screen.
    ./schedule.sh
    ```
    If the computer was off at that time, it runs about 3 minutes after the next start.
-   See it with `crontab -l` (lines ending in `# ai-youtube-clipper`).
+   See it with `crontab -l` (lines ending in `# clippilot`).
 8. **Control panel**:
    ```bash
    ./control_panel.sh

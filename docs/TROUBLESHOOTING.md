@@ -35,6 +35,6 @@ run it from home.
 Install the fonts: `sudo apt install fonts-noto-core fonts-dejavu-core`.
 
 **The scheduled run did not happen**
-- Windows: Task Scheduler → **AI YouTube Clipper** → History. The PC must be logged in.
-- Linux: `crontab -l` must show two lines ending in `# ai-youtube-clipper`, and the cron
+- Windows: Task Scheduler → **ClipPilot** → History. The PC must be logged in.
+- Linux: `crontab -l` must show two lines ending in `# clippilot`, and the cron
   service must be running (`systemctl status cron`, or `cronie` on Fedora/Arch).

@@ -1,4 +1,4 @@
-# ===== AI Clipper settings =====
+# ===== ClipPilot settings =====
 # Topics the AI searches for. It picks the hottest videos across all of these.
 search_topics:
   - podcast motivation
