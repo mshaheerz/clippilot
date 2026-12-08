@@ -55,7 +55,7 @@ NOSLEEP = lambda s: None  # noqa: E731
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.data = Path(self.tmp.name)
         self.p = mock.patch.object(base, "secret_path", lambda name: self.data / name)
         self.p.start()
@@ -257,7 +257,7 @@ class TestPanelConfig(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("panel", ROOT / "control_panel.pyw")
         panel = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(panel)
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             cfg = Path(d) / "config.yaml"
             cfg.write_bytes((ROOT / "config.yaml").read_bytes())
             with mock.patch.object(panel, "CONFIG", cfg):
@@ -301,7 +301,7 @@ class TestProgressEvents(unittest.TestCase):
     def test_feed_records_actor_steps_and_final_detail(self):
         import importlib.util
         from clipper import common
-        with tempfile.TemporaryDirectory() as d, \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, \
                 mock.patch.object(common, "EVENTS", Path(d) / "progress.jsonl"), \
                 mock.patch.object(common, "PROGRESS", Path(d) / "progress.json"), \
                 mock.patch.dict(os.environ, {"CLIPPILOT_NO_PROGRESS": ""}):
@@ -325,7 +325,7 @@ class TestProgressEvents(unittest.TestCase):
 class TestRunLock(unittest.TestCase):
     def test_lock(self):
         from clipper import runlock
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             p = Path(d) / "run.lock"
             self.assertIsNone(runlock.acquire(p))                 # free -> ours
             self.assertEqual(runlock.holder(p)["pid"], os.getpid())
@@ -359,7 +359,7 @@ class TestQualityAndHistory(unittest.TestCase):
     def test_used_videos_from_every_record(self):
         import sqlite3
         from clipper import history
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             d = Path(d)
             (d / "out").mkdir()
             (d / "out" / "2026-12-07_1_YsCohOpnC4g.mp4").write_bytes(b"")          # file name only

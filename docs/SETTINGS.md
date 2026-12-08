@@ -76,7 +76,10 @@ second, and gives Claude the best 30-59 s windows together with the transcript:
 2. **Comment timestamps**: "2:41 💀💀" in the top comments, weighted by likes and emoji.
 3. **Chat replay spikes** for streams (YouTube live replays; Twitch/Kick where available).
 
-If none of these exist, Claude reads the transcript alone. Claude scores every clip for
+When signals exist, every clip **must overlap one of the top 3 windows** (at least 10 s): the
+answer is checked, Claude is asked once more if it picked elsewhere, and if it still misses,
+ClipPilot cuts the hottest window itself, trimmed to sentence boundaries.
+If none of these signals exist, Claude reads the transcript alone and may pick anywhere. Claude scores every clip for
 scroll-stopping potential (hook in the first 2 seconds, surprise, drama, humor, energy, payoff)
 and returns `hook_strength` and `virality` (1-10) with a reason; `min_clip_score` applies to
 `virality`. The ad filter and `min_quality` still apply. The log and the panel feed show which

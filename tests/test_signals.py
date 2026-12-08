@@ -89,7 +89,7 @@ class TestSignals(unittest.TestCase):
         v = {"duration": 600, "url": "u", "title": "t", "heatmap":
              [{"start_time": 300, "end_time": 310, "value": 1.0}, {"start_time": 0, "end_time": 300, "value": 0.1}]}
         cs = [{"text": "5:05 💀", "like_count": 50}, {"text": "5:06", "like_count": 5}]
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             arr, used, notes = signals.hype_map(v, v, {}, Path(d), comments=cs)
         self.assertEqual(len(used), 2)
         self.assertGreater(arr[305], arr[100])
@@ -160,6 +160,48 @@ class TestPickMoments(unittest.TestCase):
         self.assertTrue(clips[0]["in_hype_window"])
         self.assertIn("VIEWER SIGNALS (most-replayed graph)", ch.call_args[0][1])
         self.assertIn("4:40-5:39", ch.call_args[0][1])
+
+    def _reply(self, *clips):
+        import json
+        return json.dumps({"source": {"content_quality": 7}, "clips": [
+            {"start": s, "end": e, "title": t, "virality": 8, "hook": "h"} for s, e, t in clips]})
+
+    def test_outside_hype_is_asked_again(self):
+        video = {"title": "t", "channel": "c", "duration": 900}
+        win = [(400, 459, 0.9), (100, 159, 0.5)]
+        with mock.patch.object(ai, "chat", side_effect=[self._reply((600, 640, "far")),
+                                                        self._reply((410, 450, "inside"))]) as ch:
+            clips = ai.pick_moments({**CFG, "min_clip_score": 7}, video, "[0.0] hi", 1, windows=win,
+                                    used=["most-replayed graph"])
+        self.assertEqual(ch.call_count, 2)
+        self.assertIn("MUST overlap one of: 6:40-7:39, 1:40-2:39", ch.call_args_list[1][0][1])
+        self.assertEqual([c["title"] for c in clips], ["inside"])
+        self.assertTrue(clips[0]["in_hype_window"])
+
+    def test_falls_back_to_best_window_trimmed_to_sentences(self):
+        video = {"title": "t", "channel": "c", "duration": 900}
+        win = [(400, 459, 0.9)]
+        words = []
+        for i in range(380, 480, 2):  # a sentence ends every 10 s: at 397, 407, 417, ...
+            words.append({"start": float(i), "end": i + 1.5, "word": "end." if i % 10 == 6 else "w"})
+        with mock.patch.object(ai, "chat", side_effect=[self._reply((600, 640, "far")),
+                                                        self._reply((700, 740, "still far"))]):
+            clips = ai.pick_moments({**CFG, "min_clip_score": 7}, video, "[0.0] hi", 1, windows=win,
+                                    used=["most-replayed graph"], words=words)
+        self.assertEqual(len(clips), 1)
+        c = clips[0]
+        self.assertTrue(c["fallback"] and c["in_hype_window"])
+        self.assertEqual(c["start"], 398.0)  # first word after the sentence ending at 397.5
+        self.assertTrue(str(next(w["word"] for w in words if w["end"] == c["end"])).endswith("."))
+        self.assertTrue(30 <= c["end"] - c["start"] <= 59)
+        self.assertIn(c["title"], ("far", "still far"))  # Claude's words are kept
+
+    def test_without_signals_transcript_pick_is_free(self):
+        with mock.patch.object(ai, "chat", return_value=self._reply((600, 640, "anywhere"))) as ch:
+            clips = ai.pick_moments({**CFG, "min_clip_score": 7}, {"title": "t", "channel": "c", "duration": 900},
+                                    "[0.0] hi", 1, windows=[], used=[])
+        self.assertEqual(ch.call_count, 1)
+        self.assertEqual([c["title"] for c in clips], ["anywhere"])
 
     def test_short_clip_used_whole(self):
         reply = '{"source":{"content_quality":7},"clips":[{"start":0,"end":24,"title":"W","virality":8}]}'

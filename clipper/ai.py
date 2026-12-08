@@ -134,16 +134,54 @@ LANG_RULES = {
 }
 
 
+TOP_WINDOWS = 3
+
+
 def signals_text(windows, used, notes):
-    """The viewer-signal hint for the prompt."""
+    """The viewer-signal hint for the prompt. With signals, clips MUST overlap a top window."""
     if not windows:
         return ("\nVIEWER SIGNALS: none available for this video (no Most-replayed graph, comment "
                 "timestamps or chat); judge from the transcript alone.\n")
-    lines = [f"- {_hms(a)}-{_hms(b)} ({a}-{b} s), hype {sc:.2f}" for a, b, sc in windows]
+    lines = [f"- {_hms(a)}-{_hms(b)} ({a}-{b} s), hype {sc:.2f}" for a, b, sc in windows[:TOP_WINDOWS]]
     return ("\nVIEWER SIGNALS (" + ", ".join(used) + "): real viewers rewatched / commented / chatted most "
             "in these windows (best first):\n" + "\n".join(lines) + ("\n" + "\n".join(notes) if notes else "") +
-            "\nStrongly prefer moments inside or overlapping these windows: find the exact hook and payoff "
-            "there and trim tightly. Only pick elsewhere if the transcript shows something clearly better.\n")
+            "\nRULE: every clip MUST be inside or overlapping one of these windows (at least 10 seconds of "
+            "overlap). Start/end may extend a little beyond a window to get a clean hook and payoff, but do "
+            "not pick moments elsewhere in the video.\n")
+
+
+def overlaps_hype(c, windows):
+    """True if the clip shares at least min(10 s, a third of its length) with one of the windows."""
+    need = min(10.0, (c["end"] - c["start"]) / 3)
+    return any(min(c["end"], b) - max(c["start"], a) >= need for a, b, _ in windows)
+
+
+def fallback_clip(window, words, cfg, duration):
+    """(start, end) from the best hype window, trimmed to sentence boundaries where the words allow."""
+    a, b = float(window[0]), float(window[1])
+    min_s, max_s = cfg["clip_min_seconds"], cfg["clip_max_seconds"]
+    start, end = a, min(b, a + max_s, duration)
+    ws = sorted(words or [], key=lambda w: w["start"])
+    if ws:
+        def sentence_start(i):
+            return i == 0 or ws[i - 1]["word"].endswith((".", "?", "!")) or ws[i]["start"] - ws[i - 1]["end"] > 0.7
+        starts = [w["start"] for i, w in enumerate(ws) if a - 5 <= w["start"] <= a + 15 and sentence_start(i)]
+        if starts:
+            start = min(starts, key=lambda t: abs(t - a))
+        else:
+            near = [w["start"] for w in ws if w["start"] >= a]
+            start = near[0] if near and near[0] <= a + 15 else a
+        ends = [w["end"] for w in ws if start + min_s <= w["end"] <= start + max_s
+                and w["word"].endswith((".", "?", "!"))]
+        if ends:
+            end = min(ends, key=lambda t: abs(t - b))
+        else:
+            inside = [w["end"] for w in ws if start + min_s <= w["end"] <= start + max_s]
+            end = max(inside) if inside else min(start + max_s, duration)
+    end = min(end, duration, start + max_s)
+    if end - start < min_s * 0.8:
+        start = max(0.0, end - min_s)
+    return round(start, 2), round(end, 2)
 
 
 def _hms(t):
@@ -151,7 +189,29 @@ def _hms(t):
     return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
 
 
-def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), notes=()):
+def _valid_clips(data, cfg, video, short):
+    """Clips with sane times; virality copied into "score". No score filter here."""
+    out = []
+    for c in data.get("clips", []) if isinstance(data, dict) else []:
+        try:
+            s, e = float(c["start"]), float(c["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if e - s > cfg["clip_max_seconds"]:
+            e = s + cfg["clip_max_seconds"]
+        min_len = min(cfg["clip_min_seconds"] * 0.8, video["duration"] * 0.8) if short else cfg["clip_min_seconds"] * 0.8
+        if e - s < min_len or s < 0 or e > video["duration"] + 1:
+            continue
+        try:
+            c["score"] = float(c.get("virality", c.get("score", 0)))
+        except (TypeError, ValueError):
+            c["score"] = 0.0
+        c["start"], c["end"] = s, e
+        out.append(c)
+    return out
+
+
+def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), notes=(), words=None):
     # keep the prompt a reasonable size for long videos
     transcript = transcript[:120_000]
     short = video.get("duration", 0) <= cfg["clip_max_seconds"] + 5
@@ -182,29 +242,41 @@ def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), no
         progress(f"skipped: quality {quality}/10 is below {min_q}", why, actor=who)
         return []
     min_score = int(cfg.get("min_clip_score", 7) or 0)
-    clips = []
-    for c in data.get("clips", []):
-        try:
-            s, e = float(c["start"]), float(c["end"])
-        except (KeyError, TypeError, ValueError):
+    clips = _valid_clips(data, cfg, video, short)
+    top = list(windows or [])[:TOP_WINDOWS] if not short else []
+    if top:  # real viewer signals: the clip must be where the viewers reacted
+        ok = [c for c in clips if overlaps_hype(c, top)]
+        if not ok:
+            off = ", ".join(f"{_hms(c['start'])}-{_hms(c['end'])}" for c in clips) or "none usable"
+            log.info("AI: clips outside the hype windows (%s), asking again", off)
+            progress("clips were outside the hype windows: asking again", off, actor=who)
+            retry = prompt + ("\n\nYOUR PREVIOUS ANSWER picked moments outside the viewer hype windows (" + off +
+                              "). Answer again with the same JSON format; every clip MUST overlap one of: " +
+                              ", ".join(f"{_hms(a)}-{_hms(b)}" for a, b, _ in top) + ".\n")
+            again = _valid_clips(parse_json(chat(cfg["llm_model"], retry)), cfg, video, short)
+            ok = [c for c in again if overlaps_hype(c, top)]
+            clips = clips + again
+        if not ok:  # still nothing: cut the best window ourselves, keep Claude's words if any
+            s, e = fallback_clip(top[0], words, cfg, video["duration"])
+            best = max(clips, key=lambda c: c.get("score", 0), default={})
+            ok = [{"start": s, "end": e, "hook": best.get("hook") or "Wait for it",
+                   "title": best.get("title") or video["title"][:70],
+                   "description": best.get("description") or "The moment viewers replayed the most.",
+                   "hashtags": best.get("hashtags") or [], "hook_strength": None,
+                   "score": float(max(min_score, best.get("score", 0) or 0)), "fallback": True,
+                   "reason": "most-replayed window (Claude's picks missed it)"}]
+            log.info("AI: using the best hype window %s-%s directly", _hms(s), _hms(e))
+            progress("using the hottest window directly", f"{_hms(s)}-{_hms(e)}", actor="ClipPilot")
+        for c in ok:
+            c["in_hype_window"] = True
+        clips = ok
+    kept = []
+    for c in clips:
+        if min_score and not c.get("fallback") and c["score"] < min_score:
+            log.info("AI: clip virality %s < %s, dropped: %s", c["score"], min_score, c.get("title"))
             continue
-        if e - s > cfg["clip_max_seconds"]:
-            e = s + cfg["clip_max_seconds"]
-        min_len = min(cfg["clip_min_seconds"] * 0.8, video["duration"] * 0.8) if short else cfg["clip_min_seconds"] * 0.8
-        if e - s < min_len or s < 0 or e > video["duration"] + 1:
-            continue
-        try:
-            sc = float(c.get("virality", c.get("score", 0)))
-        except (TypeError, ValueError):
-            sc = 0
-        c["score"] = sc
-        if min_score and sc < min_score:
-            log.info("AI: clip virality %s < %s, dropped: %s", sc, min_score, c.get("title"))
-            continue
-        if windows:
-            c["in_hype_window"] = any(s < b and e > a for a, b, _ in windows)
-        c["start"], c["end"] = s, e
-        clips.append(c)
+        kept.append(c)
+    clips = kept
     clips.sort(key=lambda c: c.get("score", 0), reverse=True)
     log.info("AI picked %d usable moments", len(clips))
     if quality is not None:

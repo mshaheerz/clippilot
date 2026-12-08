@@ -20,8 +20,15 @@ def build_description(clip, v):
 
 
 def run(args):
-    cfg = load_config()
     con = db()
+    try:
+        return _run(args, con)
+    finally:
+        con.close()  # don't leave clipper.db open (Windows keeps open files locked)
+
+
+def _run(args, con):
+    cfg = load_config()
     target = args.count or cfg["clips_per_day"]
     used = history.used_videos(con)  # db + data/used_videos.txt + output/ files
     recent = history.recent_channels(con, cfg.get("channel_cooldown_days", 7))
@@ -69,7 +76,7 @@ def run(args):
         try:
             words, lang, windows, used_sig, notes = _listen(cfg, v, wd)
             moments = ai.pick_moments(cfg, v, media.transcript_lines(words), max(2, target - len(made)), lang,
-                                      windows, used_sig, notes)
+                                      windows, used_sig, notes, words)
             for m in moments:
                 m["signals"] = used_sig or ["transcript only"]
         except StopIteration:
