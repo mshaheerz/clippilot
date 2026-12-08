@@ -8,13 +8,18 @@ Each platform has its own on/off switch. Runs on your own computer (Windows, Lin
 
 ## What it does every day
 
-1. Searches YouTube for popular, recent Creative Commons videos on your topics.
-2. Listens to the best one with Whisper (speech-to-text that runs on your computer, free).
-3. An AI (Claude) picks the strongest 30-59 second moments and writes a hook, title,
-   description and hashtags.
-4. Cuts a vertical 9:16 Short: blurred background, big word-by-word captions, a headline
+1. Finds videos that are hot **right now**: your topics, the most viewed videos of this week,
+   "<topic> funny moments / reaction / heated", and (optional) creators on Twitch / Kick /
+   YouTube / Rumble who allow clipping. Ranked by views per hour and likes/comments.
+2. Finds where viewers reacted: YouTube's **Most replayed** graph, timestamps in the top
+   comments ("3:42 💀") and chat-replay spikes of streams.
+3. Listens with Whisper (speech-to-text that runs on your computer, free).
+4. Claude picks the most scroll-stopping 30-59 second moments around those peaks (hook in the
+   first 2 seconds, surprise, drama, humor, energy, payoff) and writes a hook, title,
+   description and hashtags. If a video is rejected, the next one is tried.
+5. Cuts a vertical 9:16 Short: blurred background, big word-by-word captions, a headline
    and a credit line for the original creator.
-5. Posts it to every platform you switched on (YouTube by default) with full credit and a link
+6. Posts it to every platform you switched on (YouTube by default) with full credit and a link
    to the original video. If one platform fails, the others still get the clip.
 
 Languages: **English** and **Malayalam** (titles and headline in Malayalam script).
@@ -59,6 +64,9 @@ Everything day-to-day is in the control panel, no file editing needed:
 - **Settings**: run time, clips per day, upload on/off, publish as public, English / Malayalam,
   Creative Commons only, search topics, words to skip, and **Platforms**: on/off, Connect /
   Reconnect and "connected as …" for YouTube, Instagram, Facebook and TikTok.
+- **Sources**: discovery mode (topics / trending / both), how many videos to try per run, the
+  weight of each viewer signal, and the **allowed creators** list (Twitch / Kick / YouTube /
+  Rumble, each with a note on where the permission comes from; empty = none used).
 - Buttons: Run now, Reconnect YouTube, Open clips folder, Open YouTube Studio.
 
 All settings live in `config.yaml` (explained in [docs/SETTINGS.md](docs/SETTINGS.md)).
@@ -69,7 +77,7 @@ All settings live in `config.yaml` (explained in [docs/SETTINGS.md](docs/SETTING
 |---|---|---|
 | `run_daily.bat` | `./run_daily.sh` | find videos, make clips, upload |
 | `run_daily.bat --no-upload` | `./run_daily.sh --no-upload` | make clips only, to review them |
-| `run_daily.bat --video URL` | `./run_daily.sh --video URL` | clip one specific video |
+| `run_daily.bat --video URL` | `./run_daily.sh --video URL` | clip one specific video (YouTube, or a Twitch / Kick / Rumble link you may clip) |
 | `run_daily.bat --discover-only` | `./run_daily.sh --discover-only` | only search + screen videos and list what would be picked, and why others were skipped |
 | `run_daily.bat --count 1` | `./run_daily.sh --count 1` | make a different number of clips this time |
 | `run_daily.bat --login` | `./run_daily.sh --login` | connect / reconnect your YouTube channel |
@@ -85,8 +93,12 @@ The log is `data/clipper.log`.
 - Keep **Creative Commons only** on. Other videos can get your channel copyright strikes
   or demonetised for "reused content".
 - Credit and a link to the original are added to every upload automatically.
-- Game footage, music, movies and TV clips are skipped by default (words to skip in Settings),
-  because they often contain other people's content even when marked Creative Commons.
+- Music, movies and TV clips are skipped by default (words to skip in Settings), because they
+  often contain other people's content even when marked Creative Commons. If you add a topic
+  such as "gameplay" or "compilation", your topic wins over the skip words: that is your choice
+  and your risk.
+- Twitch / Kick / Rumble content is only used from creators you list under **allowed creators**
+  with a note on where their permission comes from. The list is empty by default.
 - Every source video used is recorded in `data/clipper.db`.
 
 ## Never share these files

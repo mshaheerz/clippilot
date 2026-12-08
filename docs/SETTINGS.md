@@ -6,7 +6,7 @@ edit `config.yaml` with any text editor. Comments (`# ...`) are fine to keep.
 | Setting | Default | Meaning |
 |---|---|---|
 | ● `search_topics` | podcast motivation, … | What to search YouTube for. The best videos across all topics are used. |
-| ● `exclude_keywords` | gameplay, music video, … | Skip videos whose title or tags contain any of these. |
+| ● `exclude_keywords` | minecraft, music video, … | Skip videos whose title or tags contain any of these. **Your topics win**: a skip word that is (part of) one of your topics (or of the trending searches) is ignored, and a video whose title/tags contain the topic it was found for is not skipped for a generic skip word. Ad/promotion filters always apply. The Sources tab shows which skip words are ignored. |
 | `exclude_description_keywords` | courtesy | Skip videos whose description contains these ("courtesy" usually means re-used TV footage). |
 | ● `languages` | `[en, ml]` | Spoken languages to clip: `en` English, `ml` Malayalam, or both `[en, ml]`. |
 | `whisper_model_ml` | small | Speech model for Malayalam (bigger = better but slower). |
@@ -17,6 +17,15 @@ edit `config.yaml` with any text editor. Comments (`# ...`) are fine to keep.
 | ● `min_quality` | 6 | Claude rates each video 1-10 (from its title/description, then from the transcript); lower ones are skipped. 0 = off. |
 | ● `min_clip_score` | 7 | Clips Claude scores below this (1-10) are dropped. 0 = off. |
 | ● `channel_cooldown_days` | 7 | Don't use the same channel again within this many days (also: at most one video per channel per run). 0 = off. |
+| ● `discovery_mode` | both | `topics` = search your topics; `trending` = per topic the most viewed videos of this week plus "<topic> funny moments / reaction / heated"; `both` = all. Candidates are ranked by **velocity**: views per hour, boosted by like and comment ratios. |
+| `hype_queries` | funny moments, reaction, heated | Words added to each topic for the trending searches. |
+| ● `max_videos_per_run` | 6 | If Claude rejects a video (or it has too little speech / wrong language), the next one is tried, until `clips_per_day` clips are made or this many videos were tried. |
+| ● `weight_heatmap` | 1.0 | Viewer signal: YouTube's "Most replayed" graph. 0 = off. |
+| ● `weight_comments` | 0.6 | Viewer signal: timestamps people write in the top ~200 comments ("3:42 💀"), weighted by likes and emoji. 0 = off. |
+| ● `weight_chat` | 0.8 | Viewer signal: chat replay of streams: messages per 10 s and emote bursts (LUL, KEKW, OMEGALUL, W, 💀). 0 = off. |
+| `comment_limit` / `hype_windows` | 200 / 4 | How many top comments are read; how many hype windows are given to Claude. |
+| ● `allowed_creators` | empty | Creators on Twitch / Kick / YouTube / Rumble you have permission to clip. See below. |
+| `creator_items` | 8 | Clips / streams looked at per allowed creator and list. |
 | `upload_window` | month | How recent source videos must be: `week`, `month` or `year`. |
 | `min_views` | 20000 | Ignore videos with fewer views. |
 | `min_video_minutes` / `max_video_minutes` | 3 / 40 | Length of source videos to consider. |
@@ -56,6 +65,43 @@ never in `config.yaml`: they are in `.env` and `data/` (both gitignored). Setup:
 
 Schedule (run time, on/off) is not in `config.yaml`: it lives in Windows Task Scheduler or
 cron, and the control panel changes it for you.
+
+## How moments are picked (viewer signals)
+
+The goal is views, not "valuable" content. For each video ClipPilot first looks at where real
+viewers reacted, combines the signals (with the weights above) into a hype score for every
+second, and gives Claude the best 30-59 s windows together with the transcript:
+
+1. **Most replayed** graph (YouTube shows it on popular videos).
+2. **Comment timestamps**: "2:41 💀💀" in the top comments, weighted by likes and emoji.
+3. **Chat replay spikes** for streams (YouTube live replays; Twitch/Kick where available).
+
+If none of these exist, Claude reads the transcript alone. Claude scores every clip for
+scroll-stopping potential (hook in the first 2 seconds, surprise, drama, humor, energy, payoff)
+and returns `hook_strength` and `virality` (1-10) with a reason; `min_clip_score` applies to
+`virality`. The ad filter and `min_quality` still apply. The log and the panel feed show which
+signals were used for each clip.
+
+## Allowed creators (Twitch, Kick, YouTube, Rumble)
+
+> **Only add creators who allow clipping**: a public clipping policy, a clipping program, or
+> their written permission. Reposting anyone else's streams can get your channels struck.
+
+The list is **empty by default**, so nothing is taken from these platforms until you add
+someone (Sources tab in the control panel, or `config.yaml`):
+
+```yaml
+allowed_creators:
+- platform: twitch            # twitch | kick | youtube | rumble
+  channel: somestreamer
+  permission_note: https://example.com/their-clipping-policy
+```
+
+An entry without `permission_note` is ignored. For each creator ClipPilot lists their top clips
+of the last 7 days and their recent streams (yt-dlp). Short clips are used whole (Claude may
+trim them); long streams are only used around chat / viewer spikes, and only those parts are
+downloaded. The language and Creative Commons filters do not apply to these creators (you have
+their permission), the ad filter does. Every clip credits the creator and links the original.
 
 ## Malayalam clips
 

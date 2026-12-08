@@ -88,8 +88,8 @@ PRIVATE_NOTE = ("Google keeps uploads private until it reviews your app; "
 def _scalar(v):
     if isinstance(v, bool):
         return "true" if v else "false"
-    if isinstance(v, int):
-        return str(v)
+    if isinstance(v, (int, float)):
+        return repr(v)
     s = str(v)
     if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.'-]*", s) and s.lower() not in (
             "true", "false", "yes", "no", "on", "off", "null", "~") and not re.fullmatch(r"[\d.]+", s):
@@ -167,6 +167,33 @@ def _set_platform_enabled(text, name, on):
     return text[:m.start(2)] + nb + text[m.end(2):]
 
 
+def _set_yaml_block(text, key, value):
+    """Replace a whole top-level `key:` entry (its value may span indented / "- " lines) with
+    `value` written by yaml (used for allowed_creators, a list of mappings)."""
+    dumped = yaml.safe_dump({key: value}, allow_unicode=True, sort_keys=False,
+                            default_flow_style=False, width=1000).rstrip("\n")
+    m = re.search(rf"^{re.escape(key)}:[^\n]*(?:\n(?:[ \t]+[^\n]*|-[^\n]*))*", text, re.M)
+    if not m:
+        return text.rstrip("\n") + "\n" + dumped + "\n"
+    return text[:m.start()] + dumped + text[m.end():]
+
+
+CREATOR_PLATFORMS = ["twitch", "kick", "youtube", "rumble"]
+CREATOR_WARNING = ("Only add creators who allow clipping: a public clipping policy, a clipping program, or "
+                   "their written permission. Write down where the permission comes from. Reposting anyone "
+                   "else's streams can get your channels struck. Every clip credits and links the creator.")
+
+
+def ignored_skip_words(cfg):
+    """Skip words the run ignores because they clash with a topic (same rule as clipper/discover.py)."""
+    tl = [re.sub(r"^[\s,.;:\"']+|[\s,.;:\"']+$", "", str(t)).lower() for t in cfg.get("search_topics") or []]
+    tl = [t for t in tl if t]
+    if str(cfg.get("discovery_mode", "both")).lower() != "topics":
+        tl += [str(h).lower() for h in cfg.get("hype_queries") or ["funny moments", "reaction", "heated"]]
+    return [k for k in (str(x).strip().lower() for x in cfg.get("exclude_keywords") or [])
+            if k and any(k in t or t in k for t in tl)]
+
+
 def load_config():
     return yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}
 
@@ -177,6 +204,8 @@ def save_config(changes: dict):
     for k, v in changes.items():
         if k.startswith("platforms."):
             text = _set_platform_enabled(text, k.split(".", 1)[1], v)
+        elif k == "allowed_creators":
+            text = _set_yaml_block(text, k, v)
         elif k == "search_topics":
             text = _set_block_list(text, k, v)
         elif k in ("exclude_keywords", "languages"):
@@ -498,9 +527,12 @@ class Panel(tk.Tk):
         nb.add(dash, text="  Dashboard  ")
         logs = ttk.Frame(nb, padding=12)
         nb.add(sett, text="  Settings  ")
+        srcs = ttk.Frame(nb, padding=12)
+        nb.add(srcs, text="  Sources  ")
         nb.add(logs, text="  Logs  ")
         self._build_dashboard(dash)
         self._build_settings(sett)
+        self._build_sources(srcs)
         self._build_logs(logs)
 
         self.run_btn = ttk.Button(bar, text="▶  Run now", style="Accent.TButton", command=self.run_now)
@@ -774,6 +806,92 @@ class Panel(tk.Tk):
                   style="Note.TLabel", wraplength=400, justify="left").grid(row=len(PLATFORMS), column=0, columnspan=3, sticky="w", pady=(4, 0))
         f.rowconfigure(0, weight=1)
 
+    def _build_sources(self, f):
+        """Where videos come from: discovery mode, viewer-signal weights, allow-listed creators."""
+        f.columnconfigure(0, weight=1)
+        f.columnconfigure(1, weight=1)
+        f.rowconfigure(1, weight=1)
+        d = ttk.LabelFrame(f, text="Finding videos that make people react", padding=(14, 8))
+        d.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        self.v_mode = tk.StringVar()
+        self.v_maxvid = tk.StringVar()
+        r = ttk.Frame(d)
+        r.grid(row=0, column=0, sticky="w", pady=2)
+        ttk.Label(r, text="Discovery mode").pack(side="left")
+        ttk.Combobox(r, textvariable=self.v_mode, values=["both", "topics", "trending"], width=10,
+                     state="readonly").pack(side="left", padx=(6, 0))
+        ttk.Label(d, text="topics = your topics; trending = most viewed this week + \"<topic> funny moments / "
+                  "reaction / heated\"; both = all. Ranked by views per hour and likes/comments.",
+                  style="Note.TLabel", wraplength=420, justify="left").grid(row=1, column=0, sticky="w")
+        r = ttk.Frame(d)
+        r.grid(row=2, column=0, sticky="w", pady=(8, 2))
+        ttk.Label(r, text="Try up to").pack(side="left")
+        ttk.Spinbox(r, from_=1, to=20, textvariable=self.v_maxvid, width=4, state="readonly").pack(
+            side="left", padx=(6, 4))
+        ttk.Label(r, text="videos per run until the day's clips are made").pack(side="left")
+        self.skip_note = ttk.Label(d, text="", style="Note.TLabel", wraplength=420, justify="left")
+        self.skip_note.grid(row=3, column=0, sticky="w", pady=(6, 0))
+
+        w = ttk.LabelFrame(f, text="Viewer signals (where in a video people reacted)", padding=(14, 8))
+        w.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        self.v_w = {}
+        rows = [("weight_heatmap", "\"Most replayed\" graph", 1.0), ("weight_comments", "Timestamps in top comments", 0.6),
+                ("weight_chat", "Chat replay spikes (streams)", 0.8)]
+        for i, (k, label, _) in enumerate(rows):
+            self.v_w[k] = tk.StringVar()
+            ttk.Label(w, text=label).grid(row=i, column=0, sticky="w", pady=2)
+            ttk.Spinbox(w, from_=0, to=3, increment=0.1, textvariable=self.v_w[k], width=5, format="%.1f",
+                        state="readonly").grid(row=i, column=1, sticky="w", padx=(8, 0))
+        self.w_defaults = {k: dflt for k, _, dflt in rows}
+        ttk.Label(w, text="Weight of each signal (0 = off). The best 30-59 s windows go to Claude with the "
+                  "transcript; with no signals Claude reads the transcript alone.", style="Note.TLabel",
+                  wraplength=420, justify="left").grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+        a = ttk.LabelFrame(f, text="Allowed creators: Twitch / Kick / YouTube / Rumble (only with permission)",
+                           padding=(14, 8))
+        a.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(12, 0))
+        a.columnconfigure(0, weight=1)
+        a.rowconfigure(1, weight=1)
+        ttk.Label(a, text="⚠ " + CREATOR_WARNING, style="Warn.TLabel", wraplength=900, justify="left").grid(
+            row=0, column=0, columnspan=6, sticky="w", pady=(0, 6))
+        self.creators = ttk.Treeview(a, columns=("platform", "channel", "note"), show="headings", height=5)
+        for c, t, wd in (("platform", "Platform", 90), ("channel", "Channel", 180), ("note", "Permission (link / note)", 520)):
+            self.creators.heading(c, text=t)
+            self.creators.column(c, width=wd, anchor="w", stretch=(c == "note"))
+        self.creators.grid(row=1, column=0, columnspan=6, sticky="nsew")
+        self.v_cplat, self.v_cchan, self.v_cnote = tk.StringVar(value="twitch"), tk.StringVar(), tk.StringVar()
+        ttk.Combobox(a, textvariable=self.v_cplat, values=CREATOR_PLATFORMS, width=9, state="readonly").grid(
+            row=2, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(a, text="Channel").grid(row=2, column=1, sticky="e", padx=(8, 4), pady=(8, 0))
+        ttk.Entry(a, textvariable=self.v_cchan, width=20).grid(row=2, column=2, sticky="w", pady=(8, 0))
+        ttk.Label(a, text="Permission").grid(row=2, column=3, sticky="e", padx=(8, 4), pady=(8, 0))
+        ttk.Entry(a, textvariable=self.v_cnote, width=44).grid(row=2, column=4, sticky="ew", pady=(8, 0))
+        bf = ttk.Frame(a)
+        bf.grid(row=2, column=5, sticky="e", pady=(8, 0))
+        ttk.Button(bf, text="Add", command=self._add_creator).pack(side="left", padx=(6, 0))
+        ttk.Button(bf, text="Remove selected", command=lambda: [self.creators.delete(i) for i in
+                                                                  self.creators.selection()]).pack(side="left", padx=(6, 0))
+        self.creators_empty = ttk.Label(a, text="", style="Note.TLabel")
+        self.creators_empty.grid(row=3, column=0, columnspan=6, sticky="w", pady=(4, 0))
+
+    def _add_creator(self):
+        plat, ch, note = self.v_cplat.get(), self.v_cchan.get().strip().lstrip("@"), " ".join(self.v_cnote.get().split())
+        if not ch:
+            messagebox.showerror("Channel", "Enter the creator's channel name.", parent=self)
+            return
+        if not note:
+            messagebox.showerror("Permission", "Write where the permission comes from (a link to their clipping "
+                                 "policy / program, or a note like \"emailed OK on 2026-12-01\").", parent=self)
+            return
+        for i in self.creators.get_children():
+            p, c, _ = self.creators.item(i, "values")
+            if p == plat and c.lower() == ch.lower():
+                messagebox.showinfo("Already there", f"{plat}/{ch} is already in the list.", parent=self)
+                return
+        self.creators.insert("", "end", values=(plat, ch, note))
+        self.v_cchan.set("")
+        self.v_cnote.set("")
+
     # ------------------------------------------------------------ actions
     def _cc_changed(self):
         if not self.v_cc.get():
@@ -865,6 +983,20 @@ class Panel(tk.Tk):
             self.topics.insert("end", str(t))
         self.exclude.delete("1.0", "end")
         self.exclude.insert("1.0", ", ".join(str(k) for k in cfg.get("exclude_keywords") or []))
+        self.v_mode.set(str(cfg.get("discovery_mode", "both")).lower())
+        self.v_maxvid.set(str(cfg.get("max_videos_per_run", 6)))
+        for k, var in self.v_w.items():
+            var.set(f"{float(cfg.get(k, self.w_defaults[k])):.1f}")
+        ign = ignored_skip_words(cfg)
+        self.skip_note.configure(text=("Skip words ignored because they match your topics: " + ", ".join(ign))
+                                 if ign else "")
+        self.creators.delete(*self.creators.get_children())
+        for c in cfg.get("allowed_creators") or []:
+            if isinstance(c, dict):
+                self.creators.insert("", "end", values=(c.get("platform", ""), c.get("channel", ""),
+                                                        c.get("permission_note", "")))
+        self.creators_empty.configure(text="" if self.creators.get_children() else
+                                      "Empty: no Twitch / Kick / Rumble videos are used until you add creators.")
         info = task_info()
         self.task = info
         self.v_sched.set(bool(info and info["_enabled"]))
@@ -1107,9 +1239,16 @@ class Panel(tk.Tk):
             "min_quality": int(self.v_min_quality.get() or 0),
             "min_clip_score": int(self.v_min_clip.get() or 0),
             "channel_cooldown_days": int(self.v_cooldown.get() or 0),
+            "discovery_mode": self.v_mode.get() or "both",
+            "max_videos_per_run": int(self.v_maxvid.get() or 6),
+            "allowed_creators": [{"platform": p, "channel": c, "permission_note": n} for p, c, n in
+                                 (self.creators.item(i, "values") for i in self.creators.get_children())],
         }
+        for k, var in self.v_w.items():
+            changes[k] = round(float(var.get() or self.w_defaults[k]), 2)
         cfg = load_config()
-        changes = {k: v for k, v in changes.items() if cfg.get(k) != v}
+        defaults = {"discovery_mode": "both", "max_videos_per_run": 6, "allowed_creators": [], **self.w_defaults}
+        changes = {k: v for k, v in changes.items() if cfg.get(k, defaults.get(k)) != v}
         pl = cfg.get("platforms") or {}
         for key, _, _ in PLATFORMS:
             cur = pl.get(key)

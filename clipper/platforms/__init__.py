@@ -19,6 +19,14 @@ def get(name):
     return importlib.import_module(f".{name}", __name__)
 
 
+def load_all():
+    """Import every platform module now, at the start of a run. A run lasts long (downloads,
+    Whisper, rendering); importing an uploader only at posting time could mix the old code
+    already in memory with newer files on disk (that broke the 2026-12-08 uploads)."""
+    from . import meta_connect  # noqa: F401
+    return [get(n) for n in NAMES]
+
+
 def settings(cfg, name):
     p = (cfg.get("platforms") or {}).get(name)
     if p is None:  # older config without a platforms block: YouTube only

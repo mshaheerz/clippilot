@@ -43,8 +43,23 @@ Add more or broader topics, set `upload_window: year`, or lower `min_views`.
 Malayalam Creative Commons videos are rarer than English ones.
 
 **"no clips produced"**
-The videos found had too little speech or the wrong language. It tries again tomorrow
-with new videos. Add more topics if it keeps happening.
+Every video tried was rejected (too little speech, wrong language, Claude's quality / ad check,
+or no clip scored high enough). A run tries up to `max_videos_per_run` videos (default 6) before
+giving up; raise it in the Sources tab, add topics, or lower `min_quality` / `min_clip_score`.
+
+**Videos on my topics are never picked**
+Check the Sources tab: skip words that clash with your topics are ignored automatically and
+listed there. Other skip words (e.g. `minecraft`) still apply unless the video's title/tags
+contain its own topic. Run `--discover-only` to see why each video was skipped.
+
+**`cannot import name 'progress' from 'clipper.common'` (uploads failed)**
+Happened when ClipPilot was updated while a run was going: the run loaded an uploader written
+for the new version hours later. Fixed: every run now loads all its code at start. Just run again.
+
+**No "Most replayed" / comment / chat signals**
+Small or new videos have no Most-replayed graph, many have no timestamp comments, and Twitch
+removed chat replay downloads for most VODs. Then the transcript is used alone (or, for
+Twitch / Kick, the creator's top clips of the week). The log says which signals were used.
 
 **YouTube download errors (`Sign in to confirm you're not a bot`, `HTTP Error 403`, `nsig`)**
 YouTube changes often. Each run updates yt-dlp automatically; also make sure Deno is installed

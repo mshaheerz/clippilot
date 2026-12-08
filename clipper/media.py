@@ -7,16 +7,26 @@ from .common import log, progress, ytdlp_hook
 _whisper = None
 
 
-def download_audio(video_id, workdir: Path):
-    opts = {"quiet": True, "format": "bestaudio/best", "outtmpl": str(workdir / "audio.%(ext)s"),
+def _url(src):
+    """A YouTube video id or any page URL yt-dlp understands (Twitch, Kick, Rumble...)."""
+    return src if "://" in str(src) else f"https://www.youtube.com/watch?v={src}"
+
+
+def download_audio(src, workdir: Path, section=None, name="audio"):
+    """Audio of a video (or only `section` = (start, end) seconds of it, for long streams)."""
+    label = "downloading the audio" + (f" {_mmss(section[0])}-{_mmss(section[1])}" if section else "")
+    opts = {"quiet": True, "format": "bestaudio/best", "outtmpl": str(workdir / f"{name}.%(ext)s"),
             "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}],
-            "progress_hooks": [ytdlp_hook("downloading the audio")]}
+            "progress_hooks": [ytdlp_hook(label)]}
+    if section:
+        progress(label, "only the part around the hype", actor="yt-dlp")
+        opts["download_ranges"] = yt_dlp.utils.download_range_func(None, [section])
     with yt_dlp.YoutubeDL(opts) as y:
-        y.download([f"https://www.youtube.com/watch?v={video_id}"])
-    return workdir / "audio.m4a"
+        y.download([_url(src)])
+    return workdir / f"{name}.m4a"
 
 
-def download_section(video_id, start, end, out: Path, label="downloading the clip"):
+def download_section(src, start, end, out: Path, label="downloading the clip"):
     # cut downloads go through ffmpeg, which reports no byte progress: announce the step here
     progress(label, f"{_mmss(start)}-{_mmss(end)} of the video", actor="yt-dlp")
     opts = {"progress_hooks": [ytdlp_hook(label)],"quiet": True, "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
@@ -24,7 +34,7 @@ def download_section(video_id, start, end, out: Path, label="downloading the cli
             "download_ranges": yt_dlp.utils.download_range_func(None, [(start, end)]),
             "force_keyframes_at_cuts": True}
     with yt_dlp.YoutubeDL(opts) as y:
-        y.download([f"https://www.youtube.com/watch?v={video_id}"])
+        y.download([_url(src)])
     if not out.exists():  # yt-dlp may add an extension
         for p in out.parent.glob(out.stem + "*"):
             if p.suffix in (".mp4", ".mkv", ".webm"):

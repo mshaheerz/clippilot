@@ -1,13 +1,19 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
-import argparse, datetime, json, shutil, sys
+import argparse, datetime, json, re, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock, history
+from . import discover, media, ai, platforms, runlock, history, signals, creators
+
+# Load every module of the run now (uploaders included), not hours later when posting: a long
+# run must use one consistent version of the code even if files are updated meanwhile.
+platforms.load_all()
 
 
 def build_description(clip, v):
     tags = " ".join("#" + h.strip("#").replace(" ", "") for h in clip.get("hashtags", []))
+    where = creators.LABEL.get(v.get("platform") or "youtube", "")
     return (f"{clip.get('description', '')}\n\n"
-            f"Original video: \"{v['title']}\" by {v['channel']}\n{v['url']}\n"
+            f"Original {'stream/clip' if v.get('allowlisted') else 'video'}: \"{v['title']}\" by {v['channel']}"
+            f"{' on ' + where if where and where != 'YouTube' else ''}\n{v['url']}\n"
             f"Credit: {v['channel']} {v.get('channel_url') or ''}\n"
             f"License: {v['license'] or 'see original'}\n"
             f"Clip edited with captions and commentary.\n\n{tags} #shorts")
@@ -31,29 +37,41 @@ def run(args):
         vids = [{"id": info["id"], "title": info["title"], "channel": info.get("channel"),
                  "channel_url": info.get("channel_url"), "url": info["webpage_url"],
                  "license": info.get("license") or "", "views": info.get("view_count") or 0,
-                 "duration": info.get("duration") or 0}]
+                 "duration": info.get("duration") or 0, "heatmap": info.get("heatmap"),
+                 "was_live": bool(info.get("was_live")),
+                 "platform": (info.get("extractor_key") or "youtube").lower().replace("vod", "").replace("clips", "")
+                 if "youtube" not in (info.get("extractor_key") or "youtube").lower() else "youtube"}]
+        if vids[0]["platform"] != "youtube":
+            vids[0]["key"] = creators.key(vids[0]["platform"], vids[0]["id"])
+            vids[0]["id"] = re.sub(r"[^A-Za-z0-9_-]", "_", str(vids[0]["id"]))[:40]
     if not vids:
         log.error("no suitable videos found today; try more search_topics in config.yaml")
         return 1
 
-    made = []
+    made, tried = [], 0
+    max_tries = 1 if args.video else max(1, int(cfg.get("max_videos_per_run", 6)))
     today = datetime.date.today().isoformat()
     for v in vids:
         if len(made) >= target:
             break
+        if tried >= max_tries:
+            log.info("tried %d videos (max_videos_per_run), stopping with %d clip(s)", tried, len(made))
+            progress(f"tried {tried} videos (the maximum per run)", f"{len(made)} of {target} clip(s) made")
+            break
+        tried += 1
+        key = v.get("key") or v["id"]
         log.info("working on: %s (%s)", v["title"], v["url"])
-        progress("picked a video", f"{v['title']} by {v['channel']}")
-        wd = WORK / v["id"]
+        progress(f"picked video {tried} (max {max_tries})", f"{v['title']} by {v['channel']}"
+                 + (f", {len(made)} of {target} clips made so far" if made else ""))
+        wd = WORK / re.sub(r"[^A-Za-z0-9_-]", "_", key)[:60]
         wd.mkdir(exist_ok=True)
+        lang, used_sig = None, []
         try:
-            audio = media.download_audio(v["id"], wd)
-            words, lang = media.transcribe(audio, cfg.get("whisper_model", "small"), cfg["languages"],
-                                           {"ml": cfg.get("whisper_model_ml", "small")},
-                                           int(cfg.get("ml_max_minutes", 15) * 60))
-            if len(words) < 80:
-                log.info("too little speech, skipping")
-                raise StopIteration
-            moments = ai.pick_moments(cfg, v, media.transcript_lines(words), max(2, target - len(made)), lang)
+            words, lang, windows, used_sig, notes = _listen(cfg, v, wd)
+            moments = ai.pick_moments(cfg, v, media.transcript_lines(words), max(2, target - len(made)), lang,
+                                      windows, used_sig, notes)
+            for m in moments:
+                m["signals"] = used_sig or ["transcript only"]
         except StopIteration:
             moments = []
         except media.WrongLanguage as e:
@@ -63,9 +81,9 @@ def run(args):
             log.exception("failed on %s: %s", v["id"], e)
             moments = []
         con.execute("insert or replace into sources values(?,?,?,?,?,?,?)",
-                    (v["id"], v["title"], v["channel"], v["url"], v["license"], v["views"], now_iso()))
+                    (key, v["title"], v["channel"], v["url"], v["license"], v["views"], now_iso()))
         con.commit()
-        history.remember(v["id"], v["channel"])  # second, append-only record of used videos
+        history.remember(key, v["channel"])  # second, append-only record of used videos
         # one clip per source video keeps channel variety (and lowers reuse per creator)
         for m in moments[:1 if len(vids) > 1 else target]:
             if len(made) >= target:
@@ -73,12 +91,12 @@ def run(args):
             n = len(made) + 1
             try:
                 pad = 0.25
-                raw = media.download_section(v["id"], max(0, m["start"] - pad), m["end"] + pad,
+                raw = media.download_section(v["url"], max(0, m["start"] - pad), m["end"] + pad,
                                              wd / f"raw{n}.mp4", f"downloading clip {n} of {target}")
                 ass = wd / f"subs{n}.ass"
                 # Malayalam: the transcript is an English translation, so no spoken captions
                 media.write_ass(words if lang != "ml" else [], m["start"] - pad, m["end"] + pad, m["hook"], ass,
-                                f"Credit: {v['channel']} (YouTube)", lang)
+                                f"Credit: {v['channel']} ({creators.LABEL.get(v.get('platform') or 'youtube')})", lang)
                 out = OUT / f"{today}_{n}_{v['id']}.mp4"
                 media.render_vertical(raw, ass, out, f"rendering clip {n} of {target} (9:16 + captions)",
                                       m["end"] - m["start"] + 2 * pad)
@@ -89,7 +107,9 @@ def run(args):
             meta = {"file": str(out), "title": m["title"], "description": desc, "source": v, "moment": m}
             out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
             made.append(meta)
-            log.info("clip ready: %s  -> %s", m["title"], out)
+            log.info("clip ready: %s  -> %s  (virality %s, hook %s; signals: %s)", m["title"], out,
+                     m.get("score"), m.get("hook_strength"), ", ".join(m.get("signals") or []))
+            progress(f"clip {n} ready", f"{m['title']} | signals: {', '.join(m.get('signals') or [])}")
         if not args.keep:
             shutil.rmtree(wd, ignore_errors=True)
 
@@ -135,6 +155,59 @@ def run(args):
                  ", ".join(n for n in meta["posted"] if n not in ok) or "none")
     log.info("done: %d clip(s)", len(made))
     return 0
+
+
+def _listen(cfg, v, wd):
+    """Viewer signals + transcript. Returns (words, lang, hype windows, signals used, notes).
+    Short clips (Twitch/Kick top clips) are used whole; long streams only around the hype."""
+    short = (v.get("duration") or 0) <= cfg["clip_max_seconds"] + 5
+    windows, used, notes = [], [], []
+    if not short:
+        try:
+            arr, used, notes = signals.hype_map(v, v, cfg, wd)
+            if arr:
+                windows = signals.top_windows(arr, cfg["clip_min_seconds"], cfg["clip_max_seconds"],
+                                              int(cfg.get("hype_windows", 4)))
+        except Exception as e:  # noqa: BLE001 - signals are a bonus; the transcript still works
+            log.warning("viewer signals failed: %s", e)
+        if windows:
+            progress("viewer signals: hottest moments found", ", ".join(used) + " -> " + ", ".join(
+                f"{ai._hms(a)}-{ai._hms(b)}" for a, b, _ in windows), actor="ClipPilot")
+        else:
+            used = []
+            progress("no viewer signals for this video", "falling back to the transcript only", actor="ClipPilot")
+    else:
+        used = [f"{creators.LABEL.get(v.get('platform'), '')} top clip ({v.get('views', 0)} views)".strip()]
+    langs = None if v.get("allowlisted") else cfg["languages"]
+    wargs = (cfg.get("whisper_model", "small"), langs, {"ml": cfg.get("whisper_model_ml", "small")},
+             int(cfg.get("ml_max_minutes", 15) * 60))
+    dur = v.get("duration") or 0
+    # Malayalam is only listened to for ml_max_minutes (slow): with hype windows, listen around
+    # them instead of to the start, so peaks late in the video are not missed
+    ml_long = bool(windows) and "ml" in (langs or []) and dur > int(cfg.get("ml_max_minutes", 15) * 60)
+    if dur > cfg["max_video_minutes"] * 60 or ml_long:  # long stream: only around the spikes
+        if not windows:
+            log.info("long stream without viewer signals, skipping")
+            raise StopIteration
+        words, lang = [], None
+        spans = []  # windows +-30 s, merged where they touch
+        for a, b, _ in sorted(windows):
+            pa, pb = max(0, a - 30), b + 30
+            if spans and pa <= spans[-1][1]:
+                spans[-1] = (spans[-1][0], max(spans[-1][1], pb))
+            else:
+                spans.append((pa, pb))
+        for i, (pa, pb) in enumerate(spans):
+            audio = media.download_audio(v["url"], wd, (pa, pb), f"audio{i}")
+            w, lang = media.transcribe(audio, *wargs)
+            words += [{**x, "start": x["start"] + pa, "end": x["end"] + pa} for x in w]
+    else:
+        audio = media.download_audio(v["url"], wd)
+        words, lang = media.transcribe(audio, *wargs)
+    if len(words) < (12 if short else 80):
+        log.info("too little speech, skipping")
+        raise StopIteration
+    return words, lang, windows, used, notes
 
 
 def main():

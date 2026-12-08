@@ -271,6 +271,20 @@ class TestPanelConfig(unittest.TestCase):
                 panel.save_config({"platforms.instagram": False, "platforms.youtube": True})
                 c = panel.load_config()
                 self.assertEqual([k for k, v in c["platforms"].items() if v["enabled"]], ["youtube"])
+                creators = [{"platform": "twitch", "channel": "someone", "permission_note": "https://x.test/policy: ok"},
+                            {"platform": "kick", "channel": "other", "permission_note": "emailed OK 2026-12-01"}]
+                panel.save_config({"allowed_creators": creators, "weight_comments": 0.4,
+                                   "discovery_mode": "trending", "max_videos_per_run": 8})
+                c = panel.load_config()
+                self.assertEqual(c["allowed_creators"], creators)
+                self.assertEqual((c["weight_comments"], c["discovery_mode"], c["max_videos_per_run"]),
+                                 (0.4, "trending", 8))
+                self.assertEqual(c["platforms"]["youtube"]["enabled"], True)  # the rest is untouched
+                panel.save_config({"allowed_creators": []})
+                self.assertEqual(panel.load_config()["allowed_creators"], [])
+                self.assertIn("# Only add creators who allow clipping", cfg.read_text(encoding="utf-8"))
+                self.assertEqual(panel.ignored_skip_words({"search_topics": ["gta", "fails,"], "discovery_mode": "topics",
+                                                           "exclude_keywords": ["fails", "song"]}), ["fails"])
             old = Path(d) / "old.yaml"  # config without a platforms block
             old.write_text("upload: true\nprivacy: private\n", encoding="utf-8")
             with mock.patch.object(panel, "CONFIG", old):

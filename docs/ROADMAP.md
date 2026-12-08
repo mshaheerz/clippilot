@@ -29,6 +29,17 @@ Run it on a small Linux cloud server (2-4 CPU cores, about 4-8 GB RAM) with `ins
 `schedule.sh`. Combined with the Telegram bot, nothing needs to stay on at home.
 Note: YouTube often blocks downloads from cloud servers, so this needs testing first.
 
+## Viral moments + more sources (done)
+
+Viewer signals (Most replayed, comment timestamps, chat spikes), virality scoring by Claude,
+trending discovery, and allow-listed Twitch / Kick / YouTube / Rumble creators.
+Still open:
+- Twitch chat replay: Twitch stopped serving most VOD chat to tools; ClipPilot falls back to the
+  creator's top clips of the week. A Twitch API (Helix) client ID would allow better clip lists.
+- Kick: yt-dlp cannot list a channel's clips, so Kick's web API is tried (often blocked by
+  Cloudflare); single Kick clip / VOD links work with `--video`.
+- Learn from our own results: feed back which clips got the most views per platform.
+
 ## Other ideas
 
 - More languages (Hindi, Tamil, Arabic, …): mainly search terms, fonts and AI title rules.

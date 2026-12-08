@@ -37,6 +37,23 @@ min_quality: 6                 # Claude rates each video 1-10; skip videos below
 min_clip_score: 7              # skip clips Claude scores below this (1-10, 0 = off)
 channel_cooldown_days: 7       # don't use the same channel again within this many days (0 = off)
 
+# Finding videos people react to (also in the control panel, Sources tab)
+discovery_mode: both           # topics | trending (most viewed this week + "<topic> funny moments / reaction / heated") | both
+max_videos_per_run: 6          # keep trying the next video until clips_per_day are made, at most this many
+# Viewer signals: where in a video people reacted (0 = off)
+weight_heatmap: 1.0            # YouTube "Most replayed" graph
+weight_comments: 0.6           # timestamps in the top ~200 comments, weighted by likes and emoji
+weight_chat: 0.8               # chat replay spikes of streams (messages per 10 s, emote bursts)
+
+# Creators on Twitch / Kick / YouTube / Rumble whose content you may clip. EMPTY = none used.
+# Only add creators who allow clipping (public clipping policy, clipping program, or their
+# written permission) and note where the permission comes from. Every clip credits and links them.
+# Example (also editable in the control panel, Sources tab):
+#   - platform: twitch           # twitch | kick | youtube | rumble
+#     channel: somestreamer
+#     permission_note: https://example.com/their-clipping-policy
+allowed_creators: []
+
 upload_window: month          # how recent source videos must be: week | month | year
 min_views: 20000              # ignore small videos
 min_video_minutes: 3
