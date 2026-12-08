@@ -9,6 +9,7 @@ Candidates are ranked by velocity: views per hour, boosted by like and comment r
 import datetime, re, sys, urllib.parse
 import yt_dlp
 from .common import log, progress
+from . import blocklist
 
 # Ad / product-promotion signals. Title or tags: one hit skips the video. Description: sales
 # words are counted (a phone number / WhatsApp counts too, but only next to a sales word, since
@@ -146,6 +147,7 @@ def find_candidates(cfg, used_ids, recent_channels=()):
     skip_ads = cfg.get("skip_promotional", True)
     window = cfg.get("upload_window", "month")
     seen, cands = set(), []
+    blocked = cfg.get("blocked_channels") or []
     excludes, ignored = effective_excludes(cfg)
     if ignored:
         log.info("skip words ignored because they match your topics: %s", ", ".join(ignored))
@@ -166,6 +168,10 @@ def find_candidates(cfg, used_ids, recent_channels=()):
             if not vid or vid in seen or vid in used_ids:
                 continue
             seen.add(vid)
+            hit = blocklist.match(entry, blocked)
+            if hit:
+                _blocked(entry, hit)
+                continue
             dur = entry.get("duration") or 0
             views = entry.get("view_count") or 0
             if dur and not (cfg["min_video_minutes"] * 60 <= dur <= cfg["max_video_minutes"] * 60):
@@ -199,6 +205,10 @@ def find_candidates(cfg, used_ids, recent_channels=()):
         if info.get("is_live"):  # still live; finished streams are fine (chat replay = signal)
             continue
         chan = info.get("channel") or info.get("uploader") or ""
+        hit = blocklist.match(info, blocked)
+        if hit:
+            _blocked(info, hit)
+            continue
         if chan.strip().lower() in recent_channels:
             log.info("skip (channel used in the last %s days): %s (%s)",
                      cfg.get("channel_cooldown_days", 7), info.get("title"), chan)
@@ -269,6 +279,14 @@ def find_candidates(cfg, used_ids, recent_channels=()):
         log.info("candidate %.0f views/h  %s  (%s, %s)", s.get("views_per_hour", 0), s["title"], s["channel"],
                  s.get("found_by") or s.get("topic"))
     return picked
+
+
+def _blocked(info, entry):
+    """Log + feed + report a video skipped because its channel is on blocked_channels."""
+    chan = info.get("channel") or info.get("uploader") or "?"
+    log.info("skip (blocked channel %s): %s (%s)", entry, info.get("title"), chan)
+    progress("skipped: blocked channel", f"{chan}: {info.get('title') or ''}", actor="ClipPilot")
+    REPORT.append({"title": info.get("title") or "?", "channel": chan, "verdict": f"skip: blocked channel ({entry})"})
 
 
 def _ai_screen(cfg, scored):

@@ -16,6 +16,10 @@ exclude_keywords: [minecraft, fortnite, roblox, hearthstone, compilation, best o
                    courtesy]
 # Skip videos whose description contains these ("courtesy" usually means re-used TV footage)
 exclude_description_keywords: [courtesy]
+# Never use videos from these channels (also in the control panel, Sources tab).
+# A channel name, @handle, channel URL or channel ID (UC...); an @handle also blocks videos that
+# tag it in the title (the person appears as a guest). Checked before anything is downloaded.
+blocked_channels: []
 
 # Spoken languages to clip: en = English, ml = Malayalam (e.g. [en] or [en, ml]).
 # Checks YouTube's language tag / title before download, then the spoken language

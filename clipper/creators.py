@@ -11,6 +11,7 @@ import datetime
 import re
 
 from .common import log, progress
+from . import blocklist
 
 SOURCES = {
     "twitch": [("clips", "https://www.twitch.tv/{ch}/clips?filter=clips&range=7d"),
@@ -110,6 +111,11 @@ def find(cfg, used_ids):
                     log.info("%s: details failed for %s: %s", who, page, str(e)[:200])
                     continue
                 if info.get("is_live") or key(plat, info.get("id") or vid) in used_ids:
+                    continue
+                hit = blocklist.match(info, cfg.get("blocked_channels"))
+                if hit:
+                    log.info("skip (blocked channel %s): %s", hit, info.get("title"))
+                    progress("skipped: blocked channel", f"{ch}: {info.get('title') or ''}", actor="ClipPilot")
                     continue
                 dur = info.get("duration") or 0
                 if not dur or dur < 10:

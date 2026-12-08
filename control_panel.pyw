@@ -204,9 +204,9 @@ def save_config(changes: dict):
     for k, v in changes.items():
         if k.startswith("platforms."):
             text = _set_platform_enabled(text, k.split(".", 1)[1], v)
-        elif k == "allowed_creators":
+        elif k == "allowed_creators" or (k == "blocked_channels" and not v):
             text = _set_yaml_block(text, k, v)
-        elif k == "search_topics":
+        elif k in ("search_topics", "blocked_channels"):
             text = _set_block_list(text, k, v)
         elif k in ("exclude_keywords", "languages"):
             text = _set_flow_list(text, k, v)
@@ -362,8 +362,13 @@ def recent_clips(limit=50):
     con = sqlite3.connect(DB)
     ups = {}
     try:
-        rows = con.execute("select id, created_at, title, youtube_id from clips order by id desc limit ?",
-                           (limit,)).fetchall()
+        try:
+            rows = con.execute("select c.id, c.created_at, c.title, c.youtube_id, s.channel, s.url from clips c "
+                               "left join sources s on s.video_id = c.video_id order by c.id desc limit ?",
+                               (limit,)).fetchall()
+        except sqlite3.Error:  # older database without sources
+            rows = [r + (None, None) for r in con.execute(
+                "select id, created_at, title, youtube_id from clips order by id desc limit ?", (limit,))]
         try:
             for cid, plat, url, status in con.execute(
                     "select clip_id, platform, url, status from uploads order by id"):
@@ -375,7 +380,7 @@ def recent_clips(limit=50):
     finally:
         con.close()
     res = []
-    for cid, created, title, yid in rows:
+    for cid, created, title, yid, channel, src_url in rows:
         try:
             when = datetime.datetime.fromisoformat(created).astimezone().strftime("%Y-%m-%d %H:%M")
         except (TypeError, ValueError):
@@ -385,7 +390,7 @@ def recent_clips(limit=50):
             u["youtube"] = (f"https://youtube.com/shorts/{yid}", "ok")
         links = [(p, u[p][0], u[p][1]) for p, _, _ in PLATFORMS if p in u]
         summary = "  ".join(f"{SHORT[p]} {'✓' if st == 'ok' else '✗'}" for p, _, st in links) or "(not posted)"
-        res.append((when, title or "", summary, links))
+        res.append((when, title or "", summary, links, channel or ""))
     return res
 
 
@@ -601,6 +606,7 @@ class Panel(tk.Tk):
         sb2.grid(row=0, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=sb2.set)
         self.tree.bind("<Double-1>", self._open_clip)
+        self.tree.bind("<Button-3>", self._clip_menu)
 
     def _log_tags(self, t):
         t.tag_configure("err", foreground="#b91c1c")
@@ -854,7 +860,7 @@ class Panel(tk.Tk):
         a.rowconfigure(1, weight=1)
         ttk.Label(a, text="⚠ " + CREATOR_WARNING, style="Warn.TLabel", wraplength=900, justify="left").grid(
             row=0, column=0, columnspan=6, sticky="w", pady=(0, 6))
-        self.creators = ttk.Treeview(a, columns=("platform", "channel", "note"), show="headings", height=5)
+        self.creators = ttk.Treeview(a, columns=("platform", "channel", "note"), show="headings", height=4)
         for c, t, wd in (("platform", "Platform", 90), ("channel", "Channel", 180), ("note", "Permission (link / note)", 520)):
             self.creators.heading(c, text=t)
             self.creators.column(c, width=wd, anchor="w", stretch=(c == "note"))
@@ -873,6 +879,65 @@ class Panel(tk.Tk):
                                                                   self.creators.selection()]).pack(side="left", padx=(6, 0))
         self.creators_empty = ttk.Label(a, text="", style="Note.TLabel")
         self.creators_empty.grid(row=3, column=0, columnspan=6, sticky="w", pady=(4, 0))
+
+        b = ttk.LabelFrame(f, text="Blocked channels: never use videos from these", padding=(14, 8))
+        b.grid(row=2, column=0, columnspan=2, sticky="nsew", pady=(12, 0))
+        b.columnconfigure(0, weight=1)
+        self.blocked = tk.Listbox(b, height=3, activestyle="none", relief="solid", bd=1,
+                                  highlightthickness=0, selectbackground="#2563eb")
+        self.blocked.grid(row=0, column=0, columnspan=3, sticky="ew")
+        self.v_new_block = tk.StringVar()
+        be = ttk.Entry(b, textvariable=self.v_new_block)
+        be.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        be.bind("<Return>", lambda _e: self._add_blocked())
+        ttk.Button(b, text="Add", command=self._add_blocked).grid(row=1, column=1, padx=(6, 0), pady=(6, 0))
+        ttk.Button(b, text="Remove selected", command=lambda: [self.blocked.delete(i) for i in
+                                                                 reversed(self.blocked.curselection())]).grid(
+            row=1, column=2, padx=(6, 0), pady=(6, 0))
+        ttk.Label(b, text="Channel name, @handle, channel link or ID. Checked before anything is downloaded; "
+                  "an @handle also blocks videos that tag it in the title. Tip: right-click a clip on the "
+                  "Dashboard to block its channel.", style="Note.TLabel", wraplength=900,
+                  justify="left").grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
+    def _clip_menu(self, e):
+        iid = self.tree.identify_row(e.y)
+        if not iid:
+            return
+        self.tree.selection_set(iid)
+        ch = self.clip_channel.get(iid) or ""
+        menu = tk.Menu(self, tearoff=0)
+        if ch:
+            menu.add_command(label=f"Block this channel ({ch})", command=lambda: self.block_channel(ch))
+        else:
+            menu.add_command(label="Block this channel (unknown channel)", state="disabled")
+        menu.tk_popup(e.x_root, e.y_root)
+
+    def block_channel(self, name):
+        """Add a channel to blocked_channels and save right away."""
+        cur = [str(x) for x in (load_config().get("blocked_channels") or [])]
+        if name.lower() in (c.lower() for c in cur):
+            self.flash(f"{name} is already blocked.")
+            return
+        if not messagebox.askyesno("Block channel", f"Never use videos from \"{name}\" again?\n\n"
+                                   "Clips already made or posted are not touched.", parent=self):
+            return
+        try:
+            save_config({"blocked_channels": cur + [name]})
+        except Exception as ex:  # noqa: BLE001
+            messagebox.showerror("Couldn't save", str(ex), parent=self)
+            return
+        self.load_settings()
+        self.flash(f"Blocked: {name}")
+
+    def _add_blocked(self):
+        t = " ".join(self.v_new_block.get().split())
+        if not t:
+            return
+        if t.lower() in (x.lower() for x in self.blocked.get(0, "end")):
+            messagebox.showinfo("Already there", f"'{t}' is already blocked.", parent=self)
+            return
+        self.blocked.insert("end", t)
+        self.v_new_block.set("")
 
     def _add_creator(self):
         plat, ch, note = self.v_cplat.get(), self.v_cchan.get().strip().lstrip("@"), " ".join(self.v_cnote.get().split())
@@ -990,6 +1055,9 @@ class Panel(tk.Tk):
         ign = ignored_skip_words(cfg)
         self.skip_note.configure(text=("Skip words ignored because they match your topics: " + ", ".join(ign))
                                  if ign else "")
+        self.blocked.delete(0, "end")
+        for x in cfg.get("blocked_channels") or []:
+            self.blocked.insert("end", str(x))
         self.creators.delete(*self.creators.get_children())
         for c in cfg.get("allowed_creators") or []:
             if isinstance(c, dict):
@@ -1083,9 +1151,11 @@ class Panel(tk.Tk):
     def refresh_clips(self):
         self.tree.delete(*self.tree.get_children())
         self.clip_links = {}
-        for when, title, summary, links in recent_clips():
+        self.clip_channel = {}
+        for when, title, summary, links, channel in recent_clips():
             iid = self.tree.insert("", "end", values=(when, title, summary))
             self.clip_links[iid] = links
+            self.clip_channel[iid] = channel
 
     # ------------------------------------------------------------ live activity
     def _is_busy(self):
@@ -1240,6 +1310,7 @@ class Panel(tk.Tk):
             "min_clip_score": int(self.v_min_clip.get() or 0),
             "channel_cooldown_days": int(self.v_cooldown.get() or 0),
             "discovery_mode": self.v_mode.get() or "both",
+            "blocked_channels": list(self.blocked.get(0, "end")),
             "max_videos_per_run": int(self.v_maxvid.get() or 6),
             "allowed_creators": [{"platform": p, "channel": c, "permission_note": n} for p, c, n in
                                  (self.creators.item(i, "values") for i in self.creators.get_children())],
@@ -1247,7 +1318,7 @@ class Panel(tk.Tk):
         for k, var in self.v_w.items():
             changes[k] = round(float(var.get() or self.w_defaults[k]), 2)
         cfg = load_config()
-        defaults = {"discovery_mode": "both", "max_videos_per_run": 6, "allowed_creators": [], **self.w_defaults}
+        defaults = {"blocked_channels": [], "discovery_mode": "both", "max_videos_per_run": 6, "allowed_creators": [], **self.w_defaults}
         changes = {k: v for k, v in changes.items() if cfg.get(k, defaults.get(k)) != v}
         pl = cfg.get("platforms") or {}
         for key, _, _ in PLATFORMS:

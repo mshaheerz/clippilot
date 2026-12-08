@@ -7,6 +7,7 @@ edit `config.yaml` with any text editor. Comments (`# ...`) are fine to keep.
 |---|---|---|
 | ● `search_topics` | podcast motivation, … | What to search YouTube for. The best videos across all topics are used. |
 | ● `exclude_keywords` | minecraft, music video, … | Skip videos whose title or tags contain any of these. **Your topics win**: a skip word that is (part of) one of your topics (or of the trending searches) is ignored, and a video whose title/tags contain the topic it was found for is not skipped for a generic skip word. Ad/promotion filters always apply. The Sources tab shows which skip words are ignored. |
+| ● `blocked_channels` | empty | Never use videos from these channels: a channel name, @handle, channel link or channel ID (UC...). Checked before anything is downloaded, for every source. An @handle also blocks videos that tag it in the title (the person as a guest). In the panel: Sources tab, or right-click a clip on the Dashboard → Block this channel. |
 | `exclude_description_keywords` | courtesy | Skip videos whose description contains these ("courtesy" usually means re-used TV footage). |
 | ● `languages` | `[en, ml]` | Spoken languages to clip: `en` English, `ml` Malayalam, or both `[en, ml]`. |
 | `whisper_model_ml` | small | Speech model for Malayalam (bigger = better but slower). |

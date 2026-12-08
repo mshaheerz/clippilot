@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, re, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock, history, signals, creators
+from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist
 
 # Load every module of the run now (uploaders included), not hours later when posting: a long
 # run must use one consistent version of the code even if files are updated meanwhile.
@@ -41,6 +41,11 @@ def _run(args, con):
     if args.video:
         import yt_dlp
         info = yt_dlp.YoutubeDL({"quiet": True}).extract_info(args.video, download=False)
+        hit = blocklist.match(info, cfg.get("blocked_channels"))
+        if hit:
+            log.error("this video's channel is on blocked_channels (%s); not clipping it", hit)
+            progress("skipped: blocked channel", f"{info.get('channel')}: {info.get('title')}")
+            return 1
         vids = [{"id": info["id"], "title": info["title"], "channel": info.get("channel"),
                  "channel_url": info.get("channel_url"), "url": info["webpage_url"],
                  "license": info.get("license") or "", "views": info.get("view_count") or 0,

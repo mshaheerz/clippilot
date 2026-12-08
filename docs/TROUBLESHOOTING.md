@@ -56,6 +56,11 @@ contain its own topic. Run `--discover-only` to see why each video was skipped.
 Happened when ClipPilot was updated while a run was going: the run loaded an uploader written
 for the new version hours later. Fixed: every run now loads all its code at start. Just run again.
 
+**Clips from a channel I don't want (lies, hate speech, …)**
+Add it to **Blocked channels** (Sources tab), or right-click one of its clips on the Dashboard →
+Block this channel. Clips already made or posted are not removed: delete those yourself in
+`output/` and YouTube Studio.
+
 **No "Most replayed" / comment / chat signals**
 Small or new videos have no Most-replayed graph, many have no timestamp comments, and Twitch
 removed chat replay downloads for most VODs. Then the transcript is used alone (or, for
