@@ -1,25 +1,26 @@
 # ===== ClipPilot settings =====
 # Topics the AI searches for. It picks the hottest videos across all of these.
 search_topics:
-  - podcast motivation
-  - interesting facts
   - technology explained
-  - business advice
-  - interview stories
   - gameplay
   - gta
+  - anime
+  - compilation
+  - "fails,"
 
 # Skip videos whose title/tags contain these (game footage, music and compilations
 # often contain other people's content even when tagged Creative Commons)
-exclude_keywords: [minecraft, fortnite, roblox, hearthstone, compilation, best of,
-                   fails, music video, song, lyrics, movie, trailer, episode, anime,
-                   courtesy]
+exclude_keywords: [minecraft, fortnite, roblox, hearthstone, best of, music video, song,
+                   lyrics, movie, trailer, episode, courtesy]
 # Skip videos whose description contains these ("courtesy" usually means re-used TV footage)
 exclude_description_keywords: [courtesy]
 # Never use videos from these channels (also in the control panel, Sources tab).
 # A channel name, @handle, channel URL or channel ID (UC...); an @handle also blocks videos that
 # tag it in the title (the person appears as a guest). Checked before anything is downloaded.
-blocked_channels: []
+blocked_channels:
+  - "@ArifHussainTheruvath"
+  - UCCkEVXPH6u0lViQZvXKHGCA
+  - Arif Hussain Theruvath
 
 # Spoken languages to clip: en = English, ml = Malayalam (e.g. [en] or [en, ml]).
 # Checks YouTube's language tag / title before download, then the spoken language
@@ -39,7 +40,10 @@ creative_commons_only: true
 skip_promotional: true         # skip ads / product promotions (sales words + phone numbers, and Claude's check)
 min_quality: 6                 # Claude rates each video 1-10; skip videos below this (0 = off)
 min_clip_score: 7              # skip clips Claude scores below this (1-10, 0 = off)
-channel_cooldown_days: 7       # don't use the same channel again within this many days (0 = off)
+max_clips_per_channel: 2       # at most this many clips from one channel...
+channel_window_days: 7         # ...within this many days (0 clips = no limit; replaces channel_cooldown_days)
+widen_search: true             # too few usable videos? search again wider (topics over the last year + everyday
+                               # queries in your languages; your own list: extra_queries: [...])
 
 # Finding videos people react to (also in the control panel, Sources tab)
 discovery_mode: both           # topics | trending (most viewed this week + "<topic> funny moments / reaction / heated") | both
@@ -48,6 +52,11 @@ max_videos_per_run: 6          # keep trying the next video until clips_per_day 
 weight_heatmap: 1.0            # YouTube "Most replayed" graph
 weight_comments: 0.6           # timestamps in the top ~200 comments, weighted by likes and emoji
 weight_chat: 0.8               # chat replay spikes of streams (messages per 10 s, emote bursts)
+# Sound / picture signals, measured on this PC with ffmpeg (no AI models). Used for every video;
+# without viewer signals they are a hint to Claude instead of a rule. Each clip gets a 0-100 hype score.
+weight_loudness: 0.4           # sudden loud moments (shouting, crashes) compared with the 30 s around them
+weight_laughter: 0.5           # laughter / cheering / applause (loud, noise-like sound for 1 s or more)
+weight_scenes: 0.3             # fast cutting (scene changes; downloads a tiny 144p copy, 0 = skip it)
 
 # Creators on Twitch / Kick / YouTube / Rumble whose content you may clip. EMPTY = none used.
 # Only add creators who allow clipping (public clipping policy, clipping program, or their
