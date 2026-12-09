@@ -137,11 +137,18 @@ LANG_RULES = {
 TOP_WINDOWS = 3
 
 
-def signals_text(windows, used, notes):
-    """The viewer-signal hint for the prompt. With signals, clips MUST overlap a top window."""
+def signals_text(windows, used, notes, strict=True):
+    """The signal hint for the prompt. With viewer signals (strict), clips MUST overlap a top window;
+    with only sound / picture signals the windows are a hint."""
     if not windows:
         return ("\nVIEWER SIGNALS: none available for this video (no Most-replayed graph, comment "
                 "timestamps or chat); judge from the transcript alone.\n")
+    if not strict:
+        lines = [f"- {_hms(a)}-{_hms(b)} ({a}-{b} s), score {sc:.2f}" for a, b, sc in windows[:TOP_WINDOWS]]
+        return ("\nSOUND / PICTURE SIGNALS (" + ", ".join(used) + "): no viewer data for this video, but these "
+                "windows have the loudest reactions, laughter / cheering or fastest cutting (best first):\n" +
+                "\n".join(lines) + "\nUse them as a hint: prefer these moments when the transcript agrees, but a "
+                "clearly better moment elsewhere is fine.\n")
     lines = [f"- {_hms(a)}-{_hms(b)} ({a}-{b} s), hype {sc:.2f}" for a, b, sc in windows[:TOP_WINDOWS]]
     return ("\nVIEWER SIGNALS (" + ", ".join(used) + "): real viewers rewatched / commented / chatted most "
             "in these windows (best first):\n" + "\n".join(lines) + ("\n" + "\n".join(notes) if notes else "") +
@@ -211,11 +218,11 @@ def _valid_clips(data, cfg, video, short):
     return out
 
 
-def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), notes=(), words=None):
+def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), notes=(), words=None, strict=True):
     # keep the prompt a reasonable size for long videos
     transcript = transcript[:120_000]
     short = video.get("duration", 0) <= cfg["clip_max_seconds"] + 5
-    sig = signals_text(windows, used, notes) if not short else (
+    sig = signals_text(windows, used, notes, strict) if not short else (
         "\nThis is already a short clip the creator's viewers made popular: use it whole or trim it to the "
         "strongest part (it may be shorter than the usual minimum).\n")
     prompt = PROMPT.format(title=video["title"], channel=video["channel"], n=n, signals=sig,
@@ -243,7 +250,7 @@ def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), no
         return []
     min_score = int(cfg.get("min_clip_score", 7) or 0)
     clips = _valid_clips(data, cfg, video, short)
-    top = list(windows or [])[:TOP_WINDOWS] if not short else []
+    top = list(windows or [])[:TOP_WINDOWS] if (strict and not short) else []
     if top:  # real viewer signals: the clip must be where the viewers reacted
         ok = [c for c in clips if overlaps_hype(c, top)]
         if not ok:

@@ -233,7 +233,7 @@ class TestRunKeepsGoing(unittest.TestCase):
                 mock.patch.object(cmain.history, "remember"), \
                 mock.patch.object(cmain.history, "used_videos", return_value=set()), \
                 mock.patch.object(cmain.discover, "find_candidates", return_value=vids), \
-                mock.patch.object(cmain, "_listen", return_value=([], "en", [], [], [])), \
+                mock.patch.object(cmain, "_listen", return_value=([], "en", [], [], [], {"parts": [], "strict": False})), \
                 mock.patch.object(cmain.ai, "pick_moments", side_effect=pick), \
                 mock.patch.object(cmain.media, "download_section", return_value=Path(d) / "raw.mp4"), \
                 mock.patch.object(cmain.media, "write_ass"), \
@@ -251,15 +251,16 @@ class TestRunKeepsGoing(unittest.TestCase):
         v = {"id": "x", "url": "u", "title": "t", "duration": 2999}
         words = [{"start": float(i), "end": i + 0.5, "word": "w"} for i in range(100)]
         cfg = {**CFG, "languages": ["ml"], "ml_max_minutes": 15}
-        with mock.patch.object(cmain.signals, "hype_map", return_value=(arr, ["most-replayed graph"], [])), \
+        with mock.patch.object(cmain.signals, "hype_parts", return_value=([("heatmap", 1.0, arr)], ["most-replayed graph"], [])), \
                 mock.patch.object(cmain.media, "download_audio", return_value=Path("a.m4a")) as dl, \
                 mock.patch.object(cmain.media, "transcribe", return_value=(words, "ml")):
-            w, lang, wins, used, _ = cmain._listen(cfg, v, Path("."))
+            w, lang, wins, used, _, hype = cmain._listen(cfg, v, Path("."))
         sections = [c.args[2] for c in dl.call_args_list]
         self.assertEqual(len(sections), 1)  # the two nearby windows were merged into one download
         self.assertTrue(sections[0][0] < 2400 and sections[0][1] > 2520)
         self.assertGreaterEqual(min(x["start"] for x in w), sections[0][0])  # times are shifted back
         self.assertEqual(used, ["most-replayed graph"])
+        self.assertTrue(hype["strict"])
 
     def test_stops_at_max_videos(self):
         vids = [{"id": f"vid{i:08d}", "title": "T", "channel": f"C{i}", "url": "u", "license": "", "views": 1,
@@ -274,7 +275,7 @@ class TestRunKeepsGoing(unittest.TestCase):
                 mock.patch.object(cmain.history, "remember"), \
                 mock.patch.object(cmain.history, "used_videos", return_value=set()), \
                 mock.patch.object(cmain.discover, "find_candidates", return_value=vids), \
-                mock.patch.object(cmain, "_listen", return_value=([], "en", [], [], [])), \
+                mock.patch.object(cmain, "_listen", return_value=([], "en", [], [], [], {"parts": [], "strict": False})), \
                 mock.patch.object(cmain.ai, "pick_moments", return_value=[]) as pm:
             code = cmain.run(args)
         self.assertEqual(code, 1)

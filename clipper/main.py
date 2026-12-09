@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, re, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue
+from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig
 
 # Load every module of the run now (uploaders included), not hours later when posting: a long
 # run must use one consistent version of the code even if files are updated meanwhile.
@@ -141,11 +141,16 @@ def _run(args, con):
         wd.mkdir(exist_ok=True)
         lang, used_sig = None, []
         try:
-            words, lang, windows, used_sig, notes = _listen(cfg, v, wd)
+            words, lang, windows, used_sig, notes, hype = _listen(cfg, v, wd)
             moments = ai.pick_moments(cfg, v, media.transcript_lines(words), max(2, target - len(made)), lang,
-                                      windows, used_sig, notes, words)
+                                      windows, used_sig, notes, words, hype["strict"])
             for m in moments:
                 m["signals"] = used_sig or ["transcript only"]
+                m["hype_score"], m["hype_parts"] = signals.moment_score(hype["parts"], m["start"], m["end"],
+                                                                        m.get("score"))
+                log.info("hype score %s for %s-%s (%s)", m["hype_score"], ai._hms(m["start"]), ai._hms(m["end"]),
+                         ", ".join(f"{k} {val:g}" for k, val in m["hype_parts"].items()) or "no signals")
+            moments.sort(key=lambda m: m.get("hype_score") or 0, reverse=True)
         except StopIteration:
             moments = []
         except media.WrongLanguage as e:
@@ -240,24 +245,28 @@ def _post(made, cfg, con, no_upload=False):
 
 
 def _listen(cfg, v, wd):
-    """Viewer signals + transcript. Returns (words, lang, hype windows, signals used, notes).
+    """Viewer + sound / picture signals + transcript.
+    Returns (words, lang, hype windows, signals used, notes, hype) where hype = {"parts": per-second
+    signals for the 0-100 score, "strict": True when viewer signals exist (clips must hit them)}.
     Short clips (Twitch/Kick top clips) are used whole; long streams only around the hype."""
     short = (v.get("duration") or 0) <= cfg["clip_max_seconds"] + 5
-    windows, used, notes = [], [], []
+    windows, used, notes, parts = [], [], [], []
+    nwin = int(cfg.get("hype_windows", 4))
     if not short:
         try:
-            arr, used, notes = signals.hype_map(v, v, cfg, wd)
-            if arr:
-                windows = signals.top_windows(arr, cfg["clip_min_seconds"], cfg["clip_max_seconds"],
-                                              int(cfg.get("hype_windows", 4)))
+            parts, used, notes = signals.hype_parts(v, v, cfg, wd)
+            if parts:
+                windows = signals.top_windows(signals.combine(parts, int(v.get("duration") or 0)),
+                                              cfg["clip_min_seconds"], cfg["clip_max_seconds"], nwin)
         except Exception as e:  # noqa: BLE001 - signals are a bonus; the transcript still works
             log.warning("viewer signals failed: %s", e)
         if windows:
             progress("viewer signals: hottest moments found", ", ".join(used) + " -> " + ", ".join(
                 f"{ai._hms(a)}-{ai._hms(b)}" for a, b, _ in windows), actor="ClipPilot")
         else:
-            used = []
-            progress("no viewer signals for this video", "falling back to the transcript only", actor="ClipPilot")
+            used, parts = [], []
+            progress("no viewer signals for this video", "using sound / picture signals and the transcript",
+                     actor="ClipPilot")
     else:
         used = [f"{creators.LABEL.get(v.get('platform'), '')} top clip ({v.get('views', 0)} views)".strip()]
     langs = None if v.get("allowlisted") else cfg["languages"]
@@ -285,11 +294,26 @@ def _listen(cfg, v, wd):
             words += [{**x, "start": x["start"] + pa, "end": x["end"] + pa} for x in w]
     else:
         audio = media.download_audio(v["url"], wd)
+        if not short and dur:
+            try:  # loudness / laughter / scene cuts from the video itself
+                low = media.download_lowres(v["url"], wd) if float(cfg.get("weight_scenes", 0.3)) > 0 else None
+                mparts, mused = audiosig.media_parts(cfg, audio, dur, low)
+            except Exception as e:  # noqa: BLE001 - a bonus, like the viewer signals
+                log.warning("sound / picture signals failed: %s", e)
+                mparts, mused = [], []
+            if mparts:
+                parts = parts + mparts
+                used = used + mused
+                windows = signals.top_windows(signals.combine(parts, dur), cfg["clip_min_seconds"],
+                                              cfg["clip_max_seconds"], nwin)
+                progress("hottest moments (all signals)", ", ".join(used) + " -> " + ", ".join(
+                    f"{ai._hms(a)}-{ai._hms(b)}" for a, b, _ in windows), actor="ClipPilot")
         words, lang = media.transcribe(audio, *wargs)
     if len(words) < (12 if short else 80):
         log.info("too little speech, skipping")
         raise StopIteration
-    return words, lang, windows, used, notes
+    strict = any(k in signals.VIEWER for k, _, _ in parts)
+    return words, lang, windows, used, notes, {"parts": parts, "strict": strict}
 
 
 def main():

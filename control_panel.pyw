@@ -441,11 +441,13 @@ class Panel(tk.Tk):
         self.skip_note = ttk.Label(d, text="", style="Note.TLabel", wraplength=420, justify="left")
         self.skip_note.grid(row=3, column=0, sticky="w", pady=(6, 0))
 
-        w = ttk.LabelFrame(f, text="Viewer signals (where in a video people reacted)", padding=(14, 8))
+        w = ttk.LabelFrame(f, text="Hype signals (where in a video people reacted)", padding=(14, 8))
         w.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
         self.v_w = {}
         rows = [("weight_heatmap", "\"Most replayed\" graph", 1.0), ("weight_comments", "Timestamps in top comments", 0.6),
-                ("weight_chat", "Chat replay spikes (streams)", 0.8)]
+                ("weight_chat", "Chat replay spikes (streams)", 0.8),
+                ("weight_loudness", "Loud moments (audio peaks)", 0.4),
+                ("weight_laughter", "Laughter / cheering", 0.5), ("weight_scenes", "Fast cuts (scene changes)", 0.3)]
         for i, (k, label, _) in enumerate(rows):
             self.v_w[k] = tk.StringVar()
             ttk.Label(w, text=label).grid(row=i, column=0, sticky="w", pady=2)
@@ -454,7 +456,7 @@ class Panel(tk.Tk):
         self.w_defaults = {k: dflt for k, _, dflt in rows}
         ttk.Label(w, text="Weight of each signal (0 = off). The best 30-59 s windows go to Claude with the "
                   "transcript; with no signals Claude reads the transcript alone.", style="Note.TLabel",
-                  wraplength=420, justify="left").grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+                  wraplength=420, justify="left").grid(row=len(rows), column=0, columnspan=2, sticky="w", pady=(6, 0))
 
         a = ttk.LabelFrame(f, text="Allowed creators: Twitch / Kick / YouTube / Rumble (only with permission)",
                            padding=(14, 8))

@@ -104,7 +104,7 @@ class TestQueueFirst(unittest.TestCase):
                 mock.patch.object(cmain.history, "remember"), \
                 mock.patch.object(cmain.history, "used_videos", return_value=set()), \
                 mock.patch.object(cmain.discover, "find_candidates", return_value=searched) as fc, \
-                mock.patch.object(cmain, "_listen", return_value=([], "en", [], [], [])), \
+                mock.patch.object(cmain, "_listen", return_value=([], "en", [], [], [], {"parts": [], "strict": False})), \
                 mock.patch.object(cmain.ai, "pick_moments", side_effect=pick):
             linkqueue.add("https://www.youtube.com/watch?v=XXXXXXXXXXX")   # blocked: skipped, removed
             linkqueue.add("https://www.youtube.com/watch?v=QQQQQQQQQQQ")

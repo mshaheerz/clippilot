@@ -176,8 +176,8 @@ def _chat_line(ln):
 
 # ---------------------------------------------------------------- combine + windows
 
-def hype_map(v, info, cfg, workdir, comments=None, chat=None):
-    """(per-second hype list or None, names of the signals used, notes such as chat spikes)."""
+def hype_parts(v, info, cfg, workdir, comments=None, chat=None):
+    """Viewer signals: ([(key, weight, per-second list)], names of the signals used, notes such as chat spikes)."""
     dur = int(v.get("duration") or info.get("duration") or 0)
     w = {"heatmap": float(cfg.get("weight_heatmap", 1.0)), "comments": float(cfg.get("weight_comments", 0.6)),
          "chat": float(cfg.get("weight_chat", 0.8))}
@@ -186,7 +186,7 @@ def hype_map(v, info, cfg, workdir, comments=None, chat=None):
         progress('reading the "Most replayed" graph', v.get("title", ""), actor="yt-dlp")
         hm = from_heatmap(info, dur)
         if hm:
-            parts.append((w["heatmap"], hm))
+            parts.append(("heatmap", w["heatmap"], hm))
             used.append("most-replayed graph")
             peak = max(range(len(hm)), key=hm.__getitem__)
             progress(f'"Most replayed" peak at {_hms(peak)}', v.get("title", ""), actor="yt-dlp")
@@ -200,7 +200,7 @@ def hype_map(v, info, cfg, workdir, comments=None, chat=None):
         n_ts = sum(1 for c in comments or [] if parse_ts(c.get("text")))
         progress(f"comments: {n_ts} with timestamps", f"of {len(comments or [])} top comments", actor="yt-dlp")
         if cm:
-            parts.append((w["comments"], cm))
+            parts.append(("comments", w["comments"], cm))
             used.append(f"comment timestamps ({n_ts})")
     if w["chat"] > 0 and (v.get("was_live") or v.get("platform") in ("twitch", "kick")):
         if chat is None:
@@ -210,17 +210,63 @@ def hype_map(v, info, cfg, workdir, comments=None, chat=None):
         if not ch:
             progress("no chat replay available", "using the other signals", actor=f"{(v.get('platform') or 'youtube').title()} chat")
         if ch:
-            parts.append((w["chat"], ch))
+            parts.append(("chat", w["chat"], ch))
             used.append(f"chat spikes ({len(chat)} messages)")
             for t, c in spikes[:3]:
                 notes.append(f"chat spike at {_hms(t)} ({c} msgs/10s)")
                 progress(f"found a spike at {_hms(t)}", f"{c} msgs/10s",
                          actor=f"{(v.get('platform') or 'youtube').title()} chat")
+    return parts, used, notes
+
+
+def combine(parts, duration):
+    """Weighted average of the per-second signals -> one hype list (0..1), or None."""
+    if not parts:
+        return None
+    n = int(duration) + 1
+    total = sum(wt for _, wt, _ in parts)
+    return [sum(wt * (p[i] if i < len(p) else 0.0) for _, wt, p in parts) / total for i in range(n)]
+
+
+def hype_map(v, info, cfg, workdir, comments=None, chat=None):
+    """(per-second hype list or None, names of the signals used, notes such as chat spikes)."""
+    parts, used, notes = hype_parts(v, info, cfg, workdir, comments, chat)
     if not parts:
         return None, [], notes
-    total = sum(wt for wt, _ in parts)
-    arr = [sum(wt * p[i] for wt, p in parts) / total for i in range(dur + 1)]
-    return arr, used, notes
+    return combine(parts, int(v.get("duration") or info.get("duration") or 0)), used, notes
+
+
+VIEWER = ("heatmap", "comments", "chat")
+
+
+def moment_score(parts, start, end, claude=None):
+    """The 0-100 hype score of one clip and its parts {signal: 0-100}.
+    Each signal: half its average and half its peak inside the clip (1.0 = the video's hottest
+    second). Signals are weighted like the hype map; Claude's virality (1-10) counts 30 % when
+    there are signals, else it is the whole score."""
+    a, b = max(0, int(start)), int(end) + 1
+    out, num, den = {}, 0.0, 0.0
+    for key, wt, arr in parts or []:
+        seg = arr[a:min(b, len(arr))]
+        if not seg or wt <= 0:
+            continue
+        val = 100 * (0.5 * sum(seg) / len(seg) + 0.5 * max(seg))
+        out[key] = round(val, 1)
+        num += wt * val
+        den += wt
+    try:
+        c = float(claude) * 10 if claude is not None else None
+    except (TypeError, ValueError):
+        c = None
+    if c is not None:
+        out["claude"] = round(c, 1)
+    if den:
+        score = num / den if c is None else 0.7 * num / den + 0.3 * c
+    else:
+        score = c
+    return (None if score is None else round(min(100.0, max(0.0, score)), 1)), out
+
+
 
 
 def _hms(t):

@@ -42,6 +42,21 @@ def download_section(src, start, end, out: Path, label="downloading the clip"):
     return out
 
 
+def download_lowres(src, workdir: Path):
+    """The smallest video-only stream (about 144p, a few MB) for counting scene cuts, or None."""
+    label = "downloading a tiny 144p copy (scene cuts)"
+    opts = {"quiet": True, "no_warnings": True,
+            "format": "worstvideo[height>=144][vcodec!=none]/worst[height>=144]/worstvideo/worst",
+            "outtmpl": str(workdir / "lowres.%(ext)s"), "progress_hooks": [ytdlp_hook(label)]}
+    try:
+        with yt_dlp.YoutubeDL(opts) as y:
+            y.download([_url(src)])
+    except Exception as e:  # noqa: BLE001 - a bonus signal: never stop the clip for it
+        log.info("low-res copy for scene cuts failed: %s", e)
+        return None
+    return next((p for p in workdir.glob("lowres.*") if p.suffix in (".mp4", ".webm", ".mkv")), None)
+
+
 class WrongLanguage(Exception):
     pass
 
