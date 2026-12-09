@@ -5,6 +5,50 @@ Turns popular videos into captioned vertical clips and posts them to **YouTube S
 **create original animated Shorts** from just a topic (Malayalam or English). You run it from a
 control panel in your browser. It runs on your own computer (Windows, Linux or macOS).
 
+![ClipPilot dashboard](docs/screenshots/dashboard.jpg)
+
+Two ways to make Shorts, side by side in one panel:
+
+- **Clip**: finds hot videos (or takes your link), cuts the best moment, adds captions and posts it.
+- **Create (AI video)**: makes an original animated Short from just a topic. Nothing is copied.
+
+## Create: original AI videos
+
+1. **Give an idea**: type a topic, or leave it empty and Claude picks one. Choose Malayalam or
+   English, a voice, a length (30, 45 or 60 s) and a look.
+2. **Claude writes the script**: scenes, captions, narration, title, description, hashtags and
+   search tags. You can read and change every scene before the video is made.
+3. **A free voice reads it**: Microsoft Edge voices (Malayalam: Sobhana or Midhun; several
+   English voices), with word timings for the captions.
+4. **It is drawn on your PC** as a 9:16 video in one of these looks:
+   - **Illustrated**: flat cartoon scenes (Kerala houses, palms, rain, people, school, boats…);
+   - **Motion text**: big moving words, numbers, emoji and colour backgrounds;
+   - **Whiteboard**: a drawing that sketches itself with a pencil;
+   - **Mix**: Claude picks the best look for each scene.
+5. It appears in **Clips** with a **Created** label, and you publish it like any clip (private).
+
+**🔥 Trending → Create** reads Google Trends (India) and today's headlines, picks a safe topic
+(no deaths, crimes or politics), writes an original script and makes the video in one click.
+**Show trending ideas** lists the trends so you can pick one yourself.
+
+No footage, no picture APIs, no keys, nothing to pay. Clipping isn't affected. More:
+[docs/CREATE.md](docs/CREATE.md).
+
+<img src="docs/screenshots/created-frames.jpg" width="720" alt="Frames from created videos: Illustrated, Motion text and a Malayalam trending Short">
+
+| Create page | Trending ideas |
+|---|---|
+| ![Create page with an editable script](docs/screenshots/create.jpg) | ![Trending → Create and the trending ideas list](docs/screenshots/create-trending.jpg) |
+
+### Smart tags and hashtags
+
+Every upload, clipped or created, gets 3-5 specific hashtags (the trend first; no #viral or
+#fyp), 8-12 YouTube search tags in Malayalam and Manglish/English, a YouTube category picked
+for the video (Sports, Gaming, Education…) and a title that starts with the words people search
+for. You can see them all in the player before you press **Publish**.
+
+![Player with hashtags, search tags and category](docs/screenshots/player.jpg)
+
 ## Start here
 
 | | Windows | Linux / macOS |
@@ -37,6 +81,16 @@ Settings, set a PIN and scan the QR code. Full guide: [docs/WEB-PANEL.md](docs/W
 
 The daily run doesn't need the panel to be open: it's a Windows scheduled task (or cron
 job) that the panel sets up for you.
+
+| Clips | Sources |
+|---|---|
+| ![Clips page filtered to created videos](docs/screenshots/clips-created.jpg) | ![Sources page](docs/screenshots/sources.jpg) |
+
+| Settings | On a phone |
+|---|---|
+| ![Settings page](docs/screenshots/settings.jpg) | <img src="docs/screenshots/phone-dashboard.jpg" width="190" alt="Dashboard on a phone"> <img src="docs/screenshots/phone-create.jpg" width="190" alt="Create on a phone"> |
+
+Names in the screenshots' creator and blocked-channel lists are examples.
 
 ## What it does every day
 
