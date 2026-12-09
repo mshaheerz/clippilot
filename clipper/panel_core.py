@@ -1,4 +1,4 @@
-"""Non-UI helpers shared by the Tk control panel (control_panel.pyw) and the web panel (web_panel.py):
+"""Non-UI helpers shared by the web panel (clipper/webpanel.py) and the older Tk panel (clipper/tkpanel.py):
 config.yaml in-place edits (comments kept), the daily schedule (Windows Task Scheduler / cron), clips,
 platform status, run progress. Standard library + PyYAML only."""
 import datetime
@@ -49,7 +49,7 @@ STALE = 20 * 60  # progress.json older than this = the run died without saying s
 DB = ROOT / "data" / "clipper.db"
 OUT = ROOT / "output"
 IS_WIN = sys.platform == "win32"
-RUN_BAT = ROOT / ("run_daily.bat" if IS_WIN else "run_daily.sh")
+RUN_BAT = ROOT / "scripts" / ("windows/run_daily.bat" if IS_WIN else "linux/run_daily.sh")
 TASK = "ClipPilot"
 NO_WINDOW = 0x08000000 if IS_WIN else 0  # CREATE_NO_WINDOW
 
@@ -260,7 +260,7 @@ def _cron_info():
 def _cron_register(hhmm, enabled=True):
     h, m = int(hhmm[:2]), int(hhmm[3:])
     path = os.environ.get("PATH", "/usr/bin:/bin")  # cron has a tiny PATH; keep ours (ffmpeg, claude, deno)
-    cmd = f"cd '{ROOT}' && PATH='{path}' /bin/bash ./run_daily.sh"
+    cmd = f"cd '{ROOT}' && PATH='{path}' /bin/bash ./scripts/linux/run_daily.sh"
     off = "" if enabled else "# "
     keep = [l for l in _crontab().splitlines() if not l.rstrip().endswith(CRON_TAG)]
     keep += [f"{off}{m} {h} * * * {cmd} >/dev/null 2>&1 {CRON_TAG}",
@@ -301,7 +301,8 @@ def set_task_enabled(on: bool):
 
 
 def register_task(hhmm: str):
-    """Same settings as schedule.bat (Windows) / schedule.sh (Linux, macOS), at a different time."""
+    """The daily task (Windows Task Scheduler "ClipPilot") / cron lines (Linux, macOS) at hhmm.
+    scripts/windows/schedule.bat and scripts/linux/schedule.sh call this too."""
     if not IS_WIN:
         info = _cron_info()
         return _cron_register(hhmm, info["_enabled"] if info else True)

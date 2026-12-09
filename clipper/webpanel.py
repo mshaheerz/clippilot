@@ -1,12 +1,13 @@
 """ClipPilot web panel: the control panel in your browser.
 
-    python web_panel.py              start (127.0.0.1:8765) and open the browser
-    python web_panel.py --no-browser start without opening a browser
-    python web_panel.py --port 9000  another port
+    python -m clipper.webpanel              start (127.0.0.1:8765) and open the browser
+    python -m clipper.webpanel --no-browser start without opening a browser
+    python -m clipper.webpanel --port 9000  another port
+(ClipPilot.bat / clippilot.sh in the ClipPilot folder do the first.)
 
 Only this PC can open it (127.0.0.1) unless you turn on Phone access in Settings: then it also
 listens on your Wi-Fi address and a phone must enter your PIN first. Standard library + PyYAML
-(+ optional qrcode for the phone QR code). The pages are in web/."""
+(+ optional qrcode for the phone QR code). The page is in clipper/web/."""
 import argparse
 import datetime
 import hashlib
@@ -28,11 +29,11 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent  # the ClipPilot folder
 sys.path.insert(0, str(ROOT))
 from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdlib + yaml only)
 
-WEB = ROOT / "web"
+WEB = Path(__file__).resolve().parent / "web"  # the page: index.html, app.js, app.css
 OUT = ROOT / "output"
 DATA = ROOT / "data"
 THUMBS = ROOT / "work" / "thumbs"
@@ -183,7 +184,7 @@ def thumb(stem):
 # ---------------------------------------------------------------- runs
 
 class Runner:
-    """Starts ClipPilot runs (run_daily.bat / run_daily.sh) the same way the Tk panel does."""
+    """Starts ClipPilot runs (scripts/windows/run_daily.bat / scripts/linux/run_daily.sh), like the Tk panel."""
 
     def __init__(self):
         self.proc = None

@@ -254,7 +254,7 @@ class TestCaptions(unittest.TestCase):
 class TestPanelConfig(unittest.TestCase):
     def test_platform_toggles_save(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("panel", ROOT / "control_panel.pyw")
+        spec = importlib.util.spec_from_file_location("panel", ROOT / "clipper" / "tkpanel.py")
         panel = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(panel)
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
@@ -312,7 +312,7 @@ class TestProgressEvents(unittest.TestCase):
             common.progress("transcribing the speech (en)", "0:00 of 1:00", 0, actor="Whisper")
             cur = json.loads((Path(d) / "progress.json").read_text(encoding="utf-8"))
             self.assertEqual((cur["actor"], cur["running"]), ("Whisper", True))
-            spec = importlib.util.spec_from_file_location("panel2", ROOT / "control_panel.pyw")
+            spec = importlib.util.spec_from_file_location("panel2", ROOT / "clipper" / "tkpanel.py")
             panel = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(panel)
             with mock.patch.object(panel, "EVENTS", Path(d) / "progress.jsonl"):

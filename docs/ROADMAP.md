@@ -27,7 +27,7 @@ Android only through Termux, slowly and with battery and background limits). So 
 ## Run without your PC on (planned)
 
 Run it on a small Linux cloud server (2-4 CPU cores, about 4-8 GB RAM) with `install.sh` +
-`schedule.sh`. Combined with the Telegram bot, nothing needs to stay on at home.
+`scripts/linux/schedule.sh`. Combined with the Telegram bot, nothing needs to stay on at home.
 Note: YouTube often blocks downloads from cloud servers, so this needs testing first.
 
 ## Viral moments + more sources (done)

@@ -40,8 +40,8 @@ process"* when you sign in.
 
 ## 5. Sign in once
 
-Windows: `run_daily.bat --login` (or **Reconnect YouTube** in the control panel)
-Linux / macOS: `./run_daily.sh --login`
+In ClipPilot: Settings → Platforms → **Connect** next to YouTube.
+(Without the panel: `scripts\windows\run_daily.bat --login`, or `scripts/linux/run_daily.sh --login`.)
 
 A browser opens. Choose the channel's account. Google shows *"Google hasn't verified this
 app"* → **Continue** → tick the YouTube permission → **Continue**. You should see

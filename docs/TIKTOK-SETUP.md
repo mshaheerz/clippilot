@@ -42,7 +42,7 @@ TIKTOK_REDIRECT_URI=http://localhost:8765/callback/
 ## 3. Connect your TikTok account
 
 - **Control panel** → Settings → Platforms → **Connect** next to TikTok, or
-- `run_daily.bat --connect-tiktok` (Linux/macOS: `./run_daily.sh --connect-tiktok`).
+- `scripts\windows\run_daily.bat --connect-tiktok` (Linux/macOS: `scripts/linux/run_daily.sh --connect-tiktok`).
 
 A browser opens with TikTok's login. Log in with the TikTok account you want to post to and allow
 access. The page then says "TikTok connected". The login is saved in `data/tiktok_token.json`
@@ -54,7 +54,7 @@ or if you remove the app's access in TikTok, press Connect again.
 Control panel → Settings → Platforms → tick **TikTok** → **Save settings**
 (or `enabled: true` under `platforms: tiktok:` in `config.yaml`).
 
-Test with one clip first: `run_daily.bat --count 1`, then check your TikTok profile.
+Test with one clip first (Dashboard → **Make clips** → **Clip it now**), then check your TikTok profile.
 
 ## 5. Privacy setting
 

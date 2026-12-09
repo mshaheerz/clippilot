@@ -39,7 +39,7 @@ async function api(path, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-ClipPilot": "1" },
     body: JSON.stringify(body) };
   let r;
-  try { r = await fetch(path, opt); } catch (e) { throw new Error("The panel isn't reachable (is web_panel.py still running?)"); }
+  try { r = await fetch(path, opt); } catch (e) { throw new Error("The panel isn't reachable (is ClipPilot still running? Double-click ClipPilot to start it)"); }
   let data = {};
   try { data = await r.json(); } catch (e) { /* not JSON */ }
   if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error(data.error || "Enter your PIN first."); }

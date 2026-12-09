@@ -70,7 +70,7 @@ class TestDiscoverSkipsBlocked(unittest.TestCase):
 class TestPanelBlockedChannels(unittest.TestCase):
     def test_round_trip(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("panel", ROOT / "control_panel.pyw")
+        spec = importlib.util.spec_from_file_location("panel", ROOT / "clipper" / "tkpanel.py")
         panel = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(panel)
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:

@@ -60,7 +60,7 @@ Either:
 
 - **Control panel** → Settings → Platforms → **Connect** next to Instagram or Facebook → paste the
   token → **Next** → pick your Page → **Save**, or
-- run `run_daily.bat --connect-meta` (Linux/macOS: `./run_daily.sh --connect-meta`), paste the
+- run `scripts\windows\run_daily.bat --connect-meta` (Linux/macOS: `scripts/linux/run_daily.sh --connect-meta`), paste the
   token, pick the Page.
 
 ClipPilot swaps the token for a long-lived one, then saves the Page's token and the ids of the Page
@@ -76,7 +76,7 @@ says "no Instagram linked", go back to step 1.2, then generate a new token and c
 Control panel → Settings → Platforms → tick **Instagram** and/or **Facebook** → **Save settings**
 (or set `enabled: true` under `platforms:` in `config.yaml`).
 
-Tip: test first with one clip: `run_daily.bat --count 1`. Instagram and Facebook posts are
+Tip: test first with one clip: Dashboard → **Make clips** → **Clip it now**. Instagram and Facebook posts are
 **public as soon as they are published** (there is no private mode like YouTube's).
 
 ## What gets posted

@@ -5,8 +5,8 @@ failed (✗), and the **Logs** tab has the full log (`data/clipper.log`) and, fo
 from the panel, the console output with any Python error (`data/panel_run.log`).
 
 **The web panel doesn't open / "This site can't be reached"**
-Double-click **ClipPilot** (or `Web Panel.bat`) again; it starts the panel or opens the one that
-is already running. Still nothing: run `.venv\Scripts\python web_panel.py` in the ClipPilot folder
+Double-click **ClipPilot** (or `ClipPilot.bat`) again; it starts the panel or opens the one that
+is already running. Still nothing: run `.venv\Scripts\python -m clipper.webpanel` in the ClipPilot folder
 to see the error. If port 8765 is used by another program, start it with `--port 8800`.
 
 **The phone can't open the panel**
@@ -26,7 +26,7 @@ to each clip, and the clip's file name), so this only happens if all of them wer
 
 **Clips from ads or boring videos**
 Keep "Skip ads / product promotions" on and raise "Min video quality" in Settings → Quality filters.
-`run_daily.bat --discover-only` lists what would be picked and why the others were skipped.
+`scripts\windows\run_daily.bat --discover-only` lists what would be picked and why the others were skipped.
 
 **"Another ClipPilot run is already going" / Run now shows "Already running"**
 Only one run at a time is allowed (schedule, panel or command line), so two runs never fight over
@@ -52,7 +52,7 @@ Expected for new API projects; publish them in YouTube Studio. See "Two Google l
 
 **"Claude Code CLI not found" / "claude failed"**
 Install Claude Code and run `claude` once to sign in ([AI-SETUP.md](AI-SETUP.md)). On Linux,
-run `./schedule.sh` again afterwards so the cron job knows where `claude` is.
+save the daily run time again in Settings (or run `scripts/linux/schedule.sh`) so the cron job knows where `claude` is.
 
 **"no suitable videos found today"**
 Add more or broader topics, set `upload_window: year`, or lower `min_views`.

@@ -5,14 +5,14 @@ ClipPilot's control panel runs in your browser. It's a small web server on your 
 
 | | Windows | Linux / macOS |
 |---|---|---|
-| Open it | double-click **ClipPilot** on the Desktop, or `Web Panel.bat` | `./web_panel.sh` (keep the terminal open, or `./web_panel.sh &`) |
+| Open it | double-click **ClipPilot** on the Desktop, or `ClipPilot.bat` | `./clippilot.sh` (keep the terminal open, or `./clippilot.sh &`) |
 | Address | http://127.0.0.1:8765 | same |
-| Other port | `"Web Panel.bat" --port 8800` | `./web_panel.sh --port 8800` |
+| Other port | `ClipPilot.bat --port 8800` | `./clippilot.sh --port 8800` |
 
 Opening it again while it already runs just opens the browser on the running panel. To stop it,
 close its terminal on Linux. On Windows it runs without a window, so end `pythonw.exe` in Task
 Manager, or just leave it running: it uses almost no CPU when idle.
-The old window-style panel (`Control Panel.bat` / `./control_panel.sh`) still works and edits
+The older window-style panel (`scripts/windows/control_panel.bat` / `scripts/linux/control_panel.sh`) still works and edits
 the same settings.
 
 ## Pages

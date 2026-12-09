@@ -9,6 +9,6 @@ if not exist .venv python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 if not exist .env copy .env.example .env
 REM Desktop shortcut "ClipPilot" -> the web panel
-powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\ClipPilot.lnk'); $s.TargetPath='%~dp0Web Panel.bat'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%SystemRoot%\System32\imageres.dll,109'; $s.WindowStyle=7; $s.Save()"
+powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\ClipPilot.lnk'); $s.TargetPath='%~dp0ClipPilot.bat'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%SystemRoot%\System32\imageres.dll,109'; $s.WindowStyle=7; $s.Save()"
 echo.
 echo Setup done. Close and reopen the terminal if ffmpeg/deno were just installed.

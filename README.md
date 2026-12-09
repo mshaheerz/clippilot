@@ -1,123 +1,134 @@
 # ClipPilot
 
-Turns popular **Creative Commons** YouTube videos into captioned vertical clips and posts them to
-**YouTube Shorts**, **Instagram Reels**, **Facebook Page Reels** and **TikTok**, every day, on its own.
-Each platform has its own on/off switch. Runs on your own computer (Windows, Linux or macOS).
+Turns popular videos into captioned vertical clips and posts them to **YouTube Shorts**,
+**Instagram Reels**, **Facebook Page Reels** and **TikTok**, every day, on its own. You run
+it from a control panel in your browser. It runs on your own computer (Windows, Linux or macOS).
 
-![Control panel](docs/images/control_panel.png)
+## Start here
+
+| | Windows | Linux / macOS |
+|---|---|---|
+| **1. Install** (once) | double-click `setup.bat` | `bash install.sh` |
+| **2. Open ClipPilot** | double-click **ClipPilot** on the Desktop (or `ClipPilot.bat`) | `./clippilot.sh` |
+
+ClipPilot opens in your browser at **http://127.0.0.1:8765**. Everything else is done there:
+connect your channels, set the daily run, paste links to clip, watch and publish clips.
+
+Before the first run you also need a Google key for YouTube and the AI sign-in, about 30
+minutes the first time:
+[YouTube key](docs/YOUTUBE-SETUP.md) · [AI (Claude)](docs/AI-SETUP.md).
+Step by step: [Windows](docs/INSTALL-WINDOWS.md) · [Linux / macOS](docs/INSTALL-LINUX.md).
+
+## The panel
+
+| Page | What you do there |
+|---|---|
+| **Dashboard** | See what's running live (who is working and on what, progress, **Stop**). **Make clips**: *Clip it now* (paste a YouTube link, or Twitch / Kick from creators you may clip), *Add to queue* (used first in the next daily run) or *Auto-find today*. Watch the latest clips, see their **hype score**, **Publish** or **Block channel**. |
+| **Clips** | Every clip: filter, play, download, delete (moved to `output/_deleted/`, not erased). |
+| **Sources** | Topics, languages, discovery mode, the link queue, the weight of each hype signal, allowed creators and blocked channels. |
+| **Settings** | Daily run on/off and time, clips per day, clips per channel per week, quality filters, platforms with **Connect**, phone access. |
+| **Logs** | The full log, live. **Copy for help** puts the errors in your clipboard to paste into a chat. |
+
+**Save** changes only the lines you edited in `config.yaml` and keeps your comments. The panel
+only answers on your computer. Phone access on your home Wi-Fi is optional: turn it on in
+Settings, set a PIN and scan the QR code. Full guide: [docs/WEB-PANEL.md](docs/WEB-PANEL.md).
+
+The daily run doesn't need the panel to be open: it's a Windows scheduled task (or cron
+job) that the panel sets up for you.
 
 ## What it does every day
 
-1. Finds videos that are hot **right now**: your topics, the most viewed videos of this week,
-   "<topic> funny moments / reaction / heated", and (optional) creators on Twitch / Kick /
-   YouTube / Rumble who allow clipping. Ranked by views per hour and likes/comments.
-   Links you queued in the panel go first. At most 2 clips per channel per week.
-2. Finds where viewers reacted: YouTube's **Most replayed** graph, timestamps in the top
-   comments ("3:42 💀") and chat-replay spikes of streams, plus loud moments, laughter /
-   cheering and fast cuts measured from the video itself. Each clip gets a **0-100 hype score**.
-3. Listens with Whisper (speech-to-text that runs on your computer, free).
-4. Claude picks the most scroll-stopping 30-59 second moments around those peaks (hook in the
-   first 2 seconds, surprise, drama, humor, energy, payoff) and writes a hook, title,
-   description and hashtags. If a video is rejected, the next one is tried.
-5. Cuts a vertical 9:16 Short: blurred background, big word-by-word captions, a headline
-   and a credit line for the original creator.
-6. Posts it to every platform you switched on (YouTube by default) with full credit and a link
-   to the original video. If one platform fails, the others still get the clip.
+1. **Finds videos that are hot right now**:
+   - your topics;
+   - the most viewed videos of this week;
+   - "<topic> funny moments / reaction / heated";
+   - optionally, creators on Twitch / Kick / YouTube / Rumble who allow clipping.
+
+   Videos are ranked by views per hour and likes/comments. Links you queued go first.
+   At most 2 clips per channel per week.
+2. **Finds where people reacted**, from YouTube's **Most replayed** graph, timestamps in the
+   top comments ("3:42 💀") and chat spikes of streams. It also measures loud moments,
+   laughter / cheering and fast cuts in the video itself. Each clip gets a
+   **0-100 hype score**.
+3. **Listens** with Whisper, speech-to-text that runs on your computer for free.
+4. **Picks the moment**: Claude chooses the most scroll-stopping 30-59 seconds (hook in the
+   first 2 seconds, surprise, drama, humor, payoff). It also writes the hook, title,
+   description and hashtags.
+5. **Cuts a vertical 9:16 Short** with a blurred background, big word-by-word captions, a
+   headline and a credit line for the original creator.
+6. **Posts it** to every platform you switched on, with credit and a link to the original. If
+   one platform fails, the others still get the clip. Uploads to YouTube are private until
+   you choose otherwise.
 
 Languages: **English** and **Malayalam** (titles and headline in Malayalam script).
-If the computer is off at the scheduled time, it runs as soon as it is back on.
-
-## Quick start
-
-You need: a computer that is on for about 30 minutes a day, a YouTube channel, and a
-Claude account (for the AI part). Setup takes about 30 minutes the first time.
-
-| Step | Windows | Linux / macOS |
-|---|---|---|
-| 1. Download | `git clone https://github.com/<you>/clippilot` (or Download ZIP) | same |
-| 2. Install | double-click `setup.bat` | `./install.sh` |
-| 3. YouTube key | [docs/YOUTUBE-SETUP.md](docs/YOUTUBE-SETUP.md) → save `client_secret.json` in the folder | same |
-| 4. AI | [docs/AI-SETUP.md](docs/AI-SETUP.md) (install Claude Code, sign in once) | same |
-| 5. Connect channel | `run_daily.bat --login` | `./run_daily.sh --login` |
-| 6. Test (no upload) | `run_daily.bat --no-upload` | `./run_daily.sh --no-upload` |
-| 7. Schedule daily | `schedule.bat` | `./schedule.sh` |
-| 8. Control panel | double-click **ClipPilot** on the Desktop (or `Web Panel.bat`) | `./web_panel.sh` |
-| 9. Optional: more platforms | [Instagram + Facebook](docs/INSTAGRAM-FACEBOOK-SETUP.md) · [TikTok](docs/TIKTOK-SETUP.md) | same |
-
-Step-by-step guides: [Windows](docs/INSTALL-WINDOWS.md) · [Linux / macOS](docs/INSTALL-LINUX.md)
-
-## The control panel (in your browser)
-
-Everything day-to-day is in the web panel at http://127.0.0.1:8765, no file editing needed.
-It runs on your computer only; phone access on your home Wi-Fi is optional (PIN + QR code).
-Full guide: [docs/WEB-PANEL.md](docs/WEB-PANEL.md).
-
-- **Dashboard**:
-  - A live run bar showing who is working (yt-dlp, Whisper, Claude, ffmpeg, YouTube API) and
-    on what, with progress, timers and **Stop**.
-  - **Make clips**: *Clip it now* (paste a link), *Add to queue* (used first next run) or
-    *Auto-find today*.
-  - A live activity feed, and the latest clips as 9:16 cards. Click one to play it, see its
-    hype score, Publish or Block channel.
-- **Clips**: all clips, filterable, with in-browser playback, Download and Delete (moved to
-  `output/_deleted/`, not erased).
-- **Sources**: discovery mode, languages, topics, the link queue, the weight of each hype
-  signal, allowed creators (Twitch / Kick / YouTube / Rumble, only with permission) and
-  blocked channels.
-- **Settings**: daily run on/off and time, clips per day, videos per run, clips per channel
-  per week, quality filters, platforms with **Connect**, and phone access.
-- **Logs**: the full log, live, with Copy / Copy for help / Open file.
-
-The older window-style panel (`Control Panel.bat` / `./control_panel.sh`) still works.
-All settings live in `config.yaml` (explained in [docs/SETTINGS.md](docs/SETTINGS.md)).
-**Save** in the panel changes only the lines you edited and keeps your comments.
-
-## Commands
-
-| Windows | Linux / macOS | What it does |
-|---|---|---|
-| `run_daily.bat` | `./run_daily.sh` | find videos, make clips, upload |
-| `run_daily.bat --no-upload` | `./run_daily.sh --no-upload` | make clips only, to review them |
-| `run_daily.bat --video URL` | `./run_daily.sh --video URL` | clip one specific video (YouTube, or a Twitch / Kick / Rumble link you may clip) |
-| `run_daily.bat --discover-only` | `./run_daily.sh --discover-only` | only search + screen videos and list what would be picked, and why others were skipped |
-| `run_daily.bat --count 1` | `./run_daily.sh --count 1` | make a different number of clips this time |
-| `run_daily.bat --login` | `./run_daily.sh --login` | connect / reconnect your YouTube channel |
-| `run_daily.bat --connect-meta` | `./run_daily.sh --connect-meta` | connect Instagram + Facebook Page |
-| `run_daily.bat --connect-tiktok` | `./run_daily.sh --connect-tiktok` | connect TikTok (browser login) |
-| `run_daily.bat --publish output\X.json` | `./run_daily.sh --publish output/X.json` | post a clip that was made with `--no-upload` |
-| `schedule.bat` | `./schedule.sh 12:30` | run every day at 12:30 |
-| `Web Panel.bat` | `./web_panel.sh` | open the control panel in your browser |
-
-Finished clips go to `output/` (with a `.json` holding the title and description).
-The log is `data/clipper.log`.
 
 ## Copyright safety (please read)
 
-- Keep **Creative Commons only** on. Other videos can get your channel copyright strikes
+- Keep **Creative Commons only** on. Other videos can get your channel copyright strikes,
   or demonetised for "reused content".
 - Credit and a link to the original are added to every upload automatically.
-- Music, movies and TV clips are skipped by default (words to skip in Settings), because they
-  often contain other people's content even when marked Creative Commons. If you add a topic
-  such as "gameplay" or "compilation", your topic wins over the skip words: that is your choice
-  and your risk.
-- Twitch / Kick / Rumble content is only used from creators you list under **allowed creators**
-  with a note on where their permission comes from. The list is empty by default.
-- Every source video used is recorded in `data/clipper.db`.
+- Music, movies and TV clips are skipped by default (Sources → words to skip), because they
+  often contain other people's content even when marked Creative Commons. A topic you add
+  wins over a skip word; that's your choice and your risk.
+- Twitch / Kick / Rumble content is only used from creators you list under **Allowed
+  creators**, each with a note on where their permission comes from. The list is empty by
+  default.
+- Every source video used is recorded in `data/clipper.db` and is never clipped twice.
 
 ## Never share these files
 
-They are personal and are already excluded from git (`.gitignore`):
+They are personal and already excluded from git (`.gitignore`):
 
 - `client_secret.json`: your Google key. Each person makes their own (see YouTube setup).
-- `data/youtube_token.json`: the login to your channel.
-- `data/meta.json`, `data/tiktok_token.json`: Instagram/Facebook and TikTok logins.
+- `data/`: your channel logins (`youtube_token.json`, `meta.json`, `tiktok_token.json`), the
+  phone PIN, the history and the log.
 - `.env`: API keys and app secrets (Meta, TikTok).
+
+## Folders
+
+```
+ClipPilot.bat / clippilot.sh   open ClipPilot (the panel in your browser)
+setup.bat / install.sh         install once
+config.yaml                    all settings (the panel edits it for you)
+clipper/                       the program
+  webpanel.py, web/            the browser panel
+  main.py                      one run: find videos, pick moments, cut, post
+  platforms/                   YouTube, Instagram, Facebook, TikTok
+  tkpanel.py                   the older window-style panel
+scripts/windows, scripts/linux run without the panel, and the daily schedule
+docs/                          guides (index: docs/README.md)
+tests/                         offline tests
+output/                        your clips (+ a .json with title and description)
+data/                          logins, history, log: personal, never committed
+```
+
+## Other ways to run
+
+The panel does all of this, but you can also run ClipPilot from a terminal in the ClipPilot
+folder. That's useful on a server without a screen.
+
+| Windows | Linux / macOS | What it does |
+|---|---|---|
+| `scripts\windows\run_daily.bat` | `scripts/linux/run_daily.sh` | one run: find videos, make clips, post |
+| … `--no-upload` | … `--no-upload` | make clips only, to review them |
+| … `--video URL` | … `--video URL` | clip one video (YouTube, or Twitch / Kick / Rumble from an allowed creator) |
+| … `--discover-only` | … `--discover-only` | only search, and list what would be picked and why the others were skipped |
+| … `--count 1` | … `--count 1` | make a different number of clips this time |
+| … `--publish output\X.json` | … `--publish output/X.json` | post a clip that was made with `--no-upload` |
+| … `--login` | … `--login` | connect / reconnect YouTube |
+| … `--connect-meta` | … `--connect-meta` | connect Instagram + Facebook Page |
+| … `--connect-tiktok` | … `--connect-tiktok` | connect TikTok (browser login) |
+| `scripts\windows\schedule.bat` | `scripts/linux/schedule.sh 12:30` | daily run at 12:30 (scheduled task / cron) |
+| `scripts\windows\control_panel.bat` | `scripts/linux/control_panel.sh` | the older window-style panel |
+| `ClipPilot.bat --port 8800` | `./clippilot.sh --port 8800` | the panel on another port |
+
+The log is `data/clipper.log`. Settings: [docs/SETTINGS.md](docs/SETTINGS.md).
 
 ## More
 
-- [Web panel and phone access](docs/WEB-PANEL.md)
-- [Troubleshooting](docs/TROUBLESHOOTING.md)
-- [Instagram + Facebook setup](docs/INSTAGRAM-FACEBOOK-SETUP.md) · [TikTok setup](docs/TIKTOK-SETUP.md)
-- [Roadmap: phone control, cloud server](docs/ROADMAP.md)
+All guides: [docs/README.md](docs/README.md).
+[Troubleshooting](docs/TROUBLESHOOTING.md) ·
+[Instagram + Facebook](docs/INSTAGRAM-FACEBOOK-SETUP.md) · [TikTok](docs/TIKTOK-SETUP.md) ·
+[Roadmap](docs/ROADMAP.md)
 
 Tests (offline, nothing is posted): `.venv\Scripts\python -m unittest discover -s tests`

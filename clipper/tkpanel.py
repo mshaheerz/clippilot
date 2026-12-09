@@ -17,7 +17,7 @@ from tkinter import ttk, messagebox
 
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # the ClipPilot folder
 from clipper import runlock  # noqa: E402  (standard library only)
 
 from clipper import panel_core as core  # noqa: E402  (the non-UI helpers, shared with the web panel)
