@@ -1,8 +1,9 @@
 # ClipPilot
 
 Turns popular videos into captioned vertical clips and posts them to **YouTube Shorts**,
-**Instagram Reels**, **Facebook Page Reels** and **TikTok**, every day, on its own. You run
-it from a control panel in your browser. It runs on your own computer (Windows, Linux or macOS).
+**Instagram Reels**, **Facebook Page Reels** and **TikTok**, every day, on its own. It can also
+**create original animated Shorts** from just a topic (Malayalam or English). You run it from a
+control panel in your browser. It runs on your own computer (Windows, Linux or macOS).
 
 ## Start here
 
@@ -25,6 +26,7 @@ Step by step: [Windows](docs/INSTALL-WINDOWS.md) · [Linux / macOS](docs/INSTALL
 |---|---|
 | **Dashboard** | See what's running live (who is working and on what, progress, **Stop**). **Make clips**: *Clip it now* (paste a YouTube link, or Twitch / Kick from creators you may clip), *Add to queue* (used first in the next daily run) or *Auto-find today*. Watch the latest clips, see their **hype score**, **Publish** or **Block channel**. |
 | **Clips** | Every clip: filter, play, download, delete (moved to `output/_deleted/`, not erased). |
+| **Create** | Make an **original animated Short** from a topic: Claude writes the script, a free voice reads it (Malayalam or English), and it is drawn as flat cartoon scenes, big moving words or a whiteboard drawing. No footage, no keys. Read and edit the script, then **Make video**. See [docs/CREATE.md](docs/CREATE.md). |
 | **Sources** | Topics, languages, discovery mode, the link queue, the weight of each hype signal, allowed creators and blocked channels. |
 | **Settings** | Daily run on/off and time, clips per day, clips per channel per week, quality filters, platforms with **Connect**, phone access. |
 | **Logs** | The full log, live. **Copy for help** puts the errors in your clipboard to paste into a chat. |
@@ -93,6 +95,7 @@ config.yaml                    all settings (the panel edits it for you)
 clipper/                       the program
   webpanel.py, web/            the browser panel
   main.py                      one run: find videos, pick moments, cut, post
+  create/                      Create: script, voice, the drawing engine (engine/), render
   platforms/                   YouTube, Instagram, Facebook, TikTok
   tkpanel.py                   the older window-style panel
 scripts/windows, scripts/linux run without the panel, and the daily schedule
@@ -115,6 +118,7 @@ folder. That's useful on a server without a screen.
 | … `--discover-only` | … `--discover-only` | only search, and list what would be picked and why the others were skipped |
 | … `--count 1` | … `--count 1` | make a different number of clips this time |
 | … `--publish output\X.json` | … `--publish output/X.json` | post a clip that was made with `--no-upload` |
+| … `--create job.json` | … `--create job.json` | Create: write a script and/or make an animated Short ([docs/CREATE.md](docs/CREATE.md)) |
 | … `--login` | … `--login` | connect / reconnect YouTube |
 | … `--connect-meta` | … `--connect-meta` | connect Instagram + Facebook Page |
 | … `--connect-tiktok` | … `--connect-tiktok` | connect TikTok (browser login) |

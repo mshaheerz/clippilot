@@ -1,0 +1,103 @@
+# Create: original animated Shorts
+
+The **Create** page makes **your own** Shorts and Reels: a voice tells a short story or facts,
+and a flat cartoon, big moving words or a whiteboard drawing illustrates it. Everything is drawn
+by code on your computer.
+
+- **No footage:** there are no stock videos or downloaded pictures.
+- **No keys and nothing to pay:** Claude writes the script, a free Microsoft Edge voice reads it,
+  and your installed Chrome or Edge draws the frames.
+- **Clipping is not touched:** the daily run, the queue and the clip settings work as before.
+
+## How to make one
+
+1. Open ClipPilot and go to **Create**.
+2. Under **1. Idea**:
+   - **Topic**: type one, for example *A school day in 90s Kerala* or *Why octopuses are so
+     smart*. Leave it empty and Claude picks one.
+   - **Language**: Malayalam or English (voice, captions and title).
+   - **Voice**: Sobhana or Midhun for Malayalam; several US, UK and Indian voices for English.
+   - **Look**: see the table below.
+   - **Length**: 30, 45 or 60 seconds.
+   - **Speaking speed**: slower, normal or faster.
+   - **Extra wishes** (optional), for example *funny tone* or *footer text KERALA KAALAM*.
+3. Click **Write script**. In about a minute the script appears under **2. Script**. You can
+   change the title, description, hashtags, the footer text, and each scene's on-screen title,
+   narration and look. You can also remove or add scenes. **Edit as JSON** shows everything,
+   including what is drawn in each scene.
+4. Click **Make video**. It takes about 1-2 minutes. Watch the bar at the top: *Voice* reads
+   each scene, then *Renderer* draws the frames.
+5. The video appears under **Created videos**, and in **Clips** with a **Created** label.
+   Play it, then **Publish** it when you like it. It goes to the platforms turned on in Settings,
+   and YouTube stays private unless you chose Public.
+
+**Write + make video** does steps 3 and 4 in one go, without the chance to edit.
+**Make video + post (private)** makes the video and posts it right away.
+
+## The looks
+
+| Look | What you see | Good for |
+|---|---|---|
+| **Illustrated** | Flat vector scenes with a gently moving camera: sky at dawn, day, dusk, night, rain or a storm; fields, paddy, water, a city or a room. Palms, houses, a school, people walking with bags or umbrellas, birds, boats, buses, kites and emoji objects. | stories, nostalgia, places, everyday life |
+| **Motion text** | The narration's words pop in big and bold as they are spoken, on a moving colour background, with a big emoji, a counter (0 → 206), a progress bar or a list. | facts, numbers, tips, lists |
+| **Whiteboard** | A line drawing that Claude designs for the scene, drawn stroke by stroke with a pencil. | explaining how something works |
+| **Mix** | Claude picks the best look for each scene. | most topics |
+
+All looks show the scene title in a card at the top and the spoken words as subtitles. The
+word being spoken is highlighted.
+
+## What it uses
+
+| Part | Tool | Cost |
+|---|---|---|
+| Script, scenes, title, hashtags | Claude (the same as for clips: `llm_model` in config.yaml) | your Claude plan |
+| Voice + a time for every word | [edge-tts](https://github.com/rany2/edge-tts) (Microsoft Edge read-aloud voices, internet needed) | free |
+| Drawing every frame | `clipper/create/engine/` (a canvas page) in headless Chrome/Edge through Playwright | free |
+| Video file | ffmpeg (1080×1920, 30 fps, H.264 + AAC) | free |
+
+On a laptop without a graphics card (Ryzen 7 4800U), a 45-second Short takes about 75 seconds to
+draw, and about 2.5 minutes including Claude's script.
+
+## Files
+
+- `output/<date>_c<n>_<id>.mp4`: the video. Its `.json` has `"created": true`, the title,
+  description, and the job and script used.
+- `data/create/draft.json`: the last script, the one shown in the panel (personal, never
+  committed).
+- `data/create/job.json`: the last job the panel started.
+
+## Command line
+
+```
+python -m clipper.main --create job.json --no-upload
+```
+
+`job.json`:
+
+```json
+{"action": "both", "topic": "Why octopuses are so smart", "lang": "en", "style": "mix",
+ "seconds": 45, "voice": "en-US-AndrewNeural", "rate": "+0%", "notes": "", "upload": false}
+```
+
+`action` can be:
+- `script`: writes `data/create/draft.json` only.
+- `render`: makes the video from `"script"` in the job, or from the draft.
+- `both`: writes the script and makes the video.
+
+## If something goes wrong
+
+- **"no Chrome/Edge found"**: install Google Chrome, or run
+  `.venv\Scripts\python -m playwright install chromium`. On Linux, `install.sh` does this for you.
+- **"the voice service failed"**: the Edge voices need the internet. ClipPilot tries 3 times.
+  Run it again later.
+- **Malayalam letters look wrong (Linux)**: install `fonts-noto-core` (Debian/Ubuntu) or
+  `google-noto-sans-malayalam-fonts` (Fedora). `install.sh` does this. Windows uses Nirmala UI.
+- A scene looks odd: change it in **Edit as JSON**, for example move an item (`x`, `y`, `scale`),
+  change `time` to `night` or switch the look. Then click **Make video** again.
+
+## Ideas inspired by other projects
+
+The pipeline (script → voice with word timings → captions → render) follows the shape of
+open-source Shorts makers like MoneyPrinterTurbo, ShortGPT and short-video-maker. Instead of
+stock footage, the pictures are drawn by code, as in Remotion- or three.js-based Shorts
+templates. That keeps every frame original and needs no API key.

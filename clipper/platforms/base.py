@@ -92,6 +92,8 @@ def _fit(text, limit):
 
 
 def credit_line(meta):
+    if meta.get("created"):  # our own animated video (Create mode): nobody to credit
+        return ""
     v = meta.get("source", {})
     return f"Credit: {v.get('channel') or 'original creator'} (YouTube) {v.get('url') or ''}".strip()
 
@@ -109,9 +111,10 @@ def make_caption(meta, platform, pcfg=None):
     desc = m.get("description") or ""
     credit = credit_line(meta)
     if platform == "tiktok":  # TikTok shows a short text: title, hashtags, credit
-        body = f"{head}\n{tags}\n{credit}"
+        body = f"{head}\n{tags}\n{credit}".strip()
     else:
-        body = f"{head}\n\n{desc}\n\n{credit}\nClip edited with captions and commentary.\n\n{tags}"
+        note = "" if meta.get("created") else f"{credit}\nClip edited with captions and commentary.\n\n"
+        body = f"{head}\n\n{desc}\n\n{note}{tags}"
     if len(body) > limit:  # trim the description first, keep credit + hashtags
         room = max(0, limit - (len(body) - len(desc)))
         body = body.replace(desc, _fit(desc, room) if room > 1 else "", 1)

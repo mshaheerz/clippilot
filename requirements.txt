@@ -7,3 +7,5 @@ google-api-python-client>=2.130
 google-auth-oauthlib>=1.2
 python-dotenv>=1.0
 qrcode>=7.4  # web panel: QR code of the phone address (optional)
+edge-tts>=7.0  # Create: free Microsoft Edge voices (Malayalam + English), no key
+playwright>=1.45  # Create: draws the animation in your installed Chrome/Edge (headless)

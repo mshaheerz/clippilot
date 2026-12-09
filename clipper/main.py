@@ -361,6 +361,8 @@ def main():
                    help="post a clip that was already made (its .json in output/) to the enabled platforms")
     p.add_argument("--discover-only", action="store_true",
                    help="only search + screen videos and list what would be picked (no download, no upload)")
+    p.add_argument("--create", metavar="JOB_JSON",
+                   help="Create mode: write a script and/or draw an animated Short from a job file (see clipper/create)")
     p.add_argument("--login", action="store_true", help="only connect your YouTube account")
     p.add_argument("--connect-meta", action="store_true",
                    help="connect Instagram + Facebook Page (paste a Graph API Explorer token)")
@@ -433,6 +435,18 @@ def publish(meta_file):
 
 
 def _run_locked(a):
+    if a.create:  # an original animated Short: separate from the daily clipping run
+        progress_reset()
+        from .create import pipeline
+        code = 1
+        try:
+            code = pipeline.run_job(a.create, no_upload=a.no_upload)
+        except Exception as e:  # noqa: BLE001
+            log.exception("create failed: %s", e)
+            progress(f"create failed: {e}"[:200], "see the Logs tab", 100, running=False)
+            return 1
+        progress("finished: create", "", 100, running=False)
+        return code
     if a.publish:
         progress_reset()
         code = 1

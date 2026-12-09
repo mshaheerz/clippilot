@@ -21,6 +21,7 @@
     <div class="tabs" role="tablist">
       <button class="tab" data-tab="dashboard" role="tab">Dashboard</button>
       <button class="tab" data-tab="clips" role="tab">Clips</button>
+      <button class="tab" data-tab="create" role="tab">Create</button>
       <button class="tab" data-tab="sources" role="tab">Sources</button>
       <button class="tab" data-tab="settings" role="tab">Settings</button>
       <button class="tab" data-tab="logs" role="tab">Logs</button>
@@ -75,6 +76,48 @@
         <div class="seg-row" id="clipFilters"></div>
       </div>
       <div class="clip-grid" id="allClips"></div>
+    </section>
+
+    <!-- Create: original animated Shorts -->
+    <section class="page" data-page="create" hidden>
+      <div class="row-between">
+        <h1>Create</h1>
+        <div class="note">Original animated Shorts, drawn on this PC: no footage, no keys, nothing to pay. Clipping isn't affected.</div>
+      </div>
+      <div class="create-cols">
+        <section class="card" aria-label="Idea">
+          <h2>1. Idea</h2>
+          <label for="cTopic" class="lbl">Topic</label>
+          <textarea id="cTopic" class="input area" rows="3" placeholder="e.g. A school day in 90s Kerala · Why octopuses are so smart · 5 money habits… (leave empty and Claude picks one)"></textarea>
+          <div class="setrow"><div><div>Language</div><div class="note">Voice, captions and title</div></div><div class="seg" id="cLang" role="radiogroup" aria-label="Language"></div></div>
+          <div class="setrow"><div><div>Voice</div><div class="note">Free Microsoft Edge voices</div></div><label for="cVoice" class="sr">Voice</label><select id="cVoice" class="input"></select></div>
+          <div class="setrow"><div><div>Look</div><div class="note" id="cStyleNote"></div></div><div class="seg" id="cStyle" role="radiogroup" aria-label="Look"></div></div>
+          <div class="setrow"><div><div>Length</div><div class="note">Seconds of narration</div></div><div class="seg" id="cLen" role="radiogroup" aria-label="Length"></div></div>
+          <div class="setrow"><div><div>Speaking speed</div></div><div class="seg" id="cRate" role="radiogroup" aria-label="Speaking speed"></div></div>
+          <label for="cNotes" class="lbl">Extra wishes <span class="note">(optional)</span></label>
+          <input id="cNotes" class="input" placeholder="e.g. end with a question · footer text KERALA KAALAM · funny tone">
+          <div class="seg-row">
+            <button class="btn primary" id="cWrite">Write script</button>
+            <button class="btn" id="cBoth">Write + make video</button>
+          </div>
+          <div class="note">Claude writes the script (about 1 minute); you can read and change it before making the video (about 1-2 minutes).</div>
+        </section>
+        <section class="card" aria-label="Script">
+          <div class="row-between"><h2>2. Script</h2><div class="seg-row"><button class="link-btn" id="cJsonBtn">Edit as JSON</button></div></div>
+          <div id="cScript"><div class="empty-big">No script yet. Write one on the left.</div></div>
+          <textarea id="cJson" class="input area mono" rows="18" hidden aria-label="Script as JSON"></textarea>
+          <div class="seg-row" id="cActions" hidden>
+            <button class="btn primary" id="cMake">Make video</button>
+            <button class="btn" id="cMakePost">Make video + post (private)</button>
+            <button class="btn" id="cSave">Save changes</button>
+            <span class="note" id="cSaved"></span>
+          </div>
+        </section>
+      </div>
+      <section class="latest" aria-label="Created videos">
+        <div class="row-between"><h2>Created videos</h2></div>
+        <div class="clip-grid" id="createdClips"></div>
+      </section>
     </section>
 
     <!-- Sources -->

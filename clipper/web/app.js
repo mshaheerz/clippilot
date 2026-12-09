@@ -21,7 +21,7 @@ function h(tag, props = {}, ...kids) {
 
 const ACTORS = { "yt-dlp": "#FF7A4D", "Whisper": "#8FB8FF", "Claude": "#E0A3FF", "ffmpeg": "#7FD8A4",
   "YouTube API": "#FF6B6B", "Instagram API": "#F59AD8", "Facebook API": "#7FA8FF", "TikTok API": "#9DE5E5",
-  "ClipPilot": "#A9B0BD" };
+  "ClipPilot": "#A9B0BD", "Voice": "#F5C46B", "Renderer": "#7FD8A4" };
 const actorColor = a => ACTORS[a] || (/chat/i.test(a || "") ? "#F5C46B" : "#C3A6FF");
 const PLAT_SHORT = { youtube: "YT", instagram: "IG", facebook: "FB", tiktok: "TT" };
 const WEIGHT_ROWS = [
@@ -32,7 +32,9 @@ const PART_NAMES = { heatmap: "Most replayed", comments: "Comment timestamps", c
   loudness: "Loud moments", laughter: "Laughter / cheering", scenes: "Fast cuts", claude: "Claude's rating" };
 
 const S = { tab: "dashboard", status: null, clips: [], clipsAt: 0, settings: null, srcDraft: null, setDraft: null,
-  clipFilter: "all", clipSearch: "", logKind: "all", logs: null, wasRunning: null, cur: null };
+  clipFilter: "all", clipSearch: "", logKind: "all", logs: null, wasRunning: null, cur: null,
+  create: null, cScript: null, cJson: false, cDirty: false };
+const TABS = ["dashboard", "clips", "create", "sources", "settings", "logs"];
 
 /* ---------------------------------------------------------------- api */
 async function api(path, body) {
@@ -75,7 +77,8 @@ function go(tab) {
   $$(".tab").forEach(b => { b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-selected", b.dataset.tab === tab); });
   $$(".page").forEach(p => p.hidden = p.dataset.page !== tab);
   if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
-  if (tab === "clips" || tab === "dashboard") loadClips();
+  if (tab === "clips" || tab === "dashboard" || tab === "create") loadClips();
+  if (tab === "create") loadCreate();
   if (tab === "sources" || tab === "settings") loadSettings();
   if (tab === "logs") loadLogs(true);
 }
@@ -87,11 +90,11 @@ async function poll() {
     const st = await api("/api/status");
     S.status = st;
     renderRunbar(st); renderFeed(st); renderDaily(st);
-    if (S.wasRunning && !st.running) { loadClips(true); if (S.settings) loadSettings(true); }
+    if (S.wasRunning && !st.running) { loadClips(true); if (S.settings) loadSettings(true); if (S.create) loadCreate(true); }
     S.wasRunning = st.running;
     next = st.running ? 1500 : 4000;
     if (S.tab === "logs") loadLogs();
-    if ((S.tab === "dashboard" || S.tab === "clips") && Date.now() - S.clipsAt > 30000) loadClips();
+    if ((S.tab === "dashboard" || S.tab === "clips" || S.tab === "create") && Date.now() - S.clipsAt > 30000) loadClips();
   } catch (e) { $("#runStep").textContent = e.message; next = 5000; }
   setTimeout(poll, next);
 }
@@ -100,6 +103,7 @@ function renderRunbar(st) {
   const p = st.progress || {}, sp = $("#runSpin"), bar = $("#runBar"), fill = $("#runBarFill");
   $("#stopBtn").hidden = !st.running;
   $("#autoBtn").disabled = $("#clipNowBtn").disabled = st.running;
+  $$("#cWrite, #cBoth, #cMake, #cMakePost").forEach(b => b.disabled = st.running);
   if (st.running) {
     sp.className = "spin on";
     let actor = "ClipPilot", step, detail = "", pct = null;
@@ -238,7 +242,7 @@ function clipCard(c) {
       c.length ? h("span", { class: "len", text: dur(c.length) }) : null,
       c.hype_score != null ? h("span", { class: "hs", text: Math.round(c.hype_score) }) : null),
     h("div", { class: "t", text: c.title }),
-    h("div", { class: "chips" }, postChips(c)),
+    h("div", { class: "chips" }, c.created ? h("span", { class: "chip made", text: "Created" }) : null, postChips(c)),
     h("div", { class: "m", text: [c.date, c.channel, scoreText(c)].filter(Boolean).join(" · ") }));
 }
 function svgPlay() {
@@ -253,9 +257,12 @@ function renderClips() {
   const latest = $("#latestClips");
   latest.replaceChildren(...(S.clips.length ? S.clips.slice(0, 3).map(clipCard)
     : [h("div", { class: "empty-big", text: "No clips yet." })]));
-  const counts = { all: S.clips.length, waiting: 0, posted: 0, failed: 0 };
-  S.clips.forEach(c => counts[c.state]++);
-  const names = { all: "All", waiting: "Waiting to publish", posted: "Posted", failed: "Failed" };
+  const counts = { all: S.clips.length, waiting: 0, posted: 0, failed: 0, created: 0 };
+  S.clips.forEach(c => { counts[c.state]++; if (c.created) counts.created++; });
+  const names = { all: "All", waiting: "Waiting to publish", posted: "Posted", failed: "Failed", created: "Created" };
+  const made = S.clips.filter(c => c.created);
+  $("#createdClips").replaceChildren(...(made.length ? made.slice(0, 8).map(clipCard)
+    : [h("div", { class: "empty-big", text: "Videos you make here show up here and in Clips." })]));
   const f = $("#clipFilters");
   f.replaceChildren(
     h("label", { for: "clipSearch", class: "sr", text: "Search clips" }),
@@ -267,7 +274,7 @@ function renderClips() {
 }
 function renderClipGrid() {
   const q = S.clipSearch.trim().toLowerCase();
-  const list = S.clips.filter(c => (S.clipFilter === "all" || c.state === S.clipFilter)
+  const list = S.clips.filter(c => (S.clipFilter === "all" || (S.clipFilter === "created" ? c.created : c.state === S.clipFilter))
     && (!q || (c.title + " " + c.channel + " " + c.source_title).toLowerCase().includes(q)));
   $("#allClips").replaceChildren(...(list.length ? list.map(clipCard) : [h("div", { class: "empty-big", text: "No clips here." })]));
 }
@@ -278,7 +285,8 @@ function openPlayer(c) {
   v.src = c.video;
   $("#pTitle").textContent = c.title;
   const meta = $("#pMeta");
-  meta.replaceChildren([c.date, c.length ? dur(c.length) : ""].filter(Boolean).join(" · ") + " · from ",
+  if (c.created) meta.replaceChildren([c.date, c.length ? dur(c.length) : "", "made in Create", c.topic ? `topic: ${trunc(c.topic, 80)}` : ""].filter(Boolean).join(" · "));
+  else meta.replaceChildren([c.date, c.length ? dur(c.length) : ""].filter(Boolean).join(" · ") + " · from ",
     c.source_url ? h("a", { href: c.source_url, target: "_blank", rel: "noopener", text: c.source_title || "source" }) : (c.source_title || "?"),
     c.channel ? ` by ${c.channel}` : "");
   const hy = $("#pHype");
@@ -290,10 +298,10 @@ function openPlayer(c) {
         h("div", { class: "tr" }, h("div", { style: { width: Math.max(2, Math.min(100, val)) + "%" } })), h("span", { text: Math.round(val) })));
     }
   } else if (c.score != null) hy.append(h("div", { class: "note", text: `Claude's virality rating: ${c.score}/10 (made before hype scores existed)` }));
-  $("#pWhy").textContent = (c.signals.length ? `Picked because: ${c.signals.join(", ")}. ` : "") + (c.reason || "") + " Source credited in the description.";
+  $("#pWhy").textContent = c.created ? "Original animation: script by Claude, voice by Microsoft Edge, drawn on this PC. Nothing to credit." : (c.signals.length ? `Picked because: ${c.signals.join(", ")}. ` : "") + (c.reason || "") + " Source credited in the description.";
   $("#pPosts").replaceChildren(...postChips(c, true));
   $("#pDownload").href = c.video + "?download=1";
-  $("#pBlock").hidden = !c.channel;
+  $("#pBlock").hidden = !c.channel || c.created;
   $("#pBlock").textContent = c.channel ? `Block ${trunc(c.channel, 28)}` : "Block this channel";
   $("#pPublish").textContent = c.posts.some(p => p.status === "ok") ? "Publish again" : "Publish";
   $("#pPublishNote").textContent = "";
@@ -326,6 +334,126 @@ function bindPlayer() {
     await api("/api/clip/delete", { name: S.cur.name });
     d.close(); toast("Clip moved to output/_deleted/."); loadClips(true);
   });
+}
+
+/* ---------------------------------------------------------------- create */
+const STYLE_NAMES = { mix: "Mix", illustrated: "Illustrated", motion: "Motion text", whiteboard: "Whiteboard" };
+const STYLE_NOTES = { mix: "Claude picks per scene", illustrated: "Flat cartoon scenes: places, people, weather",
+  motion: "Big bold words, emoji, counters, colour", whiteboard: "Line drawings drawn by a pencil" };
+const CF_KEY = "clippilot.create.form";
+function cForm() {
+  if (!S.cForm) {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(CF_KEY) || "{}"); } catch (e) { /* none */ }
+    S.cForm = Object.assign({ topic: "", lang: "ml", voice: "", style: "mix", seconds: 45, rate: "+0%", notes: "" }, saved);
+  }
+  return S.cForm;
+}
+function cKeep() { try { localStorage.setItem(CF_KEY, JSON.stringify(S.cForm)); } catch (e) { /* private mode */ } }
+
+async function loadCreate(force) {
+  if (S.create && !force) return renderCreate();
+  try { S.create = await api("/api/create"); } catch (e) { return; }
+  const d = S.create.draft || {};
+  if (d.script && (force || !S.cScript) && !S.cDirty) S.cScript = JSON.parse(JSON.stringify(d.script));
+  renderCreate();
+}
+
+function renderCreate() {
+  const f = cForm(), C = S.create;
+  if (!C) return;
+  const re = () => { cKeep(); renderCreate(); };
+  const tp = $("#cTopic"), nt = $("#cNotes");
+  if (document.activeElement !== tp) tp.value = f.topic;
+  if (document.activeElement !== nt) nt.value = f.notes;
+  tp.oninput = () => { f.topic = tp.value; cKeep(); };
+  nt.oninput = () => { f.notes = nt.value; cKeep(); };
+  seg($("#cLang"), [["ml", "Malayalam"], ["en", "English"]], f.lang, v => { f.lang = v; f.voice = ""; re(); });
+  const voices = C.voices[f.lang] || [];
+  if (!voices.some(v => v[0] === f.voice)) f.voice = voices.length ? voices[0][0] : "";
+  const vs = $("#cVoice");
+  vs.replaceChildren(...voices.map(([id, label]) => h("option", { value: id, text: label })));
+  vs.value = f.voice; vs.onchange = () => { f.voice = vs.value; cKeep(); };
+  seg($("#cStyle"), C.styles.map(k => [k, STYLE_NAMES[k] || k]), f.style, v => { f.style = v; re(); });
+  $("#cStyleNote").textContent = STYLE_NOTES[f.style] || "";
+  seg($("#cLen"), [[30, "30 s"], [45, "45 s"], [60, "60 s"]], Number(f.seconds), v => { f.seconds = v; re(); });
+  seg($("#cRate"), [["-10%", "Slower"], ["+0%", "Normal"], ["+10%", "Faster"]], f.rate, v => { f.rate = v; re(); });
+  renderScript();
+}
+
+function renderScript() {
+  const sc = S.cScript, box = $("#cScript"), js = $("#cJson");
+  $("#cActions").hidden = !sc;
+  $("#cJsonBtn").hidden = !sc;
+  $("#cJsonBtn").textContent = S.cJson ? "Back to the simple editor" : "Edit as JSON";
+  if (!sc) { box.hidden = false; js.hidden = true; box.replaceChildren(h("div", { class: "empty-big", text: "No script yet. Write one on the left." })); return; }
+  const d = (S.create && S.create.draft) || {};
+  $("#cSaved").textContent = S.cDirty ? "Unsaved changes" : (d.edited ? `Saved ${d.edited.replace("T", " ")}` : d.written ? `Written ${d.written.replace("T", " ")}` : "");
+  if (S.cJson) { box.hidden = true; js.hidden = false; if (document.activeElement !== js) js.value = JSON.stringify(sc, null, 1); return; }
+  box.hidden = false; js.hidden = true;
+  const dirty = () => { S.cDirty = true; $("#cSaved").textContent = "Unsaved changes"; };
+  const inp = (val, ph, on) => { const e = h("input", { class: "input", placeholder: ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
+  const area = (val, ph, on, rows = 2) => { const e = h("textarea", { class: "input area", rows, placeholder: ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
+  const scenes = sc.scenes.map((s, i) => {
+    const st = h("select", { class: "input", "aria-label": `Scene ${i + 1} look`, onchange: e => { s.style = e.target.value; dirty(); } },
+      ...["illustrated", "motion", "whiteboard"].map(k => h("option", { value: k, text: STYLE_NAMES[k] })));
+    st.value = s.style || "illustrated";
+    return h("div", { class: "scene" },
+      h("div", { class: "n", text: i + 1 }),
+      h("div", { class: "body" },
+        inp(s.caption, "On-screen title", v => s.caption = v),
+        area(s.narration, "What the voice says", v => s.narration = v)),
+      h("div", { class: "tools" }, st,
+        h("button", { class: "btn", text: "Remove", "aria-label": `Remove scene ${i + 1}`, onclick: () => { sc.scenes.splice(i, 1); dirty(); renderScript(); } })));
+  });
+  box.replaceChildren(
+    h("div", { class: "cs-head" },
+      inp(sc.title, "Title", v => sc.title = v),
+      area(sc.description, "Description", v => sc.description = v, 2),
+      inp((sc.hashtags || []).join(" "), "Hashtags (space separated)", v => sc.hashtags = v.split(/[\s,#]+/).filter(Boolean)),
+      inp(sc.brand, "Footer text (optional), e.g. your channel name", v => sc.brand = v)),
+    h("div", { class: "scenes" }, ...scenes),
+    h("button", { class: "link-btn", text: "+ Add scene", onclick: () => { sc.scenes.push({ style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } }));
+}
+
+function cScriptNow() {
+  if (S.cJson) {
+    try { S.cScript = JSON.parse($("#cJson").value); } catch (e) { throw new Error("The JSON has a mistake: " + e.message); }
+  }
+  const sc = S.cScript;
+  if (!sc || !Array.isArray(sc.scenes) || !sc.scenes.some(s => (s.narration || "").trim())) throw new Error("The script needs at least one scene with narration.");
+  return sc;
+}
+
+function bindCreate() {
+  const body = extra => Object.assign({}, cForm(), extra);
+  $("#cWrite").addEventListener("click", run(async () => {
+    if (S.cScript && S.cDirty && !await confirmBox("Write a new script?", "Your changes to the current script will be replaced.", "Write new")) return;
+    await api("/api/create", body({ action: "script" }));
+    S.cDirty = false; toast("Claude is writing the script: watch the bar at the top."); poll1();
+  }));
+  $("#cBoth").addEventListener("click", run(async () => {
+    if (!await confirmBox("Write and make the video?", "Claude writes the script and ClipPilot makes the video straight away (about 2-4 minutes). It is NOT posted: publish it from Clips when you like it.", "Start")) return;
+    await api("/api/create", body({ action: "both" }));
+    toast("Started: watch the bar at the top."); poll1();
+  }));
+  const make = upload => run(async () => {
+    const script = cScriptNow();
+    if (upload && !await confirmBox("Make and post?", "Makes the video, then posts it to the platforms turned on in Settings (YouTube stays private unless you set Public).", "Make + post")) return;
+    await api("/api/create", body({ action: "render", script, upload }));
+    S.cDirty = false; toast("Making the video: watch the bar at the top."); poll1();
+  });
+  $("#cMake").addEventListener("click", make(false));
+  $("#cMakePost").addEventListener("click", make(true));
+  $("#cSave").addEventListener("click", run(async () => {
+    const r = await api("/api/create/draft", body({ script: cScriptNow() }));
+    S.create.draft = r.draft; S.cDirty = false; renderScript(); toast("Script saved.");
+  }));
+  $("#cJsonBtn").addEventListener("click", run(async () => {
+    if (S.cJson) cScriptNow();
+    S.cJson = !S.cJson; renderScript();
+  }));
+  $("#cJson").addEventListener("input", () => { S.cDirty = true; $("#cSaved").textContent = "Unsaved changes"; });
 }
 
 /* ---------------------------------------------------------------- settings data */
@@ -650,16 +778,16 @@ function bindLogin() {
 async function start() {
   $$(".tab").forEach(b => b.addEventListener("click", () => go(b.dataset.tab)));
   $$("[data-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.go)));
-  bindMake(); bindPlayer(); bindSources(); bindSettings(); bindMeta(); bindLogs(); bindLogin();
+  bindMake(); bindPlayer(); bindCreate(); bindSources(); bindSettings(); bindMeta(); bindLogs(); bindLogin();
   try {
     const w = await api("/api/whoami");
     if (!w.authed) showLogin();
   } catch (e) { /* poll shows it */ }
   const tab = (location.hash || "#dashboard").slice(1);
-  go(["dashboard", "clips", "sources", "settings", "logs"].includes(tab) ? tab : "dashboard");
+  go(TABS.includes(tab) ? tab : "dashboard");
   window.addEventListener("hashchange", () => {  // typed or bookmarked #page links
     const t = location.hash.slice(1);
-    if (t !== S.tab && ["dashboard", "clips", "sources", "settings", "logs"].includes(t)) go(t);
+    if (t !== S.tab && TABS.includes(t)) go(t);
   });
   poll();
 }

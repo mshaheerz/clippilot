@@ -34,6 +34,10 @@ fi
 [ -d .venv ] || python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install -r requirements.txt
+# Create (animated Shorts) draws in a headless browser: use Chrome/Chromium if installed, else fetch one
+if ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
+  .venv/bin/python -m playwright install --with-deps chromium || echo "Note: Create needs Chrome or Chromium (python -m playwright install chromium)"
+fi
 [ -f .env ] || cp .env.example .env
 chmod +x clippilot.sh scripts/linux/*.sh 2>/dev/null || true
 

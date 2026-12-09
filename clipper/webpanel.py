@@ -32,6 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent  # the ClipPilot folder
 sys.path.insert(0, str(ROOT))
 from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdlib + yaml only)
+from clipper.create import voice as cvoice  # noqa: E402  (stdlib at import time)
 
 WEB = Path(__file__).resolve().parent / "web"  # the page: index.html, app.js, app.css
 OUT = ROOT / "output"
@@ -149,7 +150,8 @@ def list_clips():
             "start": m.get("start"), "channel": src.get("channel") or "", "channel_url": src.get("channel_url") or "",
             "source_title": src.get("title") or "", "source_url": src.get("url") or "",
             "platform": src.get("platform") or "youtube", "has_meta": bool(meta),
-            "posts": posts, "state": state,
+            "posts": posts, "state": state, "created": bool(meta.get("created")),
+            "topic": ((meta.get("create") or {}).get("job") or {}).get("topic") or "",
         })
     clips.sort(key=lambda c: (c["date"], c["mtime"]), reverse=True)
     return clips
@@ -643,6 +645,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"clips": list_clips()})
             if path == "/api/settings":
                 return self.send_json(settings_payload(self.local))
+            if path == "/api/create":
+                return self.send_json(create_payload())
             if path == "/api/queue":
                 return self.send_json({"queue": linkqueue.load()})
             if path == "/api/logs":
@@ -751,6 +755,68 @@ def p_run(h, b):
     if kind == "discover":
         return RUNNER.launch(["--discover-only"], "Discover only")
     return "Unknown run kind"
+
+
+# -------------------------------------------------- Create mode (original animated Shorts)
+
+CREATE_DIR = DATA / "create"
+CREATE_JOB = CREATE_DIR / "job.json"
+CREATE_DRAFT = CREATE_DIR / "draft.json"
+CREATE_STYLES = ("mix", "illustrated", "motion", "whiteboard")
+
+
+def create_payload():
+    return {"draft": read_json(CREATE_DRAFT), "voices": cvoice.VOICES, "styles": CREATE_STYLES,
+            "llm": str(core.load_config().get("llm_model") or "")}
+
+
+def _create_job(b):
+    lang = b.get("lang") if b.get("lang") in cvoice.VOICES else "en"
+    voices = [v for v, _ in cvoice.VOICES[lang]]
+    try:
+        seconds = max(15, min(90, int(b.get("seconds") or 45)))
+    except (TypeError, ValueError):
+        seconds = 45
+    rate = str(b.get("rate") or "+0%")
+    return {"topic": str(b.get("topic") or "").strip()[:500], "lang": lang,
+            "style": b.get("style") if b.get("style") in CREATE_STYLES else "mix", "seconds": seconds,
+            "voice": b.get("voice") if b.get("voice") in voices else voices[0],
+            "rate": rate if cvoice.RATE_OK.match(rate) else "+0%", "notes": str(b.get("notes") or "").strip()[:500]}
+
+
+def _check_script(sc):
+    if not isinstance(sc, dict) or not isinstance(sc.get("scenes"), list) or not any(
+            isinstance(x, dict) and str(x.get("narration") or "").strip() for x in sc["scenes"]):
+        raise ValueError("The script needs at least one scene with narration.")
+    if len(json.dumps(sc)) > 400_000:
+        raise ValueError("The script is too large.")
+    return sc
+
+
+def p_create(h, b):
+    """Start a Create run: write the script, make the video from the (edited) script, or both."""
+    action = b.get("action")
+    if action not in ("script", "render", "both"):
+        return "Unknown create action"
+    job = {"action": action, **_create_job(b), "upload": bool(b.get("upload"))}
+    if action == "render":
+        sc = b.get("script") or read_json(CREATE_DRAFT).get("script")
+        if not sc:
+            return "Write a script first."
+        job["script"] = _check_script(sc)
+    write_json(CREATE_JOB, job)
+    label = {"script": "Write script", "render": "Make video", "both": "Write + make video"}[action]
+    return RUNNER.launch(["--create", str(CREATE_JOB)] + ([] if job["upload"] else ["--no-upload"]), label)
+
+
+def p_create_draft(h, b):
+    """Save the script edited in the panel (so it survives a reload)."""
+    d = read_json(CREATE_DRAFT)
+    d["script"] = _check_script(b.get("script"))
+    d["job"] = {**(d.get("job") or {}), **_create_job(b)}
+    d["edited"] = datetime.datetime.now().isoformat(timespec="seconds")
+    write_json(CREATE_DRAFT, d)
+    return {"draft": d}
 
 
 def p_stop(h, b):
@@ -887,6 +953,7 @@ POST_ROUTES = {
     "/api/settings": p_settings, "/api/block": p_block, "/api/clip/publish": p_clip_publish,
     "/api/clip/delete": p_clip_delete, "/api/connect": p_connect, "/api/meta/pages": p_meta_pages,
     "/api/meta/save": p_meta_save, "/api/phone": p_phone, "/api/open-log": p_open_log,
+    "/api/create": p_create, "/api/create/draft": p_create_draft,
 }
 
 

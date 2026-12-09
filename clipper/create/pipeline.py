@@ -1,0 +1,139 @@
+"""Create mode end to end: job -> script (Claude) -> voice -> frames -> output/*.mp4 (+ optional private upload).
+
+A job is a JSON file (the web panel writes data/create/job.json):
+  {"action": "script" | "render" | "both", "topic": "...", "lang": "ml"|"en", "style": "mix"|"illustrated"|
+   "motion"|"whiteboard", "seconds": 45, "voice": "ml-IN-SobhanaNeural", "rate": "+0%", "notes": "...",
+   "script": {...edited script, optional...}, "upload": false}
+"script" writes data/create/draft.json for you to read and edit in the panel; "render" makes the video
+from the job's script (or the draft); "both" does it all in one go.
+"""
+import datetime
+import json
+import shutil
+import subprocess
+import uuid
+from pathlib import Path
+
+from ..common import DATA, OUT, WORK, load_config, log, progress
+from . import render, script, voice
+
+CREATE = DATA / "create"
+DRAFT = CREATE / "draft.json"
+GAP = 0.35        # silence after each scene's narration
+MIN_SCENE = 2.2   # seconds
+
+
+def _write(path: Path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def load_draft():
+    try:
+        return json.loads(DRAFT.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def make_script(cfg, job):
+    s = script.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style", "mix"),
+                     job.get("seconds", 45), job.get("notes", ""))
+    draft = {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes")},
+             "script": s, "written": datetime.datetime.now().isoformat(timespec="seconds")}
+    _write(DRAFT, draft)
+    return s
+
+
+def build(cfg, s, job, wd: Path):
+    """Voice every scene, time the scenes, mix the narration. -> (spec for the engine, narration audio)."""
+    lang = job.get("lang") or "en"
+    v = job.get("voice") or voice.default_voice(lang)
+    scenes, files, t = [], [], 0.0
+    for i, sc in enumerate(s["scenes"]):
+        progress(f"reading scene {i + 1} of {len(s['scenes'])}", sc["narration"][:90],
+                 i / len(s["scenes"]) * 100, actor="Voice")
+        mp3 = wd / f"s{i:02d}.mp3"
+        secs, words = voice.speak(sc["narration"], v, mp3, job.get("rate") or "+0%")
+        dur = max(MIN_SCENE, secs + GAP)
+        scenes.append({**sc, "start": round(t, 3), "end": round(t + dur, 3), "speech_end": round(secs, 3),
+                       "words": [{"t": w["t"], "text": w["text"]} for w in words]})
+        files.append((mp3, dur))
+        t += dur
+    t += 0.6  # a short tail for the fade-out
+    audio = wd / "narration.m4a"
+    ins, chains = [], []
+    for i, (f, d) in enumerate(files):
+        ins += ["-i", str(f)]
+        chains.append(f"[{i}:a]aresample=44100,aformat=channel_layouts=mono,apad=whole_dur={d:.3f}[a{i}]")
+    graph = ";".join(chains) + ";" + "".join(f"[a{i}]" for i in range(len(files))) + \
+        f"concat=n={len(files)}:v=0:a=1,apad=whole_dur={t:.3f}[out]"
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *ins, "-filter_complex", graph, "-map", "[out]",
+                        "-c:a", "aac", "-b:a", "160k", str(audio)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"mixing the narration failed: {r.stderr[-300:]}")
+    spec = {"duration": round(t, 3), "scenes": scenes, "brand": s.get("brand") or "", "theme": s.get("theme") or {},
+            "subtitles": True, "progress_bar": False, "lang": lang}
+    return spec, audio
+
+
+def render_video(cfg, s, job):
+    today = datetime.date.today().isoformat()
+    uid = uuid.uuid4().hex[:8]
+    wd = WORK / f"create_{uid}"
+    wd.mkdir(parents=True, exist_ok=True)
+    try:
+        spec, audio = build(cfg, s, job, wd)
+        n = 1 + len(list(OUT.glob(f"{today}_c*.mp4")))
+        OUT.mkdir(exist_ok=True)
+        out = OUT / f"{today}_c{n}_{uid}.mp4"
+        frames = int(spec["duration"] * render.FPS)
+        progress("drawing the frames", f"0 of {frames}", 0, actor="Renderer")
+
+        def tick(done, total, secs):
+            left = (total - done) / max(done / max(secs, .1), .1)
+            progress("drawing the frames", f"frame {done} of {total} | about {int(left)} s left",
+                     done / total * 100, actor="Renderer")
+
+        took = render.render(spec, audio, out, tick)
+        log.info("created video ready: %s (%.0f s video, rendered in %.0f s)", out, spec["duration"], took)
+    finally:
+        if not job.get("keep"):
+            shutil.rmtree(wd, ignore_errors=True)
+    tags = " ".join("#" + t for t in s["hashtags"])
+    desc = f"{s['description']}\n\n{tags} #shorts".strip()
+    meta = {"file": str(out), "title": s["title"], "description": desc, "created": True,
+            "source": {"id": f"create-{uid}", "title": s["title"], "channel": s.get("brand") or "ClipPilot Create",
+                       "url": "", "channel_url": "", "platform": "create", "license": "original"},
+            "moment": {"start": 0, "end": spec["duration"], "title": s["title"], "hook": s["scenes"][0]["caption"],
+                       "description": s["description"], "hashtags": s["hashtags"],
+                       "reason": f"created: {job.get('topic') or 'topic picked by AI'}"},
+            "create": {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes")},
+                       "script": s, "render_seconds": round(took, 1)}}
+    out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    progress("video ready", f"{s['title']} | {out.name} | drawn in {int(took)} s", 100, actor="Renderer")
+    return meta
+
+
+def run_job(job_file, no_upload=False):
+    cfg = load_config()
+    job = json.loads(Path(job_file).read_text(encoding="utf-8"))
+    action = job.get("action") or "both"
+    s = None
+    if action in ("script", "both") and not job.get("script"):
+        s = make_script(cfg, job)
+        if action == "script":
+            return 0
+    if s is None:
+        s = script.clean(job.get("script") or load_draft().get("script") or {}, job.get("style", "mix"))
+    meta = render_video(cfg, s, job)
+    if job.get("upload") and not no_upload:
+        from ..common import db
+        from ..main import _post
+        con = db()
+        try:
+            _post([meta], cfg, con)
+        finally:
+            con.close()
+    return 0

@@ -31,7 +31,9 @@ the same settings.
     **Publish** a clip that is waiting (it stays private), or **Block channel**.
 - **Clips**: every clip in `output/`, filterable by posted / waiting / failed and searchable by
   title or channel. Each one can be played in the browser, downloaded or deleted. A deleted clip is moved
-  to `output/_deleted/<date>/`, not erased.
+  to `output/_deleted/<date>/`, not erased. The **Created** filter shows the videos made in Create.
+- **Create**: make an original animated Short from a topic (Malayalam or English): Claude writes
+  the script, you can edit it, and **Make video** draws it on your PC. See [CREATE.md](CREATE.md).
 - **Sources**
   - Discovery mode, languages and topics.
   - The link queue.

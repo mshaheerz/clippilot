@@ -8,6 +8,7 @@
 
 **Using ClipPilot**
 - [The panel in your browser, phone access, hype score](WEB-PANEL.md)
+- [Create: original animated Shorts](CREATE.md)
 - [Every setting in config.yaml](SETTINGS.md)
 - [Troubleshooting](TROUBLESHOOTING.md)
 
