@@ -35,11 +35,12 @@ fi
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install -r requirements.txt
 [ -f .env ] || cp .env.example .env
-chmod +x run_daily.sh schedule.sh control_panel.sh 2>/dev/null || true
+chmod +x run_daily.sh schedule.sh control_panel.sh web_panel.sh 2>/dev/null || true
 
 echo
 echo "Setup done. Next:"
 echo "  1. Put your Google OAuth file at $(pwd)/client_secret.json  (see docs/YOUTUBE-SETUP.md)"
 echo "  2. Install Claude Code and sign in once:  claude   (see docs/AI-SETUP.md)"
 echo "  3. ./run_daily.sh --login        connect your YouTube channel"
-echo "  4. ./control_panel.sh            open the control panel"
+echo "  4. ./web_panel.sh               open the control panel in your browser (http://127.0.0.1:8765)"
+echo "     (the older window version is still there: ./control_panel.sh)"

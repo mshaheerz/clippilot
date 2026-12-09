@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0E1014">
+<title>ClipPilot</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="app" class="shell">
+  <nav class="nav" aria-label="Main">
+    <div class="brand">
+      <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#FF7A4D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>
+      <span>ClipPilot</span>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab" data-tab="dashboard" role="tab">Dashboard</button>
+      <button class="tab" data-tab="clips" role="tab">Clips</button>
+      <button class="tab" data-tab="sources" role="tab">Sources</button>
+      <button class="tab" data-tab="settings" role="tab">Settings</button>
+      <button class="tab" data-tab="logs" role="tab">Logs</button>
+    </div>
+    <div class="daily" id="dailyCard">
+      <div class="daily-title">Daily run</div>
+      <div id="dailyText">…</div>
+    </div>
+  </nav>
+
+  <main class="main">
+    <section class="runbar" aria-label="Current run" aria-live="polite">
+      <span class="spin" id="runSpin" aria-hidden="true"></span>
+      <div class="runbar-text">
+        <div class="runbar-line"><b id="runActor"></b><span id="runStep">Loading…</span></div>
+        <div class="runbar-detail" id="runDetail"></div>
+        <div class="bar" id="runBar" hidden><div class="bar-fill" id="runBarFill"></div></div>
+      </div>
+      <div class="runbar-time" id="runTime"></div>
+      <button class="btn" id="stopBtn" hidden>Stop run</button>
+    </section>
+
+    <!-- Dashboard -->
+    <section class="page" data-page="dashboard">
+      <section class="make" aria-label="Clip a video">
+        <h1>Make clips</h1>
+        <form class="make-row" id="makeForm" autocomplete="off">
+          <label for="linkInput" class="sr">Video link</label>
+          <input id="linkInput" class="input big" placeholder="Paste a YouTube, Twitch or Kick link…" inputmode="url">
+          <button class="btn primary big" type="submit" id="clipNowBtn">Clip it now</button>
+          <button class="btn big" type="button" id="queueBtn">Add to queue</button>
+          <button class="btn big" type="button" id="autoBtn">Auto-find today</button>
+        </form>
+        <div class="note" id="queueNote"></div>
+      </section>
+      <div class="dash-cols">
+        <section class="card feed-card" aria-label="Live activity">
+          <h2>Live activity</h2>
+          <div class="feed" id="feed"></div>
+        </section>
+        <section class="latest" aria-label="Latest clips">
+          <div class="row-between"><h2>Latest clips</h2><button class="link-btn" data-go="clips">See all</button></div>
+          <div class="clip-grid three" id="latestClips"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- Clips -->
+    <section class="page" data-page="clips" hidden>
+      <div class="row-between">
+        <h1>Clips</h1>
+        <div class="seg-row" id="clipFilters"></div>
+      </div>
+      <div class="clip-grid" id="allClips"></div>
+    </section>
+
+    <!-- Sources -->
+    <section class="page" data-page="sources" hidden>
+      <div class="row-between"><h1>Sources</h1></div>
+      <div class="grid2">
+        <section class="card">
+          <h2>How to find videos</h2>
+          <div class="seg" id="modeSeg" role="radiogroup" aria-label="Discovery mode"></div>
+          <div class="note" id="modeNote"></div>
+          <div class="label">Languages</div>
+          <div class="chips" id="langChips"></div>
+          <div class="label">Topics</div>
+          <div class="chips" id="topicChips"></div>
+          <form class="inline-form" id="topicForm"><label for="topicInput" class="sr">New topic</label>
+            <input id="topicInput" class="input" placeholder="Add a topic…" maxlength="80"><button class="btn" type="submit">Add</button></form>
+          <div class="label">Skip videos whose title/tags contain</div>
+          <label for="skipWords" class="sr">Skip words</label>
+          <textarea id="skipWords" class="input area" rows="3" placeholder="comma-separated"></textarea>
+          <div class="note warn" id="skipNote"></div>
+        </section>
+        <section class="card">
+          <h2>Link queue</h2>
+          <div class="note">The next daily run clips these first, before it searches. Each link leaves the queue once a run has tried it.</div>
+          <div id="queueList" class="list"></div>
+          <form class="inline-form" id="queueForm"><label for="queueInput" class="sr">Link to queue</label>
+            <input id="queueInput" class="input" placeholder="Paste a video link…" inputmode="url"><button class="btn" type="submit">Add</button></form>
+        </section>
+        <section class="card">
+          <h2>Allowed creators (Twitch, Kick, YouTube, Rumble)</h2>
+          <div class="note warn" id="creatorWarn"></div>
+          <div id="creatorList" class="list"></div>
+          <form class="creator-form" id="creatorForm">
+            <label for="cPlat" class="sr">Platform</label><select id="cPlat" class="input"></select>
+            <label for="cChan" class="sr">Channel</label><input id="cChan" class="input" placeholder="Channel">
+            <label for="cNote" class="sr">Permission</label><input id="cNote" class="input grow" placeholder="Permission link or note (required)">
+            <button class="btn" type="submit">+ Add creator</button>
+          </form>
+        </section>
+        <section class="card">
+          <h2>Blocked channels</h2>
+          <div class="note">Never use videos from these. Channel name, @handle, link or ID. Saved right away.</div>
+          <div id="blockedList" class="list"></div>
+          <form class="inline-form" id="blockForm"><label for="blockInput" class="sr">Channel to block</label>
+            <input id="blockInput" class="input" placeholder="Channel name, @handle or link"><button class="btn" type="submit">Block</button></form>
+        </section>
+        <section class="card">
+          <h2>Moment signals</h2>
+          <div class="note">How much each signal counts when finding the hottest moment (0 = off). Viewer signals come from YouTube; sound and cuts are measured by ffmpeg on this PC.</div>
+          <div id="weightRows"></div>
+        </section>
+      </div>
+      <div class="savebar" id="sourcesSave" hidden><span>Unsaved changes</span><button class="btn" data-revert="sources">Undo</button><button class="btn primary" id="saveSources">Save sources</button></div>
+    </section>
+
+    <!-- Settings -->
+    <section class="page" data-page="settings" hidden>
+      <div class="row-between"><h1>Settings</h1></div>
+      <div class="grid2">
+        <section class="card">
+          <h2>Daily run</h2>
+          <div class="setrow"><div><div>Run every day</div><div class="note">If the PC is off then, it runs when you next log in</div></div><button class="toggle" id="schedOn" aria-label="Run every day"></button></div>
+          <div class="setrow"><div><div>Time</div><div class="note">24-hour, this PC's time</div></div><label for="schedTime" class="sr">Run time</label><input id="schedTime" class="input small" placeholder="12:30"></div>
+          <div class="setrow"><div><div>Clips per day</div><div class="note">1 to 3</div></div><div class="seg" id="countSeg" role="radiogroup" aria-label="Clips per day"></div></div>
+          <div class="setrow"><div><div>Videos to try per run</div><div class="note">Moves on after a rejected video</div></div><label for="maxVid" class="sr">Videos to try</label><input id="maxVid" class="input small" type="number" min="1" max="20"></div>
+          <div class="note" id="schedStatus"></div>
+        </section>
+        <section class="card">
+          <h2>Post to</h2>
+          <div class="setrow"><div><div>Post clips</div><div class="note">Master switch; each platform below has its own</div></div><button class="toggle" id="uploadOn" aria-label="Post clips"></button></div>
+          <div id="platformRows"></div>
+          <div class="setrow"><div><div>YouTube: publish as Public</div><div class="note" id="privateNote"></div></div><button class="toggle" id="publicOn" aria-label="YouTube public"></button></div>
+        </section>
+        <section class="card">
+          <h2>Quality filters</h2>
+          <div class="setrow"><div><div>Skip ads and promotions</div><div class="note">Sales words, phone numbers, Claude's ad check</div></div><button class="toggle" id="skipAds" aria-label="Skip ads"></button></div>
+          <div class="setrow"><div><div>Minimum video quality</div><div class="note">Claude's rating out of 10 (0 = off)</div></div><div class="range"><input id="minQ" type="range" min="0" max="10" aria-label="Minimum video quality"><output id="minQv"></output></div></div>
+          <div class="setrow"><div><div>Minimum clip virality</div><div class="note">Clips below this are dropped (0 = off)</div></div><div class="range"><input id="minC" type="range" min="0" max="10" aria-label="Minimum clip virality"><output id="minCv"></output></div></div>
+          <div class="setrow"><div><div>Clips per channel</div><div class="note">At most this many clips from one channel in <input id="chanDays" class="input tiny" type="number" min="1" max="60" aria-label="Days"> days (0 = no limit)</div></div><label for="chanMax" class="sr">Clips per channel</label><input id="chanMax" class="input small" type="number" min="0" max="50"></div>
+          <div class="setrow"><div><div>Creative Commons only</div><div class="note">Turning off raises copyright-strike risk</div></div><button class="toggle" id="ccOn" aria-label="Creative Commons only"></button></div>
+        </section>
+        <section class="card">
+          <h2>Phone access</h2>
+          <div class="setrow"><div><div>Open this panel from my phone</div><div class="note">Same Wi-Fi only, protected by a PIN. Saved right away.</div></div><button class="toggle" id="phoneOn" aria-label="Phone access"></button></div>
+          <div class="setrow"><div><div>PIN</div><div class="note" id="pinNote">4 to 8 digits</div></div><label for="pinInput" class="sr">PIN</label><input id="pinInput" class="input small" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="new-password"></div>
+          <div class="phone-box" id="phoneBox"></div>
+        </section>
+      </div>
+      <div class="savebar" id="settingsSave" hidden><span>Unsaved changes</span><button class="btn" data-revert="settings">Undo</button><button class="btn primary" id="saveSettings">Save settings</button></div>
+    </section>
+
+    <!-- Logs -->
+    <section class="page" data-page="logs" hidden>
+      <div class="row-between">
+        <h1>Logs</h1>
+        <div class="seg-row">
+          <label for="logFilter" class="sr">Filter logs</label><input id="logFilter" class="input" placeholder="Filter…">
+          <div class="seg" id="logKind"></div>
+          <button class="btn" id="copyLog">Copy</button>
+          <button class="btn" id="copyHelp">Copy for help</button>
+          <button class="btn" id="openLog">Open file</button>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="logFollow" checked> Follow new lines</label>
+      <section class="logbox" id="logBox" aria-label="Log output" tabindex="0"></section>
+    </section>
+  </main>
+</div>
+
+<dialog id="player" class="dlg player" aria-label="Clip player">
+  <div class="player-wrap">
+    <video id="playerVideo" controls playsinline preload="metadata"></video>
+    <div class="player-side">
+      <div class="player-title" id="pTitle"></div>
+      <div class="note" id="pMeta"></div>
+      <div class="hype" id="pHype"></div>
+      <div class="note" id="pWhy"></div>
+      <div class="chips" id="pPosts"></div>
+      <div class="player-btns">
+        <button class="btn primary" id="pPublish">Publish</button>
+        <a class="btn" id="pDownload" download>Download</a>
+        <button class="btn" id="pBlock">Block this channel</button>
+        <button class="btn danger" id="pDelete">Delete</button>
+        <button class="btn" id="pClose">Close</button>
+      </div>
+      <div class="note" id="pPublishNote"></div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="confirmDlg" class="dlg small-dlg">
+  <form method="dialog">
+    <h2 id="cTitle"></h2>
+    <p id="cText" class="pre"></p>
+    <div class="player-btns"><button class="btn" value="no">Cancel</button><button class="btn primary" value="yes" id="cYes">OK</button></div>
+  </form>
+</dialog>
+
+<dialog id="metaDlg" class="dlg small-dlg" aria-label="Connect Instagram and Facebook">
+  <h2>Connect Instagram + Facebook</h2>
+  <ol class="note steps">
+    <li>Open <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener">Graph API Explorer</a>, pick your app, add the permissions from docs/INSTAGRAM-FACEBOOK-SETUP.md and press Generate Access Token.</li>
+    <li>Paste the token here and press Next.</li>
+  </ol>
+  <form class="inline-form" id="metaForm"><label for="metaTok" class="sr">Token</label><input id="metaTok" class="input" type="password" placeholder="Access token"><button class="btn" type="submit">Next</button></form>
+  <label for="metaPage" class="sr">Page</label><select id="metaPage" class="input" hidden></select>
+  <div class="note" id="metaMsg"></div>
+  <div class="player-btns"><button class="btn" id="metaCancel">Close</button><button class="btn primary" id="metaSave" hidden>Save</button></div>
+</dialog>
+
+<div id="login" class="login" hidden>
+  <form class="card login-card" id="loginForm">
+    <div class="brand"><span>ClipPilot</span></div>
+    <label for="loginPin">Enter your PIN</label>
+    <input id="loginPin" class="input big" inputmode="numeric" maxlength="8" autocomplete="current-password" type="password">
+    <button class="btn primary big" type="submit">Open</button>
+    <div class="note" id="loginMsg"></div>
+  </form>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>

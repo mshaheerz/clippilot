@@ -6,3 +6,4 @@ PyYAML>=6.0
 google-api-python-client>=2.130
 google-auth-oauthlib>=1.2
 python-dotenv>=1.0
+qrcode>=7.4  # web panel: QR code of the phone address (optional)

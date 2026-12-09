@@ -1,0 +1,662 @@
+/* ClipPilot web panel. Plain JS, no build step. Every text that comes from a video (titles,
+   channels, log lines) is put on the page with textContent, never as HTML. */
+"use strict";
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
+  return el;
+}
+
+const ACTORS = { "yt-dlp": "#FF7A4D", "Whisper": "#8FB8FF", "Claude": "#E0A3FF", "ffmpeg": "#7FD8A4",
+  "YouTube API": "#FF6B6B", "Instagram API": "#F59AD8", "Facebook API": "#7FA8FF", "TikTok API": "#9DE5E5",
+  "ClipPilot": "#A9B0BD" };
+const actorColor = a => ACTORS[a] || (/chat/i.test(a || "") ? "#F5C46B" : "#C3A6FF");
+const PLAT_SHORT = { youtube: "YT", instagram: "IG", facebook: "FB", tiktok: "TT" };
+const WEIGHT_ROWS = [
+  ["weight_heatmap", "\"Most replayed\" graph"], ["weight_comments", "Timestamps in top comments"],
+  ["weight_chat", "Chat replay spikes (streams)"], ["weight_loudness", "Loud moments (audio peaks)"],
+  ["weight_laughter", "Laughter / cheering"], ["weight_scenes", "Fast cuts (scene changes)"]];
+const PART_NAMES = { heatmap: "Most replayed", comments: "Comment timestamps", chat: "Chat spikes",
+  loudness: "Loud moments", laughter: "Laughter / cheering", scenes: "Fast cuts", claude: "Claude's rating" };
+
+const S = { tab: "dashboard", status: null, clips: [], clipsAt: 0, settings: null, srcDraft: null, setDraft: null,
+  clipFilter: "all", clipSearch: "", logKind: "all", logs: null, wasRunning: null, cur: null };
+
+/* ---------------------------------------------------------------- api */
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-ClipPilot": "1" },
+    body: JSON.stringify(body) };
+  let r;
+  try { r = await fetch(path, opt); } catch (e) { throw new Error("The panel isn't reachable (is web_panel.py still running?)"); }
+  let data = {};
+  try { data = await r.json(); } catch (e) { /* not JSON */ }
+  if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error(data.error || "Enter your PIN first."); }
+  if (!r.ok || data.ok === false) throw new Error(data.error || `${r.status} ${r.statusText}`);
+  return data;
+}
+
+let toastTimer;
+function toast(msg, bad = false) {
+  const t = $("#toast");
+  t.textContent = msg; t.className = "toast show" + (bad ? " bad" : "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "toast", bad ? 7000 : 4000);
+}
+const run = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+
+function confirmBox(title, text, yes = "OK") {
+  const d = $("#confirmDlg");
+  $("#cTitle").textContent = title; $("#cText").textContent = text; $("#cYes").textContent = yes;
+  d.returnValue = "";
+  d.showModal();
+  return new Promise(res => d.addEventListener("close", () => res(d.returnValue === "yes"), { once: true }));
+}
+
+/* ---------------------------------------------------------------- time */
+const pad = n => String(n).padStart(2, "0");
+function dur(s) { s = Math.max(0, Math.floor(s)); return s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s % 3600 / 60))}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`; }
+const clock = t => { const d = new Date(t * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const trunc = (s, n) => (s || "").length > n ? s.slice(0, n - 1) + "…" : (s || "");
+
+/* ---------------------------------------------------------------- tabs */
+function go(tab) {
+  S.tab = tab;
+  $$(".tab").forEach(b => { b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-selected", b.dataset.tab === tab); });
+  $$(".page").forEach(p => p.hidden = p.dataset.page !== tab);
+  if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
+  if (tab === "clips" || tab === "dashboard") loadClips();
+  if (tab === "sources" || tab === "settings") loadSettings();
+  if (tab === "logs") loadLogs(true);
+}
+
+/* ---------------------------------------------------------------- status + run bar + feed */
+async function poll() {
+  let next = 4000;
+  try {
+    const st = await api("/api/status");
+    S.status = st;
+    renderRunbar(st); renderFeed(st); renderDaily(st);
+    if (S.wasRunning && !st.running) { loadClips(true); if (S.settings) loadSettings(true); }
+    S.wasRunning = st.running;
+    next = st.running ? 1500 : 4000;
+    if (S.tab === "logs") loadLogs();
+    if ((S.tab === "dashboard" || S.tab === "clips") && Date.now() - S.clipsAt > 30000) loadClips();
+  } catch (e) { $("#runStep").textContent = e.message; next = 5000; }
+  setTimeout(poll, next);
+}
+
+function renderRunbar(st) {
+  const p = st.progress || {}, sp = $("#runSpin"), bar = $("#runBar"), fill = $("#runBarFill");
+  $("#stopBtn").hidden = !st.running;
+  $("#autoBtn").disabled = $("#clipNowBtn").disabled = st.running;
+  if (st.running) {
+    sp.className = "spin on";
+    let actor = "ClipPilot", step, detail = "", pct = null;
+    if (p.running) { actor = p.actor || "ClipPilot"; step = p.step || "working"; detail = p.detail || ""; pct = p.pct; }
+    else if (/Connect|Reconnect/.test(st.label)) { step = st.label; detail = "finish the login in the browser window on the PC"; }
+    else if (st.lock) { step = "a run is going"; detail = `started ${st.lock.started}`; }
+    else { step = "starting"; detail = "updating yt-dlp, loading Python"; }
+    $("#runActor").textContent = actor + ":"; $("#runActor").style.color = actorColor(actor);
+    $("#runStep").textContent = " " + step + ((pct || 0) >= 100 ? "" : "…");
+    $("#runDetail").textContent = (pct != null && pct < 100 ? `${Math.round(pct)}%` + (detail ? " · " : "") : "") + detail
+      + (!st.own && p.running ? "  ·  started by the schedule or command line" : "");
+    bar.hidden = false;
+    bar.classList.toggle("indet", pct == null);
+    fill.style.width = pct == null ? "" : Math.min(100, pct) + "%";
+    const parts = [];
+    if (p.running && p.step_started) parts.push(`Step ${dur(st.now - p.step_started)}`);
+    const t0 = st.own_started || (st.run_start ? Date.parse(st.run_start) / 1000 : null);
+    if (t0) parts.push(`Run ${dur(st.now - t0)}`);
+    $("#runTime").textContent = parts.join(" · ");
+  } else {
+    bar.hidden = true;
+    $("#runActor").textContent = ""; $("#runTime").textContent = "";
+    if (p.step && !p.stale) {
+      const bad = /error|no clips|stopped/i.test(p.step);
+      sp.className = "spin " + (bad ? "bad" : "ok");
+      $("#runStep").textContent = `Idle · last run: ${p.step}`;
+      const when = new Date((p.updated || 0) * 1000);
+      $("#runDetail").textContent = `ended ${when.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}. Make clips below, or wait for the daily run.`;
+    } else if (p.stale) {
+      sp.className = "spin bad";
+      $("#runStep").textContent = "Idle · the last run stopped unexpectedly";
+      $("#runDetail").textContent = `its last step was: ${p.step}. See Logs.`;
+    } else {
+      sp.className = "spin";
+      $("#runStep").textContent = "Idle"; $("#runDetail").textContent = "Make clips below, or wait for the daily run.";
+    }
+  }
+  $("#queueNote").textContent = `Queue: ${st.queue} link${st.queue === 1 ? "" : "s"} waiting (clipped first by the next daily run) · Twitch and Kick links need the creator's permission`;
+}
+
+let feedSig = "";
+function renderFeed(st) {
+  const evs = st.events || [], p = st.progress || {};
+  const sig = JSON.stringify([evs.length, evs.length && evs[evs.length - 1].t, p.detail, p.pct, p.running, st.running]);
+  if (sig === feedSig) return;
+  feedSig = sig;
+  const box = $("#feed"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.replaceChildren();
+  if (!evs.length) box.append(h("div", { class: "list-empty", text: "Nothing yet. Paste a link or press Auto-find today: each step shows up here as it happens (yt-dlp, Whisper, Claude, ffmpeg, the uploads)." }));
+  evs.forEach((e, i) => {
+    const last = i === evs.length - 1, live = last && p.running && !p.stale;
+    const end = last ? (live ? st.now : e.t) : evs[i + 1].t;
+    const failed = /^(FAILED|stopped)/.test(e.step || "");
+    const a = e.actor || "ClipPilot";
+    let stTxt, stCol;
+    if (live) { stTxt = p.pct != null && p.pct < 100 ? `${Math.round(p.pct)}%` : "…"; stCol = "var(--accent)"; }
+    else if (failed) { stTxt = "✗"; stCol = "var(--bad)"; }
+    else { stTxt = "✓" + (!last ? " " + dur(end - e.t) : ""); stCol = "var(--ok)"; }
+    const detail = live ? p.detail : e.detail;
+    box.append(h("div", { class: "ev" },
+      h("span", { class: "av", style: { background: actorColor(a) }, text: a[0].toUpperCase(), "aria-hidden": "true" }),
+      h("div", { class: "body" },
+        h("div", { class: "who" }, h("b", { style: { color: actorColor(a) }, text: a }), h("span", { text: clock(e.t) })),
+        h("div", { class: "txt" }, (e.step || "") + (live && (p.pct || 0) < 100 ? "…" : ""), detail ? h("small", { text: trunc(detail, 220) }) : null)),
+      h("span", { class: "st", style: { color: stCol }, text: stTxt })));
+  });
+  if (atEnd || st.running) box.scrollTop = box.scrollHeight;
+}
+
+function renderDaily(st) {
+  const s = st.schedule || {};
+  const el = $("#dailyText");
+  if (!s.set_up) el.textContent = "Not set up. Turn it on in Settings.";
+  else if (!s.enabled) el.textContent = `Off (would run at ${s.time}). Turn it on in Settings.`;
+  else { el.replaceChildren(`Every day at ${s.time} · ${st.clips_per_day} clip${st.clips_per_day == 1 ? "" : "s"}`, h("br"), `Next: ${s.next || "-"}`); }
+}
+
+/* ---------------------------------------------------------------- make clips */
+function bindMake() {
+  $("#makeForm").addEventListener("submit", run(async ev => {
+    ev.preventDefault();
+    const url = $("#linkInput").value.trim();
+    if (!url) { $("#linkInput").focus(); return toast("Paste a video link first.", true); }
+    if (!await confirmBox("Clip this video now?", `${url}\n\nClipPilot downloads it, picks the best moment and makes a clip, then posts it per your Settings. This takes 5-20 minutes. Blocked channels and videos already used are still skipped.`, "Clip it now")) return;
+    await api("/api/run", { kind: "url", url });
+    $("#linkInput").value = ""; toast("Started: watch Live activity."); poll1();
+  }));
+  $("#queueBtn").addEventListener("click", run(async () => {
+    const url = $("#linkInput").value.trim();
+    if (!url) { $("#linkInput").focus(); return toast("Paste a video link first.", true); }
+    await api("/api/queue/add", { url });
+    $("#linkInput").value = ""; toast("Added to the queue: the next daily run clips it first."); poll1();
+    if (S.settings) loadSettings(true);
+  }));
+  $("#autoBtn").addEventListener("click", run(async () => {
+    const cpd = S.status ? S.status.clips_per_day : 1;
+    if (!await confirmBox("Find videos and make clips now?", `Searches for today's videos and makes ${cpd} clip(s), clipping queued links first, then posts them per your Settings. This can take 10-30 minutes.`, "Start")) return;
+    await api("/api/run", { kind: "auto" });
+    toast("Started: watch Live activity."); poll1();
+  }));
+  $("#stopBtn").addEventListener("click", run(async () => {
+    if (!await confirmBox("Stop the run?", "Stops the current run and everything it started (downloads, Whisper, ffmpeg). Clips already finished are kept.", "Stop run")) return;
+    await api("/api/stop", {});
+    toast("Stopped."); poll1();
+  }));
+}
+const poll1 = () => setTimeout(async () => { try { const st = await api("/api/status"); S.status = st; renderRunbar(st); renderFeed(st); } catch (e) { /* next poll */ } }, 700);
+
+/* ---------------------------------------------------------------- clips */
+async function loadClips(force) {
+  if (!force && Date.now() - S.clipsAt < 3000) return renderClips();
+  S.clipsAt = Date.now();
+  try { S.clips = (await api("/api/clips")).clips; } catch (e) { return; }
+  renderClips();
+}
+
+function postChips(c, links = false) {
+  if (!c.posts.length) return [h("span", { class: "chip", text: "Not posted" })];
+  return c.posts.map(p => {
+    const ok = p.status === "ok", label = `${PLAT_SHORT[p.platform] || p.platform} ${ok ? "✓" : "failed"}`;
+    return links && ok && p.url ? h("a", { class: "chip ok", href: p.url, target: "_blank", rel: "noopener", text: label })
+      : h("span", { class: "chip " + (ok ? "ok" : "bad"), text: label, title: p.error || "" });
+  });
+}
+const scoreText = c => c.hype_score != null ? `Hype ${Math.round(c.hype_score)}` : c.score != null ? `Virality ${c.score}/10` : "";
+
+function clipCard(c) {
+  const img = h("img", { src: c.thumb, alt: "", loading: "lazy" });
+  img.onerror = () => img.remove();
+  return h("div", { class: "clip" },
+    h("button", { class: "thumb", "aria-label": `Play: ${c.title}`, onclick: () => openPlayer(c) },
+      img,
+      c.hook ? h("span", { class: "hookcap", text: c.hook }) : null,
+      h("span", { class: "play", "aria-hidden": "true" },
+        svgPlay()),
+      c.length ? h("span", { class: "len", text: dur(c.length) }) : null,
+      c.hype_score != null ? h("span", { class: "hs", text: Math.round(c.hype_score) }) : null),
+    h("div", { class: "t", text: c.title }),
+    h("div", { class: "chips" }, postChips(c)),
+    h("div", { class: "m", text: [c.date, c.channel, scoreText(c)].filter(Boolean).join(" · ") }));
+}
+function svgPlay() {
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg");
+  s.setAttribute("width", "44"); s.setAttribute("height", "44"); s.setAttribute("viewBox", "0 0 24 24");
+  const c = document.createElementNS(ns, "circle"); c.setAttribute("cx", "12"); c.setAttribute("cy", "12"); c.setAttribute("r", "11"); c.setAttribute("fill", "rgba(0,0,0,.55)");
+  const p = document.createElementNS(ns, "path"); p.setAttribute("d", "M10 8l6 4-6 4z"); p.setAttribute("fill", "#fff");
+  s.append(c, p); return s;
+}
+
+function renderClips() {
+  const latest = $("#latestClips");
+  latest.replaceChildren(...(S.clips.length ? S.clips.slice(0, 3).map(clipCard)
+    : [h("div", { class: "empty-big", text: "No clips yet." })]));
+  const counts = { all: S.clips.length, waiting: 0, posted: 0, failed: 0 };
+  S.clips.forEach(c => counts[c.state]++);
+  const names = { all: "All", waiting: "Waiting to publish", posted: "Posted", failed: "Failed" };
+  const f = $("#clipFilters");
+  f.replaceChildren(
+    h("label", { for: "clipSearch", class: "sr", text: "Search clips" }),
+    h("input", { id: "clipSearch", class: "input", placeholder: "Search title or channel…", value: S.clipSearch,
+      oninput: e => { S.clipSearch = e.target.value; renderClipGrid(); } }),
+    ...Object.keys(names).map(k => h("button", { class: "btn" + (S.clipFilter === k ? " on" : ""), text: `${names[k]} (${counts[k]})`,
+      onclick: () => { S.clipFilter = k; renderClips(); } })));
+  renderClipGrid();
+}
+function renderClipGrid() {
+  const q = S.clipSearch.trim().toLowerCase();
+  const list = S.clips.filter(c => (S.clipFilter === "all" || c.state === S.clipFilter)
+    && (!q || (c.title + " " + c.channel + " " + c.source_title).toLowerCase().includes(q)));
+  $("#allClips").replaceChildren(...(list.length ? list.map(clipCard) : [h("div", { class: "empty-big", text: "No clips here." })]));
+}
+
+function openPlayer(c) {
+  S.cur = c;
+  const v = $("#playerVideo");
+  v.src = c.video;
+  $("#pTitle").textContent = c.title;
+  const meta = $("#pMeta");
+  meta.replaceChildren([c.date, c.length ? dur(c.length) : ""].filter(Boolean).join(" · ") + " · from ",
+    c.source_url ? h("a", { href: c.source_url, target: "_blank", rel: "noopener", text: c.source_title || "source" }) : (c.source_title || "?"),
+    c.channel ? ` by ${c.channel}` : "");
+  const hy = $("#pHype");
+  hy.replaceChildren();
+  if (c.hype_score != null) {
+    hy.append(h("div", { class: "hype-score" }, h("b", { text: Math.round(c.hype_score) }), h("span", { class: "note", text: "hype score / 100" })));
+    for (const [k, val] of Object.entries(c.hype_parts || {})) {
+      hy.append(h("div", { class: "hbar" }, h("span", { text: PART_NAMES[k] || k }),
+        h("div", { class: "tr" }, h("div", { style: { width: Math.max(2, Math.min(100, val)) + "%" } })), h("span", { text: Math.round(val) })));
+    }
+  } else if (c.score != null) hy.append(h("div", { class: "note", text: `Claude's virality rating: ${c.score}/10 (made before hype scores existed)` }));
+  $("#pWhy").textContent = (c.signals.length ? `Picked because: ${c.signals.join(", ")}. ` : "") + (c.reason || "") + " Source credited in the description.";
+  $("#pPosts").replaceChildren(...postChips(c, true));
+  $("#pDownload").href = c.video + "?download=1";
+  $("#pBlock").hidden = !c.channel;
+  $("#pBlock").textContent = c.channel ? `Block ${trunc(c.channel, 28)}` : "Block this channel";
+  $("#pPublish").textContent = c.posts.some(p => p.status === "ok") ? "Publish again" : "Publish";
+  $("#pPublishNote").textContent = "";
+  $("#player").showModal();
+  v.play().catch(() => {});
+}
+function bindPlayer() {
+  const d = $("#player"), v = $("#playerVideo");
+  d.addEventListener("close", () => { v.pause(); v.removeAttribute("src"); v.load(); });
+  d.addEventListener("click", e => { if (e.target === d) d.close(); });
+  $("#pClose").onclick = () => d.close();
+  $("#pPublish").onclick = run(async () => {
+    const st = await ensureSettings();
+    const on = st.platforms.filter(p => p.enabled).map(p => p.label);
+    if (!st.config.upload || !on.length) return toast("Posting is off: turn on Post clips and a platform in Settings.", true);
+    if (!await confirmBox("Publish this clip?", `Posts "${S.cur.title}" to ${on.join(", ")}.\nYouTube privacy: ${st.config.privacy}.`, "Publish")) return;
+    await api("/api/clip/publish", { name: S.cur.name });
+    $("#pPublishNote").textContent = "Posting started: watch Live activity on the Dashboard.";
+    poll1();
+  });
+  $("#pBlock").onclick = run(async () => {
+    const ch = S.cur.channel;
+    if (!await confirmBox("Block this channel?", `Never use videos from "${ch}" again?\n\nClips already made or posted are not touched.`, "Block")) return;
+    const r = await api("/api/block", { channel: ch });
+    toast(r.already ? `${ch} is already blocked.` : `Blocked: ${ch}`);
+    if (S.settings) loadSettings(true);
+  });
+  $("#pDelete").onclick = run(async () => {
+    if (!await confirmBox("Delete this clip?", `Moves "${S.cur.title}" out of the clips list (to output/_deleted/). Posts already made are not taken down. You can move the files back.`, "Delete")) return;
+    await api("/api/clip/delete", { name: S.cur.name });
+    d.close(); toast("Clip moved to output/_deleted/."); loadClips(true);
+  });
+}
+
+/* ---------------------------------------------------------------- settings data */
+async function loadSettings(force) {
+  if (S.settings && !force) return renderSettingsPages();
+  S.settings = await api("/api/settings").catch(e => { toast(e.message, true); return S.settings; });
+  if (!S.settings) return;
+  if (!dirty("sources") || force) S.srcDraft = draftFrom(S.settings, "sources");
+  if (!dirty("settings") || force) S.setDraft = draftFrom(S.settings, "settings");
+  renderSettingsPages();
+}
+async function ensureSettings() { if (!S.settings) await loadSettings(true); return S.settings; }
+
+const SRC_KEYS = ["discovery_mode", "languages", "search_topics", "exclude_keywords", "allowed_creators", ...WEIGHT_ROWS.map(r => r[0])];
+const SET_KEYS = ["clips_per_day", "max_videos_per_run", "upload", "privacy", "skip_promotional", "min_quality", "min_clip_score",
+  "max_clips_per_channel", "channel_window_days", "creative_commons_only"];
+function draftFrom(st, which) {
+  const c = JSON.parse(JSON.stringify(st.config));
+  if (which === "sources") return Object.fromEntries(SRC_KEYS.map(k => [k, c[k]]));
+  const d = Object.fromEntries(SET_KEYS.map(k => [k, c[k]]));
+  st.platforms.forEach(p => d["platforms." + p.key] = p.enabled);
+  d.schedule = { enabled: st.schedule.enabled, time: st.schedule.time };
+  return d;
+}
+function diff(which) {
+  const cur0 = which === "sources" ? S.srcDraft : S.setDraft;
+  if (!S.settings || !cur0) return {};
+  const base = draftFrom(S.settings, which), cur = which === "sources" ? S.srcDraft : S.setDraft, out = {};
+  for (const k of Object.keys(cur)) if (JSON.stringify(cur[k]) !== JSON.stringify(base[k])) out[k] = cur[k];
+  return out;
+}
+const dirty = which => Object.keys(diff(which)).length > 0;
+function markDirty() {
+  $("#sourcesSave").hidden = !dirty("sources");
+  $("#settingsSave").hidden = !dirty("settings");
+}
+window.addEventListener("beforeunload", e => { if (S.settings && (dirty("sources") || dirty("settings"))) { e.preventDefault(); e.returnValue = ""; } });
+
+function renderSettingsPages() { renderSources(); renderSettings(); markDirty(); }
+
+function seg(el, options, value, onpick) {
+  el.replaceChildren(...options.map(([v, label]) => h("button", { type: "button", class: v === value ? "on" : "", role: "radio",
+    "aria-checked": String(v === value), text: label, onclick: () => onpick(v) })));
+}
+function toggle(el, on, onflip) { el.setAttribute("aria-pressed", String(!!on)); el.onclick = () => onflip(!on); }
+
+/* ---------------------------------------------------------------- sources */
+function renderSources() {
+  const d = S.srcDraft, st = S.settings;
+  if (!d) return;
+  const re = () => { renderSources(); markDirty(); };
+  seg($("#modeSeg"), [["topics", "Topics"], ["trending", "Trending"], ["both", "Both"]], d.discovery_mode, v => { d.discovery_mode = v; re(); });
+  $("#modeNote").textContent = { topics: "Searches your topics (Creative Commons, upload window).",
+    trending: "Most viewed this week + \"<topic> funny moments / reaction / heated\".", both: "Topics and trending together." }[d.discovery_mode] + " Ranked by views per hour, likes and comments.";
+  $("#langChips").replaceChildren(...[["en", "English"], ["ml", "Malayalam"]].map(([k, l]) => {
+    const on = d.languages.includes(k);
+    return h("button", { type: "button", class: "chip" + (on ? " ok" : ""), "aria-pressed": String(on), text: l + (on ? " ✓" : ""),
+      onclick: () => { d.languages = on ? d.languages.filter(x => x !== k) : [...d.languages, k].sort(); re(); } });
+  }));
+  $("#topicChips").replaceChildren(...(d.search_topics.length ? d.search_topics.map((t, i) => h("button", { type: "button", class: "chip",
+    "aria-label": `Remove topic ${t}`, text: `${t} ✕`, onclick: () => { d.search_topics.splice(i, 1); re(); } }))
+    : [h("span", { class: "note warn", text: "Add at least one topic." })]));
+  const sw = $("#skipWords");
+  if (document.activeElement !== sw) sw.value = d.exclude_keywords.join(", ");
+  sw.oninput = () => { d.exclude_keywords = [...new Set(sw.value.replace(/\n/g, ",").split(",").map(x => x.trim().replace(/\s+/g, " ")).filter(Boolean))]; markDirty(); };
+  $("#skipNote").textContent = st.ignored_skip_words.length ? "Ignored because they match your topics: " + st.ignored_skip_words.join(", ") : "";
+  // queue
+  const ql = $("#queueList");
+  ql.replaceChildren(...(st.queue.length ? st.queue.map(q => h("div", { class: "list-row" },
+    h("div", { class: "what" }, h("div", { text: q.url }), h("div", { class: "note", text: `${q.platform} · added ${q.added.replace("T", " ").slice(0, 16)}`
+      + (q.platform === "twitch" || q.platform === "kick" ? " · needs the creator's permission" : "") })),
+    h("button", { class: "btn", text: "Remove", onclick: run(async () => { const r = await api("/api/queue/remove", { id: q.id }); st.queue = r.queue; renderSources(); }) })))
+    : [h("div", { class: "list-empty", text: "No links waiting." })]));
+  // creators
+  $("#creatorWarn").textContent = "⚠ " + st.creator_warning;
+  const cp = $("#cPlat");
+  if (!cp.options.length) st.creator_platforms.forEach(p => cp.append(h("option", { value: p, text: p })));
+  $("#creatorList").replaceChildren(...(d.allowed_creators.length ? d.allowed_creators.map((c, i) => h("div", { class: "list-row" },
+    h("div", { class: "what" }, h("div", { text: `${c.platform} / ${c.channel}` }), h("div", { class: "note", text: c.permission_note })),
+    h("button", { class: "btn", text: "Remove", onclick: () => { d.allowed_creators.splice(i, 1); re(); } })))
+    : [h("div", { class: "list-empty", text: "No creators yet: no Twitch / Kick / Rumble videos are used until you add some." })]));
+  // blocked (saved right away)
+  const bl = st.config.blocked_channels || [];
+  $("#blockedList").replaceChildren(...(bl.length ? bl.map(b => h("div", { class: "list-row" },
+    h("div", { class: "what", text: b }),
+    h("button", { class: "btn", text: "Unblock", onclick: run(async () => {
+      await api("/api/settings", { config: { blocked_channels: bl.filter(x => x !== b) } });
+      toast(`Unblocked: ${b}`); loadSettings(true);
+    }) }))) : [h("div", { class: "list-empty", text: "No blocked channels." })]));
+  // weights
+  $("#weightRows").replaceChildren(...WEIGHT_ROWS.map(([k, label]) => {
+    const out = h("output", { text: Number(d[k]).toFixed(1) });
+    return h("div", { class: "setrow" }, h("div", { text: label }), h("div", { class: "range" },
+      h("input", { type: "range", min: "0", max: "3", step: "0.1", value: d[k], "aria-label": label,
+        oninput: e => { d[k] = Math.round(parseFloat(e.target.value) * 10) / 10; out.textContent = d[k].toFixed(1); markDirty(); } }), out));
+  }));
+}
+function bindSources() {
+  $("#topicForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const t = $("#topicInput").value.trim().replace(/\s+/g, " "), d = S.srcDraft;
+    if (!t || !d) return;
+    if (d.search_topics.some(x => x.toLowerCase() === t.toLowerCase())) return toast(`"${t}" is already a topic.`, true);
+    d.search_topics.push(t); $("#topicInput").value = ""; renderSources(); markDirty();
+  });
+  $("#queueForm").addEventListener("submit", run(async e => {
+    e.preventDefault();
+    const r = await api("/api/queue/add", { url: $("#queueInput").value.trim() });
+    $("#queueInput").value = ""; S.settings.queue = r.queue; renderSources(); toast("Added to the queue.");
+  }));
+  $("#creatorForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const d = S.srcDraft, plat = $("#cPlat").value, ch = $("#cChan").value.trim().replace(/^@/, ""), note = $("#cNote").value.trim().replace(/\s+/g, " ");
+    if (!ch) return toast("Enter the creator's channel name.", true);
+    if (!note) return toast("Write where the permission comes from (a link to their clipping policy, or a note like \"emailed OK on 2026-12-01\").", true);
+    if (d.allowed_creators.some(c => c.platform === plat && c.channel.toLowerCase() === ch.toLowerCase())) return toast("Already in the list.", true);
+    d.allowed_creators.push({ platform: plat, channel: ch, permission_note: note });
+    $("#cChan").value = $("#cNote").value = ""; renderSources(); markDirty();
+  });
+  $("#blockForm").addEventListener("submit", run(async e => {
+    e.preventDefault();
+    const name = $("#blockInput").value.trim();
+    if (!name) return;
+    const r = await api("/api/block", { channel: name });
+    $("#blockInput").value = ""; toast(r.already ? `${name} is already blocked.` : `Blocked: ${name}`); loadSettings(true);
+  }));
+  $("#saveSources").addEventListener("click", run(async () => {
+    const ch = diff("sources");
+    const r = await api("/api/settings", { config: ch });
+    toast(r.done.length ? "Saved: " + r.done.join(", ") : "Nothing changed.");
+    await loadSettings(true);
+  }));
+}
+
+/* ---------------------------------------------------------------- settings */
+function renderSettings() {
+  const d = S.setDraft, st = S.settings;
+  if (!d) return;
+  const re = () => { renderSettings(); markDirty(); };
+  toggle($("#schedOn"), d.schedule.enabled, v => { d.schedule.enabled = v; re(); });
+  const tm = $("#schedTime");
+  if (document.activeElement !== tm) tm.value = d.schedule.time;
+  tm.oninput = () => { d.schedule.time = tm.value.trim(); markDirty(); };
+  seg($("#countSeg"), [[1, "1"], [2, "2"], [3, "3"]], d.clips_per_day, v => { d.clips_per_day = v; re(); });
+  num($("#maxVid"), d, "max_videos_per_run");
+  const s = st.schedule;
+  $("#schedStatus").textContent = !s.set_up ? "The daily run isn't set up yet: Save creates it." :
+    `Last run: ${s.last || "-"} (${s.result})` + (s.enabled && s.next ? ` · next: ${s.next}` : "");
+  toggle($("#uploadOn"), d.upload, v => { d.upload = v; re(); });
+  toggle($("#publicOn"), d.privacy === "public", v => { d.privacy = v ? "public" : "private"; re(); });
+  $("#privateNote").textContent = st.private_note;
+  $("#platformRows").replaceChildren(...st.platforms.map(p => {
+    const t = h("button", { class: "toggle", "aria-label": p.label });
+    toggle(t, d["platforms." + p.key], v => { d["platforms." + p.key] = v; re(); });
+    return h("div", { class: "setrow" },
+      h("div", {}, h("div", { text: p.label }), h("div", { class: "note", text: p.status })),
+      h("div", { class: "seg-row" },
+        h("span", { class: "chip" + (p.connected ? " ok" : ""), text: p.connected ? "Connected" : "Not set up" }),
+        h("button", { class: "btn", text: p.connected ? "Reconnect" : "Connect", onclick: () => connect(p) }), t));
+  }));
+  toggle($("#skipAds"), d.skip_promotional, v => { d.skip_promotional = v; re(); });
+  rng($("#minQ"), $("#minQv"), d, "min_quality");
+  rng($("#minC"), $("#minCv"), d, "min_clip_score");
+  num($("#chanMax"), d, "max_clips_per_channel");
+  num($("#chanDays"), d, "channel_window_days");
+  toggle($("#ccOn"), d.creative_commons_only, run(async v => {
+    if (!v && !await confirmBox("Turn off Creative Commons only?", "Without this, ClipPilot may use videos that are NOT licensed for reuse.\n\nThat greatly raises the risk of copyright claims and strikes on your channel.", "Turn it off")) return;
+    d.creative_commons_only = v; re();
+  }));
+  renderPhone();
+}
+function num(el, d, k) {
+  if (document.activeElement !== el) el.value = d[k];
+  el.oninput = () => { const v = parseInt(el.value, 10); if (!isNaN(v)) { d[k] = v; markDirty(); } };
+}
+function rng(el, out, d, k) {
+  el.value = d[k]; out.textContent = d[k];
+  el.oninput = () => { d[k] = parseInt(el.value, 10); out.textContent = d[k]; markDirty(); };
+}
+function renderPhone() {
+  const st = S.settings, ph = st.phone, box = $("#phoneBox");
+  toggle($("#phoneOn"), ph.enabled, run(async v => {
+    const pin = $("#pinInput").value.trim();
+    const r = await api("/api/phone", { enabled: v, pin });
+    $("#pinInput").value = "";
+    toast(v ? "Phone access is on." : "Phone access is off.");
+    await loadSettings(true);
+  }));
+  $("#phoneOn").disabled = $("#pinInput").disabled = !st.local;
+  $("#pinNote").textContent = !st.local ? "Change this on the PC" : ph.has_pin ? "A PIN is set. Type a new one and flip the switch to change it." : "4 to 8 digits";
+  box.replaceChildren();
+  if (ph.enabled && ph.listening && ph.url) {
+    box.append(h("img", { src: "/api/qr?" + Date.now(), alt: "QR code of the phone address", onerror: e => e.target.remove() }),
+      h("div", {}, h("div", { class: "note", text: "On your phone (same Wi-Fi), open:" }), h("div", { class: "phone-url", text: ph.url }),
+        h("div", { class: "note", text: "or scan the code. Windows may ask once to allow Python on private networks: allow it." })));
+  } else if (ph.enabled) box.append(h("div", { class: "note warn", text: ph.lan_error || "Phone access is on but not listening." }));
+  else box.append(h("div", { class: "note", text: "When on, the phone address and a QR code appear here." }));
+}
+async function connect(p) {
+  const local = S.settings.local;
+  if (p.key === "instagram" || p.key === "facebook") return openMeta();
+  const where = local ? "" : "\n\nThe login window opens on the PC, not on this phone.";
+  const text = p.key === "youtube" ? "A browser window opens. Sign in with the Google account that owns your channel and allow access." + where
+    : "A browser window opens. Log in to TikTok and allow access. Needs TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET in .env (docs/TIKTOK-SETUP.md)." + where;
+  if (!await confirmBox(`Connect ${p.label}`, text, "Open login")) return;
+  try { await api("/api/connect", { platform: p.key }); toast("Login started: finish it in the browser window."); poll1(); }
+  catch (e) { toast(e.message, true); }
+}
+function bindSettings() {
+  $("#saveSettings").addEventListener("click", run(async () => {
+    const ch = diff("settings"), body = { config: {} };
+    for (const [k, v] of Object.entries(ch)) { if (k === "schedule") body.schedule = v; else body.config[k] = v; }
+    const r = await api("/api/settings", body);
+    toast(r.done.length ? "Saved: " + r.done.join(", ") : "Nothing changed.");
+    await loadSettings(true);
+  }));
+  $$("[data-revert]").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.revert === "sources") S.srcDraft = draftFrom(S.settings, "sources");
+    else S.setDraft = draftFrom(S.settings, "settings");
+    renderSettingsPages();
+  }));
+}
+
+/* ---------------------------------------------------------------- meta connect */
+function openMeta() {
+  const d = $("#metaDlg");
+  $("#metaTok").value = ""; $("#metaPage").hidden = true; $("#metaSave").hidden = true; $("#metaMsg").textContent = "";
+  d.showModal();
+}
+function bindMeta() {
+  $("#metaCancel").onclick = () => $("#metaDlg").close();
+  $("#metaForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    $("#metaMsg").textContent = "Checking the token…";
+    try {
+      const r = await api("/api/meta/pages", { token: $("#metaTok").value.trim() });
+      const sel = $("#metaPage");
+      sel.replaceChildren(...r.pages.map((p, i) => h("option", { value: i, text: `${p.name} - ` + (p.ig ? `Instagram @${p.ig}` : "no Instagram linked") })));
+      sel.hidden = false; $("#metaSave").hidden = false; $("#metaMsg").textContent = "Pick the Page to post to, then Save.";
+    } catch (err) { $("#metaMsg").textContent = "Couldn't connect: " + err.message; }
+  });
+  $("#metaSave").onclick = async () => {
+    try {
+      const r = await api("/api/meta/save", { index: parseInt($("#metaPage").value, 10) });
+      $("#metaDlg").close(); toast("Connected: " + r.connected); loadSettings(true);
+    } catch (err) { $("#metaMsg").textContent = "Couldn't save: " + err.message; }
+  };
+}
+
+/* ---------------------------------------------------------------- logs */
+let logBusy = false, logSig = "";
+async function loadLogs(force) {
+  if (logBusy) return;
+  logBusy = true;
+  try { S.logs = await api("/api/logs?n=5000"); renderLogs(force); } catch (e) { /* shown by poll */ } finally { logBusy = false; }
+}
+function logClass(l) {
+  if (/ ERROR |Traceback|^\s+File "|^(\w+Error|Exception)\b/.test(l)) return "err";
+  if (/ WARNING /.test(l)) return "warn";
+  if (/ INFO (▶|â–¶) /.test(l)) return "step";
+  if (/HTTP Request:/.test(l)) return "dim";
+  return "";
+}
+function visibleLogLines() {
+  if (!S.logs) return [];
+  const q = $("#logFilter").value.trim().toLowerCase(), k = S.logKind;
+  return S.logs.log.map(l => [l, logClass(l)]).filter(([l, c]) =>
+    (k === "all" || (k === "steps" && c === "step") || (k === "errors" && (c === "err" || c === "warn")))
+    && (!q || l.toLowerCase().includes(q)));
+}
+function renderLogs(force) {
+  const all = S.logs ? S.logs.log : [];
+  const errs = all.filter(l => logClass(l) === "err").length;
+  seg($("#logKind"), [["all", "All"], ["steps", "Steps"], ["errors", `Errors (${errs})`]], S.logKind, v => { S.logKind = v; renderLogs(true); });
+  const lines = visibleLogLines().slice(-3000);
+  const sig = lines.length + "|" + (lines.length ? lines[lines.length - 1][0] : "") + "|" + S.logKind + $("#logFilter").value;
+  if (sig === logSig && !force) return;
+  logSig = sig;
+  const box = $("#logBox");
+  box.replaceChildren(...(lines.length ? lines.map(([l, c]) => h("div", { class: c, text: l.replace(/â–¶/g, "▶") }))
+    : [h("div", { text: "(no matching lines)" })]));
+  if ($("#logFollow").checked) box.scrollTop = box.scrollHeight;
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {
+    const ta = h("textarea", { style: { position: "fixed", left: "-9999px" } }); ta.value = text; document.body.append(ta); ta.select();
+    const ok = document.execCommand("copy"); ta.remove(); return ok;
+  }
+}
+function bindLogs() {
+  $("#logFilter").addEventListener("input", () => renderLogs(true));
+  $("#copyLog").onclick = run(async () => {
+    const t = visibleLogLines().map(x => x[0].replace(/â–¶/g, "▶")).join("\n");
+    toast(await copyText(t) ? `Copied ${t.split("\n").length} lines.` : "Couldn't copy.", false);
+  });
+  $("#copyHelp").onclick = run(async () => {
+    if (!S.logs) await loadLogs(true);
+    const st = S.status || {}, p = st.progress || {}, s = st.schedule || {};
+    const errs = S.logs.log.filter(l => /ERROR|WARNING|Traceback/.test(l)).slice(-40);
+    const text = ["ClipPilot help bundle " + new Date().toISOString(),
+      `Run: ${st.running ? "running" : "idle"}; last step: ${p.actor || ""}: ${p.step || "-"} ${p.detail || ""}`,
+      `Daily run: ${s.set_up ? (s.enabled ? "on at " + s.time : "off") : "not set up"}; last: ${s.last || "-"} (${s.result || "-"})`,
+      "", "--- errors and warnings (last 40) ---", ...errs,
+      "", "--- console of the last run started from the panel ---", ...(S.logs.run_out || []).slice(-60),
+      "", "--- log (last 150 lines) ---", ...S.logs.log.slice(-150)].join("\n").replace(/â–¶/g, "▶");
+    toast(await copyText(text) ? "Copied: paste it into your message to whoever helps you." : "Couldn't copy.");
+  });
+  $("#openLog").onclick = run(async () => { await api("/api/open-log", {}); toast("Opened the log file on the PC."); });
+}
+
+/* ---------------------------------------------------------------- login */
+function showLogin() { $("#login").hidden = false; $("#loginPin").focus(); }
+function bindLogin() {
+  $("#loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    try { await api("/api/login", { pin: $("#loginPin").value }); $("#login").hidden = true; $("#loginPin").value = ""; go(S.tab); }
+    catch (err) { $("#loginMsg").textContent = err.message; }
+  });
+}
+
+/* ---------------------------------------------------------------- start */
+async function start() {
+  $$(".tab").forEach(b => b.addEventListener("click", () => go(b.dataset.tab)));
+  $$("[data-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.go)));
+  bindMake(); bindPlayer(); bindSources(); bindSettings(); bindMeta(); bindLogs(); bindLogin();
+  try {
+    const w = await api("/api/whoami");
+    if (!w.authed) showLogin();
+  } catch (e) { /* poll shows it */ }
+  const tab = (location.hash || "#dashboard").slice(1);
+  go(["dashboard", "clips", "sources", "settings", "logs"].includes(tab) ? tab : "dashboard");
+  poll();
+}
+start();
