@@ -361,10 +361,10 @@ class Panel(tk.Tk):
             side="left", padx=(6, 0))
         cf2 = ttk.Frame(g)
         cf2.grid(row=15, column=0, columnspan=2, sticky="w", pady=2)
-        ttk.Label(cf2, text="Same channel again after").pack(side="left")
-        ttk.Spinbox(cf2, from_=0, to=60, textvariable=self.v_cooldown, width=4, state="readonly").pack(
+        ttk.Label(cf2, text="At most").pack(side="left")
+        ttk.Spinbox(cf2, from_=0, to=20, textvariable=self.v_cooldown, width=4, state="readonly").pack(
             side="left", padx=(6, 4))
-        ttk.Label(cf2, text="days").pack(side="left")
+        ttk.Label(cf2, text="clips per channel per week (0 = no limit)").pack(side="left")
         ttk.Label(g, text="Claude rates each video 1-10 and flags ads; lower numbers = more clips, "
                   "higher = only the best.", style="Note.TLabel", wraplength=380, justify="left").grid(
             row=16, column=0, columnspan=2, sticky="w")
@@ -638,7 +638,7 @@ class Panel(tk.Tk):
         self.v_skip_ads.set(bool(cfg.get("skip_promotional", True)))
         self.v_min_quality.set(str(cfg.get("min_quality", 6)))
         self.v_min_clip.set(str(cfg.get("min_clip_score", 7)))
-        self.v_cooldown.set(str(cfg.get("channel_cooldown_days", 7)))
+        self.v_cooldown.set(str(cfg.get("max_clips_per_channel", 2)))
         pl = cfg.get("platforms")
         for key, _, _ in PLATFORMS:
             p = (pl or {}).get(key)
@@ -911,7 +911,7 @@ class Panel(tk.Tk):
             "skip_promotional": self.v_skip_ads.get(),
             "min_quality": int(self.v_min_quality.get() or 0),
             "min_clip_score": int(self.v_min_clip.get() or 0),
-            "channel_cooldown_days": int(self.v_cooldown.get() or 0),
+            "max_clips_per_channel": int(self.v_cooldown.get() or 0),
             "discovery_mode": self.v_mode.get() or "both",
             "blocked_channels": list(self.blocked.get(0, "end")),
             "max_videos_per_run": int(self.v_maxvid.get() or 6),
@@ -921,7 +921,7 @@ class Panel(tk.Tk):
         for k, var in self.v_w.items():
             changes[k] = round(float(var.get() or self.w_defaults[k]), 2)
         cfg = load_config()
-        defaults = {"blocked_channels": [], "discovery_mode": "both", "max_videos_per_run": 6, "allowed_creators": [], **self.w_defaults}
+        defaults = {"blocked_channels": [], "discovery_mode": "both", "max_videos_per_run": 6, "max_clips_per_channel": 2, "allowed_creators": [], **self.w_defaults}
         changes = {k: v for k, v in changes.items() if cfg.get(k, defaults.get(k)) != v}
         pl = cfg.get("platforms") or {}
         for key, _, _ in PLATFORMS:

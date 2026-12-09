@@ -76,7 +76,7 @@ def _run(args, con):
     cfg = load_config()
     target = args.count or cfg["clips_per_day"]
     used = history.used_videos(con)  # db + data/used_videos.txt + output/ files
-    recent = history.recent_channels(con, cfg.get("channel_cooldown_days", 7))
+    per_channel = history.channel_clip_counts(con, discover.channel_limit(cfg)[1])  # clips per channel lately
     if args.video:
         try:
             one = video_from_url(args.video, cfg, used)
@@ -90,7 +90,7 @@ def _run(args, con):
             discover.REPORT.append({"title": (v or {}).get("title") or item["url"], "channel": (v or {}).get("channel") or "?",
                                     "verdict": "queued: clipped first" if v else f"queued, but skip: {why}"})
         report = list(discover.REPORT)
-        vids = discover.find_candidates(cfg, used, recent)
+        vids = discover.find_candidates(cfg, used, per_channel)
         discover.REPORT[:0] = report
         discover.print_report()
         return 0 if vids or any(r["verdict"].startswith("queued: clipped") for r in report) else 1
@@ -111,7 +111,7 @@ def _run(args, con):
             yield v
         if len(made) >= target:
             return
-        vids = discover.find_candidates(cfg, used, recent)
+        vids = discover.find_candidates(cfg, used, per_channel)
         if not vids:
             log.error("no suitable videos found today; try more search_topics in config.yaml")
         single = len(vids) == 1

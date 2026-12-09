@@ -141,23 +141,55 @@ def velocity(views, likes, comments, hours):
     return v * (1 + 20 * likes / max(views, 1) + 50 * comments / max(views, 1))
 
 
-def find_candidates(cfg, used_ids, recent_channels=()):
-    REPORT.clear()
+# extra searches when the first pass finds too few usable videos (Malayalam + Creative Commons
+# often does): broader everyday topics, searched over the last year. config: extra_queries
+WIDER = {"ml": ["malayalam podcast", "malayalam interview", "malayalam comedy", "malayalam vlog",
+                "malayalam gaming", "malayalam funny", "malayalam reaction", "malayalam debate", "മലയാളം"],
+         "en": ["podcast clips", "interview", "funny moments", "reaction", "storytime", "debate"]}
+STATS = {}  # skip reason -> count, for the summary line
+
+
+def _wider_queries(cfg):
+    """(query, topic, kind, sp) for the second, wider pass: your topics over the last year (sorted
+    by views) plus everyday queries in your languages."""
     cc = bool(cfg.get("creative_commons_only", True))
-    skip_ads = cfg.get("skip_promotional", True)
-    window = cfg.get("upload_window", "month")
-    seen, cands = set(), []
-    blocked = cfg.get("blocked_channels") or []
-    excludes, ignored = effective_excludes(cfg)
-    if ignored:
-        log.info("skip words ignored because they match your topics: %s", ", ".join(ignored))
-        progress("your topics win over these skip words", ", ".join(ignored), actor="ClipPilot")
+    langs = cfg.get("languages") or ["en"]
+    out = []
+    for q, topic, kind, _sp in _queries({**cfg, "discovery_mode": "topics"}):
+        out.append((q, topic, "wider: last year, most viewed", _SP_VIEWS[(cc, "year")]))
+    extra = cfg.get("extra_queries")
+    if extra is None:
+        extra = [q for l in langs for q in WIDER.get(l, [])]
+    for q in extra:
+        q = str(q).strip()
+        if q:
+            out.append((q, q, "wider: extra query", _SP[(cc, "year")]))
+    return out
+
+
+def channel_limit(cfg):
+    """(max clips per channel, window in days). 0 clips = no limit."""
+    days = cfg.get("channel_window_days") or cfg.get("channel_cooldown_days") or 7
+    return int(cfg.get("max_clips_per_channel", 2) or 0), int(days)
+
+
+def _skip(why, info, verdict, log_it=True):
+    """Count + report (+ log) one skipped video."""
+    STATS[why] = STATS.get(why, 0) + 1
+    title = info.get("title") or info.get("id") or "?"
+    chan = info.get("channel") or info.get("uploader") or "?"
+    REPORT.append({"title": title, "channel": chan, "verdict": "skip: " + verdict})
+    if log_it:
+        log.info("skip (%s): %s (%s)", verdict, title, chan)
+
+
+def _search(cfg, qs, seen, used_ids, blocked, label="searching YouTube"):
+    """Run the searches; cheap filters on the result lists. Returns candidates (not yet checked)."""
     flat = yt_dlp.YoutubeDL({"quiet": True, "extract_flat": True,
                              "playlistend": cfg.get("candidates_per_topic", 15)})
-    full = yt_dlp.YoutubeDL({"quiet": True, "skip_download": True})
-    qs = list(_queries(cfg))
+    cands = []
     for qi, (query, topic, kind, sp) in enumerate(qs, 1):
-        progress(f'searching YouTube for "{query}"', f"{kind}, search {qi} of {len(qs)}", qi / len(qs) * 100, actor="yt-dlp")
+        progress(f'{label} for "{query}"', f"{kind}, search {qi} of {len(qs)}", qi / len(qs) * 100, actor="yt-dlp")
         try:
             res = flat.extract_info(_search_url(query, sp), download=False)
         except Exception as e:
@@ -165,9 +197,12 @@ def find_candidates(cfg, used_ids, recent_channels=()):
             continue
         for entry in res.get("entries") or []:
             vid = entry.get("id")
-            if not vid or vid in seen or vid in used_ids:
+            if not vid or vid in seen:
                 continue
             seen.add(vid)
+            if vid in used_ids:
+                _skip("already used", entry, "already clipped before", log_it=False)
+                continue
             hit = blocklist.match(entry, blocked)
             if hit:
                 _blocked(entry, hit)
@@ -175,17 +210,23 @@ def find_candidates(cfg, used_ids, recent_channels=()):
             dur = entry.get("duration") or 0
             views = entry.get("view_count") or 0
             if dur and not (cfg["min_video_minutes"] * 60 <= dur <= cfg["max_video_minutes"] * 60):
+                _skip("length", entry, f"{dur // 60} min long (allowed {cfg['min_video_minutes']}-"
+                      f"{cfg['max_video_minutes']})", log_it=False)
                 continue
             if views and views < cfg["min_views"]:
+                _skip("few views", entry, f"{views} views (min_views {cfg['min_views']})", log_it=False)
                 continue
             cands.append({"id": vid, "topic": topic, "views": views, "duration": dur, "found_by": kind})
-    log.info("found %d candidates from search", len(cands))
+    return cands
 
-    # Fetch full details for the most viewed ones and score them
-    cands.sort(key=lambda c: c["views"], reverse=True)
-    scored = []
-    # look at the most viewed ones until enough pass the filters (language etc. drop many)
-    want = max(8, cfg.get("clips_per_day", 1) * 4, int(cfg.get("max_videos_per_run", 6)) * 2)
+
+def _check(cfg, cands, scored, want, channel_counts, excludes, blocked):
+    """Fetch details of the most viewed candidates and keep the usable ones (until `want`)."""
+    cc = bool(cfg.get("creative_commons_only", True))
+    skip_ads = cfg.get("skip_promotional", True)
+    max_ch, days = channel_limit(cfg)
+    full = yt_dlp.YoutubeDL({"quiet": True, "skip_download": True})
+    cands = sorted(cands, key=lambda c: c["views"], reverse=True)
     top = cands[: int(cfg.get("max_details", 40))]
     for ci, c in enumerate(top, 1):
         if len(scored) >= want:
@@ -196,48 +237,49 @@ def find_candidates(cfg, used_ids, recent_channels=()):
             info = full.extract_info(f"https://www.youtube.com/watch?v={c['id']}", download=False)
         except Exception as e:
             log.warning("details failed for %s: %s", c["id"], e)
+            _skip("unavailable", {"id": c["id"]}, f"details failed ({str(e).splitlines()[0][:80]})", log_it=False)
             continue
         lic = info.get("license") or ""
         if cc and lic and "creative commons" not in lic.lower():
+            _skip("not CC", info, f"license is {lic}")
             continue
         if cc and not lic:  # search was already CC-filtered by YouTube
             lic = "Creative Commons Attribution (reuse allowed)"
         if info.get("is_live"):  # still live; finished streams are fine (chat replay = signal)
+            _skip("live", info, "still live")
             continue
         chan = info.get("channel") or info.get("uploader") or ""
         hit = blocklist.match(info, blocked)
         if hit:
             _blocked(info, hit)
             continue
-        if chan.strip().lower() in recent_channels:
-            log.info("skip (channel used in the last %s days): %s (%s)",
-                     cfg.get("channel_cooldown_days", 7), info.get("title"), chan)
-            REPORT.append({"title": info.get("title"), "channel": chan, "verdict": "skip: same channel recently"})
+        n_ch = _count_for(channel_counts, chan)
+        if max_ch and n_ch >= max_ch:
+            _skip("channel limit", info, f"{n_ch} clip(s) from this channel in the last {days} days (max {max_ch})")
             continue
         if skip_ads:
             sig = promo_signals(info, cfg)
             if sig:
-                log.info("skip (looks like an ad / product promotion: %s): %s", ", ".join(sig), info.get("title"))
+                _skip("ad", info, "ad signals (" + ", ".join(sig[:5]) + ")")
                 progress("skipped: looks like an ad / product promotion", f"{info.get('title')} ({', '.join(sig[:4])})",
                          actor="ClipPilot")
-                REPORT.append({"title": info.get("title"), "channel": chan,
-                               "verdict": "skip: ad signals (" + ", ".join(sig[:5]) + ")"})
                 continue
         text = f"{info.get('title','')} {' '.join(info.get('tags') or [])}".lower()
         hit = [k for k in excludes if k in text]
         if hit and c["topic"].lower() not in text:  # the video's own topic wins over generic skip words
-            log.info("skip (excluded keyword %s): %s", hit[0], info.get("title"))
-            REPORT.append({"title": info.get("title"), "channel": chan, "verdict": f"skip: skip word '{hit[0]}'"})
+            _skip("skip word", info, f"skip word '{hit[0]}'")
             continue
         desc = (info.get("description") or "").lower()
-        if any(k.lower() in desc for k in cfg.get("exclude_description_keywords", [])):
-            log.info("skip (excluded word in description): %s", info.get("title"))
+        dw = [k for k in cfg.get("exclude_description_keywords", []) if k.lower() in desc]
+        if dw:
+            _skip("description word", info, f"description has '{dw[0]}'")
             continue
         if not _lang_ok(info, cfg.get("languages")):
-            log.info("skip (language not in %s): %s", cfg.get("languages"), info.get("title"))
+            _skip("language", info, f"language {info.get('language') or 'from the title'} not in {cfg.get('languages')}")
             continue
         dur = info.get("duration") or 0
         if not (cfg["min_video_minutes"] * 60 <= dur <= cfg["max_video_minutes"] * 60):
+            _skip("length", info, f"{dur // 60} min long")
             continue
         hours = 24 * 30.0
         if info.get("timestamp"):
@@ -260,6 +302,43 @@ def find_candidates(cfg, used_ids, recent_channels=()):
             "description": (info.get("description") or "")[:1500], "platform": "youtube",
             "heatmap": info.get("heatmap"), "was_live": bool(info.get("was_live")),
         })
+
+
+def _count_for(channel_counts, chan):
+    """Clips from this channel in the window. Also accepts the older set of 'recent' channels."""
+    key = (chan or "").strip().lower()
+    if not key or not channel_counts:
+        return 0
+    if isinstance(channel_counts, dict):
+        return int(channel_counts.get(key, 0))
+    return 10 ** 6 if key in channel_counts else 0
+
+
+def find_candidates(cfg, used_ids, channel_counts=None):
+    """Usable source videos, best first. channel_counts: {channel (lower case): clips made from it
+    in the last channel_window_days} (history.channel_clip_counts)."""
+    REPORT.clear()
+    STATS.clear()
+    seen, scored = set(), []
+    blocked = cfg.get("blocked_channels") or []
+    excludes, ignored = effective_excludes(cfg)
+    if ignored:
+        log.info("skip words ignored because they match your topics: %s", ", ".join(ignored))
+        progress("your topics win over these skip words", ", ".join(ignored), actor="ClipPilot")
+    # look at the most viewed ones until enough pass the filters (language etc. drop many)
+    want = max(8, cfg.get("clips_per_day", 1) * 4, int(cfg.get("max_videos_per_run", 6)) * 2)
+    cands = _search(cfg, list(_queries(cfg)), seen, used_ids, blocked)
+    log.info("found %d candidates from search", len(cands))
+    _check(cfg, cands, scored, want, channel_counts, excludes, blocked)
+    if len(scored) < want and cfg.get("widen_search", True):
+        wider = _wider_queries(cfg)
+        log.info("only %d usable videos: searching wider (%d more searches: your topics over the last year "
+                 "+ everyday queries)", len(scored), len(wider))
+        progress(f"only {len(scored)} usable videos: searching wider", f"{len(wider)} more searches",
+                 actor="ClipPilot")
+        more = _search(cfg, wider, seen, used_ids, blocked, "searching wider")
+        log.info("found %d more candidates", len(more))
+        _check(cfg, more, scored, want, channel_counts, excludes, blocked)
     if cfg.get("allowed_creators"):
         from . import creators
         try:
@@ -272,18 +351,24 @@ def find_candidates(cfg, used_ids, recent_channels=()):
     for s in scored:  # at most one video per channel per run
         ch = (s.get("channel") or "").lower()
         if ch and ch in seen_ch and not s.get("allowlisted"):
+            _skip("same channel this run", s, "another video of this channel is already picked for this run",
+                  log_it=False)
             continue
         seen_ch.add(ch)
         picked.append(s)
     for s in picked[:8]:
         log.info("candidate %.0f views/h  %s  (%s, %s)", s.get("views_per_hour", 0), s["title"], s["channel"],
                  s.get("found_by") or s.get("topic"))
+    summary = ", ".join(f"{n} {why}" for why, n in sorted(STATS.items(), key=lambda x: -x[1]))
+    log.info("search summary: %d usable of %d looked at; skipped: %s", len(picked), len(seen), summary or "none")
+    progress(f"{len(picked)} usable videos", ("skipped: " + summary) if summary else "", actor="ClipPilot")
     return picked
 
 
 def _blocked(info, entry):
     """Log + feed + report a video skipped because its channel is on blocked_channels."""
     chan = info.get("channel") or info.get("uploader") or "?"
+    STATS["blocked channel"] = STATS.get("blocked channel", 0) + 1
     log.info("skip (blocked channel %s): %s (%s)", entry, info.get("title"), chan)
     progress("skipped: blocked channel", f"{chan}: {info.get('title') or ''}", actor="ClipPilot")
     REPORT.append({"title": info.get("title") or "?", "channel": chan, "verdict": f"skip: blocked channel ({entry})"})
@@ -324,6 +409,8 @@ def _ai_screen(cfg, scored):
                        "vph": s.get("views_per_hour"), "found_by": s.get("found_by") or s.get("topic"),
                        "promotional": v.get("promotional"), "verdict": verdict, "why": v.get("reason", "")})
         if verdict != "ok":
+            STATS["Claude: ad" if "ad" in verdict else "Claude: low quality"] = \
+                STATS.get("Claude: ad" if "ad" in verdict else "Claude: low quality", 0) + 1
             log.info("%s: %s (%s)", verdict, s["title"], v.get("reason", ""))
             progress("skipped: " + ("looks like a product ad" if "ad" in verdict else verdict[6:]),
                      f"{s['title']}: {v.get('reason', '')}", actor=ai.ai_name(cfg["llm_model"]))

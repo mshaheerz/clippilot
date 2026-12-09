@@ -6,6 +6,7 @@ never clipped twice even if one record is lost (database reset, files moved):
 import datetime
 import json
 import re
+from pathlib import Path
 
 from .common import DATA, OUT, log
 
@@ -80,3 +81,39 @@ def recent_channels(con, days):
     except OSError:
         pass
     return out
+
+
+def channel_clip_counts(con, days):
+    """{channel (lower case): clips made from it in the last `days` days}, from the database and
+    output/*.json (each clip counted once, by file name)."""
+    if not days or days <= 0:
+        return {}
+    since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+    seen, counts = set(), {}
+
+    def add(fname, ch, when):
+        if not ch or not fname or fname in seen:
+            return
+        try:
+            t = datetime.datetime.fromisoformat(when)
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=datetime.timezone.utc)
+        except (TypeError, ValueError):
+            return
+        if t >= since:
+            seen.add(fname)
+            k = ch.strip().lower()
+            counts[k] = counts.get(k, 0) + 1
+    for f, ch, when in _rows(con, "select c.file, s.channel, c.created_at from clips c "
+                                  "join sources s on s.video_id = c.video_id"):
+        add(Path(f or "").name, ch, when)
+    for p in OUT.glob("*.json"):
+        m = re.match(r"^(\d{4}-\d{2}-\d{2})_", p.name)
+        if not m:
+            continue
+        try:
+            ch = (json.loads(p.read_text(encoding="utf-8")).get("source") or {}).get("channel")
+        except (OSError, ValueError):
+            continue
+        add(p.with_suffix(".mp4").name, ch, m.group(1) + "T12:00:00")
+    return counts
