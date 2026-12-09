@@ -21,7 +21,7 @@ function h(tag, props = {}, ...kids) {
 
 const ACTORS = { "yt-dlp": "#FF7A4D", "Whisper": "#8FB8FF", "Claude": "#E0A3FF", "ffmpeg": "#7FD8A4",
   "YouTube API": "#FF6B6B", "Instagram API": "#F59AD8", "Facebook API": "#7FA8FF", "TikTok API": "#9DE5E5",
-  "ClipPilot": "#A9B0BD", "Voice": "#F5C46B", "Renderer": "#7FD8A4" };
+  "ClipPilot": "#A9B0BD", "Voice": "#F5C46B", "Renderer": "#7FD8A4", "Trends": "#FF9F43" };
 const actorColor = a => ACTORS[a] || (/chat/i.test(a || "") ? "#F5C46B" : "#C3A6FF");
 const PLAT_SHORT = { youtube: "YT", instagram: "IG", facebook: "FB", tiktok: "TT" };
 const WEIGHT_ROWS = [
@@ -103,7 +103,7 @@ function renderRunbar(st) {
   const p = st.progress || {}, sp = $("#runSpin"), bar = $("#runBar"), fill = $("#runBarFill");
   $("#stopBtn").hidden = !st.running;
   $("#autoBtn").disabled = $("#clipNowBtn").disabled = st.running;
-  $$("#cWrite, #cBoth, #cMake, #cMakePost").forEach(b => b.disabled = st.running);
+  $$("#cWrite, #cBoth, #cMake, #cMakePost, #cTrend").forEach(b => b.disabled = st.running);
   if (st.running) {
     sp.className = "spin on";
     let actor = "ClipPilot", step, detail = "", pct = null;
@@ -407,6 +407,7 @@ function renderScript() {
         h("button", { class: "btn", text: "Remove", "aria-label": `Remove scene ${i + 1}`, onclick: () => { sc.scenes.splice(i, 1); dirty(); renderScript(); } })));
   });
   box.replaceChildren(
+    sc.trend ? h("div", { class: "trend-pick", text: `🔥 Trending: ${sc.trend}${sc.trend_why ? " | " + sc.trend_why : ""}` }) : null,
     h("div", { class: "cs-head" },
       inp(sc.title, "Title", v => sc.title = v),
       area(sc.description, "Description", v => sc.description = v, 2),
@@ -452,6 +453,25 @@ function bindCreate() {
   $("#cJsonBtn").addEventListener("click", run(async () => {
     if (S.cJson) cScriptNow();
     S.cJson = !S.cJson; renderScript();
+  }));
+  $("#cTrend").addEventListener("click", run(async () => {
+    const f = cForm();
+    if (!await confirmBox("Make a video from what's trending?", `ClipPilot reads today's trends and headlines, Claude picks the best topic for a ${f.lang === "ml" ? "Malayalam" : "English"} Short and writes an original script, then the video is made (about 3 minutes). It is NOT posted. The topic box is ignored; extra wishes and the look are used.`, "Start")) return;
+    await api("/api/create", body({ action: "both", trending: true, topic: "" }));
+    S.cDirty = false; toast("Reading the trends: watch the bar at the top."); poll1();
+  }));
+  $("#cIdeas").addEventListener("click", run(async () => {
+    const list = $("#cTrendList");
+    list.hidden = false; list.replaceChildren(h("div", { class: "note", text: "Reading the trends…" }));
+    const r = await api("/api/create/trends?lang=" + encodeURIComponent(cForm().lang));
+    list.replaceChildren(...r.items.map(it => h("div", { class: "trend-item" },
+      h("div", {}, h("div", { text: it.title }),
+        h("div", { class: "note", text: [it.source, it.traffic && it.traffic + " searches", it.context].filter(Boolean).join(" · ") })),
+      h("button", { class: "btn", text: "Use", onclick: () => {
+        const f = cForm(); f.topic = it.title + (it.context ? ` (${it.context})` : ""); cKeep(); renderCreate();
+        $("#cTopic").scrollIntoView({ block: "center" }); toast("Topic set: now Write script or Write + make video.");
+      } }))));
+    if (!r.items.length) list.replaceChildren(h("div", { class: "note", text: "Nothing found right now." }));
   }));
   $("#cJson").addEventListener("input", () => { S.cDirty = true; $("#cSaved").textContent = "Unsaved changes"; });
 }

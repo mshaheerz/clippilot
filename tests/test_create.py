@@ -93,6 +93,25 @@ class PanelJobTests(unittest.TestCase):
             webpanel._check_script({"scenes": [{"narration": " "}]})
 
 
+class TrendTests(unittest.TestCase):
+    def test_feeds_are_parsed(self):
+        from clipper.create import trends
+        rss = ['<title>ipl trade</title><ht:approx_traffic>2000+</ht:approx_traffic>'
+               '<ht:news_item_title>Jaiswal &amp; the trade</ht:news_item_title>',
+               '<title><![CDATA[Onam 2026 dates - Manorama]]></title>']
+        trends._cache[trends.SOURCES["trends"]] = (9e18, rss[:1])
+        trends._cache[trends.SOURCES["news_ml"]] = (9e18, rss[1:] + rss[:1])
+        try:
+            items = trends.fetch("ml")
+        finally:
+            trends._cache.clear()
+        self.assertEqual(items[0], {"title": "ipl trade", "source": "Google Trends (India)", "traffic": "2000+",
+                                    "context": "Jaiswal & the trade"})
+        self.assertEqual(items[1]["title"], "Onam 2026 dates")
+        self.assertEqual(len(items), 2)  # the duplicate headline is dropped
+        self.assertIn("1. ipl trade", trends.as_prompt(items))
+
+
 class EngineTests(unittest.TestCase):
     def test_engine_draws_every_style(self):
         try:

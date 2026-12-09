@@ -26,7 +26,7 @@ Step by step: [Windows](docs/INSTALL-WINDOWS.md) · [Linux / macOS](docs/INSTALL
 |---|---|
 | **Dashboard** | See what's running live (who is working and on what, progress, **Stop**). **Make clips**: *Clip it now* (paste a YouTube link, or Twitch / Kick from creators you may clip), *Add to queue* (used first in the next daily run) or *Auto-find today*. Watch the latest clips, see their **hype score**, **Publish** or **Block channel**. |
 | **Clips** | Every clip: filter, play, download, delete (moved to `output/_deleted/`, not erased). |
-| **Create** | Make an **original animated Short** from a topic: Claude writes the script, a free voice reads it (Malayalam or English), and it is drawn as flat cartoon scenes, big moving words or a whiteboard drawing. No footage, no keys. Read and edit the script, then **Make video**. See [docs/CREATE.md](docs/CREATE.md). |
+| **Create** | Make an **original animated Short** from a topic: Claude writes the script, a free voice reads it (Malayalam or English), and it is drawn as flat cartoon scenes, big moving words or a whiteboard drawing. No footage, no keys. Read and edit the script, then **Make video**. **🔥 Trending → Create** picks a trending topic for you and makes the video in one click. See [docs/CREATE.md](docs/CREATE.md). |
 | **Sources** | Topics, languages, discovery mode, the link queue, the weight of each hype signal, allowed creators and blocked channels. |
 | **Settings** | Daily run on/off and time, clips per day, clips per channel per week, quality filters, platforms with **Connect**, phone access. |
 | **Logs** | The full log, live. **Copy for help** puts the errors in your clipboard to paste into a chat. |

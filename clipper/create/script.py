@@ -30,7 +30,7 @@ nostalgic image in the first 2 seconds), then a clear story/list with a payoff, 
 call to action (follow / comment). Facts must be true and not misleading; if unsure, tell it as a story.
 
 Answer ONLY with JSON:
-{{"title": "...max 70 chars, in the language...",
+{{{trend_fields}"title": "...max 70 chars, in the language...",
   "description": "...2 short lines...",
   "hashtags": ["...", "..."],   (6-10, no #, include "shorts")
   "brand": "...a short channel-style footer text, e.g. KERALA KAALAM | കേരള കാലം (or empty)...",
@@ -84,25 +84,49 @@ def _seconds_plan(seconds, lang):
     return scenes, words
 
 
-def write(cfg, topic, lang="en", style="mix", seconds=45, notes=""):
-    """-> dict with title, description, hashtags, brand, theme, scenes (not yet timed)."""
+TREND_TOPIC = """pick ONE item from this list of what people in India are searching and reading about RIGHT NOW,
+the one that makes the best {lang_name} Short for a general audience (curiosity, nostalgia, explainer, fun facts,
+"what is X and why is everyone talking about it"). Do NOT pick: deaths, accidents, crimes, disasters, violence,
+court cases, elections or party politics, religion disputes, health scares, or anything about a private person.
+Celebrities, sports, films, tech, science, festivals, food, weather and places are fine.
+Write an ORIGINAL script inspired by the topic: your own angle and words, never retelling one article or another
+creator's video. Stick to well-known, checkable facts; don't state fresh news details you are unsure of (say what
+the thing is and why people are curious instead).
+
+TRENDING NOW:
+{trends}"""
+TREND_FIELDS = ('"trend": "the list item you picked, word for word", '
+                '"trend_why": "max 20 words, in English: why it makes a good Short",\n  ')
+
+
+def write(cfg, topic, lang="en", style="mix", seconds=45, notes="", trends=None):
+    """-> dict with title, description, hashtags, brand, theme, scenes (not yet timed).
+    trends: a numbered list (text) of what is trending: Claude picks one and says which and why."""
     lang = lang if lang in LANGS else "en"
     style = style if style in STYLES else "mix"
     seconds = max(15, min(90, int(seconds or 45)))
     scenes, words = _seconds_plan(seconds, lang)
     topic = (topic or "").strip() or ("you choose: an engaging evergreen topic people love to share "
                                       "(nostalgia, surprising facts, a short moral story, how something works)")
+    if trends:
+        topic = TREND_TOPIC.format(lang_name="Malayalam" if lang == "ml" else "English", trends=trends)
     extra = f"EXTRA WISHES from the creator: {notes.strip()}\n" if notes and notes.strip() else ""
     who = ai_name(cfg["llm_model"])
-    progress("writing the script", f"{topic[:80]} | {lang} | {style} | ~{seconds}s", actor=who)
-    prompt = PROMPT.format(topic=topic, lang=LANGS[lang], seconds=seconds, scenes=scenes, words=words,
+    progress("picking a trending topic and writing the script" if trends else "writing the script",
+             f"{'trending list' if trends else topic[:80]} | {lang} | {style} | ~{seconds}s", actor=who)
+    prompt = PROMPT.format(trend_fields=TREND_FIELDS if trends else "", topic=topic, lang=LANGS[lang], seconds=seconds, scenes=scenes, words=words,
                            style=STYLES[style], extra=extra)
     last = None
     for attempt in range(2):
         text = chat(cfg["llm_model"], prompt if not attempt else
                     prompt + "\nYour last answer was not valid JSON. Answer with the JSON object only.")
         try:
-            data = clean(_json(text), style)
+            raw = _json(text)
+            data = clean(raw, style)
+            if trends and raw.get("trend"):
+                data["trend"] = str(raw["trend"])[:200]
+                data["trend_why"] = str(raw.get("trend_why") or "")[:200]
+                progress(f"picked trend: {data['trend']}"[:160], data["trend_why"], actor=who)
             progress("script ready", f"{data['title']} | {len(data['scenes'])} scenes", actor=who)
             return data
         except ValueError as e:
@@ -140,7 +164,8 @@ def clean(data, style="mix"):
         raise ValueError("the script has no scenes with narration")
     tags = [re.sub(r"[#\s]+", "", str(t)) for t in (data.get("hashtags") or []) if str(t).strip()]
     theme = data.get("theme") if isinstance(data.get("theme"), dict) else {}
-    return {"title": str(data.get("title") or scenes[0]["caption"] or "Short").strip()[:100],
+    keep = {k: str(data[k])[:200] for k in ("trend", "trend_why") if data.get(k)}
+    return {**keep, "title": str(data.get("title") or scenes[0]["caption"] or "Short").strip()[:100],
             "description": str(data.get("description") or "").strip()[:1500],
             "hashtags": [t for t in tags if t][:15], "brand": str(data.get("brand") or "").strip()[:60],
             "theme": {k: v for k, v in theme.items() if k in ("card", "border", "accent")}, "scenes": scenes[:16]}

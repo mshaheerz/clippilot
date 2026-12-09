@@ -32,6 +32,25 @@ by code on your computer.
    and YouTube stays private unless you chose Public.
 
 **Write + make video** does steps 3 and 4 in one go, without the chance to edit.
+
+## Trending → Create
+
+**🔥 Trending → Create** makes a video about something people are searching for right now, in
+one click:
+
+1. ClipPilot reads today's **Google Trends (India)** top searches and the top **Google News**
+   headlines (Malayalam or English, matching your language). This is free and needs no key.
+2. Claude picks the one topic that makes the best Short for a general audience: a curiosity,
+   explainer, fun facts or nostalgia angle. It never picks deaths, accidents, crimes, disasters,
+   court cases, politics, religion disputes, health scares or private people. It writes an
+   **original** script with its own angle, not a retelling of an article or another creator's
+   video, and sticks to well-known facts.
+3. The video is made as usual and is **not posted**. The bar at the top shows what was found,
+   which trend Claude picked and why. The script card shows it too, and you can still edit the
+   script and click **Make video** again.
+
+**Show trending ideas** lists the trends with their search counts and a headline. Click **Use**
+to put one in the Topic box, then **Write script** as usual.
 **Make video + post (private)** makes the video and posts it right away.
 
 ## The looks
@@ -51,6 +70,7 @@ word being spoken is highlighted.
 | Part | Tool | Cost |
 |---|---|---|
 | Script, scenes, title, hashtags | Claude (the same as for clips: `llm_model` in config.yaml) | your Claude plan |
+| Trending topics | Google Trends daily RSS (India) + Google News RSS | free |
 | Voice + a time for every word | [edge-tts](https://github.com/rany2/edge-tts) (Microsoft Edge read-aloud voices, internet needed) | free |
 | Drawing every frame | `clipper/create/engine/` (a canvas page) in headless Chrome/Edge through Playwright | free |
 | Video file | ffmpeg (1080×1920, 30 fps, H.264 + AAC) | free |

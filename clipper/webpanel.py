@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent  # the ClipPilot folder
 sys.path.insert(0, str(ROOT))
 from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdlib + yaml only)
-from clipper.create import voice as cvoice  # noqa: E402  (stdlib at import time)
+from clipper.create import trends as ctrends, voice as cvoice  # noqa: E402  (stdlib only)
 
 WEB = Path(__file__).resolve().parent / "web"  # the page: index.html, app.js, app.css
 OUT = ROOT / "output"
@@ -647,6 +647,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(settings_payload(self.local))
             if path == "/api/create":
                 return self.send_json(create_payload())
+            if path == "/api/create/trends":
+                lang = (q.get("lang") or ["ml"])[0]
+                try:
+                    return self.send_json({"ok": True, "items": ctrends.fetch("ml" if lang == "ml" else "en")})
+                except RuntimeError as e:
+                    return self.fail(str(e), 502)
             if path == "/api/queue":
                 return self.send_json({"queue": linkqueue.load()})
             if path == "/api/logs":
@@ -798,7 +804,7 @@ def p_create(h, b):
     action = b.get("action")
     if action not in ("script", "render", "both"):
         return "Unknown create action"
-    job = {"action": action, **_create_job(b), "upload": bool(b.get("upload"))}
+    job = {"action": action, **_create_job(b), "upload": bool(b.get("upload")), "trending": bool(b.get("trending"))}
     if action == "render":
         sc = b.get("script") or read_json(CREATE_DRAFT).get("script")
         if not sc:
@@ -806,6 +812,8 @@ def p_create(h, b):
         job["script"] = _check_script(sc)
     write_json(CREATE_JOB, job)
     label = {"script": "Write script", "render": "Make video", "both": "Write + make video"}[action]
+    if job["trending"] and action != "render":
+        label = "Trending → Create"
     return RUNNER.launch(["--create", str(CREATE_JOB)] + ([] if job["upload"] else ["--no-upload"]), label)
 
 

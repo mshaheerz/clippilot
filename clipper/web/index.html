@@ -101,6 +101,12 @@
             <button class="btn" id="cBoth">Write + make video</button>
           </div>
           <div class="note">Claude writes the script (about 1 minute); you can read and change it before making the video (about 1-2 minutes).</div>
+          <div class="trend-box">
+            <div class="row-between"><b>What's trending</b><button class="link-btn" id="cIdeas">Show trending ideas</button></div>
+            <div class="seg-row"><button class="btn primary" id="cTrend">🔥 Trending → Create</button></div>
+            <div class="note">Reads Google Trends (India) and today's top headlines; Claude picks the best topic for a Short (no deaths, crimes or politics), writes an original script and makes the video. Not posted.</div>
+            <div class="trend-list" id="cTrendList" hidden></div>
+          </div>
         </section>
         <section class="card" aria-label="Script">
           <div class="row-between"><h2>2. Script</h2><div class="seg-row"><button class="link-btn" id="cJsonBtn">Edit as JSON</button></div></div>

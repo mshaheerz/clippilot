@@ -9,13 +9,14 @@ from the job's script (or the draft); "both" does it all in one go.
 """
 import datetime
 import json
+import re
 import shutil
 import subprocess
 import uuid
 from pathlib import Path
 
 from ..common import DATA, OUT, WORK, load_config, log, progress
-from . import render, script, voice
+from . import render, script, trends, voice
 
 CREATE = DATA / "create"
 DRAFT = CREATE / "draft.json"
@@ -38,9 +39,15 @@ def load_draft():
 
 
 def make_script(cfg, job):
+    trend_text = None
+    if job.get("trending"):
+        progress("reading what's trending", "Google Trends (India) + top news headlines", actor="Trends")
+        items = trends.fetch(job.get("lang", "en"))
+        progress(f"found {len(items)} trending topics", " · ".join(i["title"] for i in items[:6])[:200], actor="Trends")
+        trend_text = trends.as_prompt(items)
     s = script.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style", "mix"),
-                     job.get("seconds", 45), job.get("notes", ""))
-    draft = {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes")},
+                     job.get("seconds", 45), job.get("notes", ""), trends=trend_text)
+    draft = {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes", "trending")},
              "script": s, "written": datetime.datetime.now().isoformat(timespec="seconds")}
     _write(DRAFT, draft)
     return s
@@ -85,7 +92,8 @@ def render_video(cfg, s, job):
     wd.mkdir(parents=True, exist_ok=True)
     try:
         spec, audio = build(cfg, s, job, wd)
-        n = 1 + len(list(OUT.glob(f"{today}_c*.mp4")))
+        nums = [int(m.group(1)) for f in OUT.glob(f"{today}_c*.mp4") if (m := re.match(rf"{today}_c(\d+)_", f.name))]
+        n = max(nums, default=0) + 1
         OUT.mkdir(exist_ok=True)
         out = OUT / f"{today}_c{n}_{uid}.mp4"
         frames = int(spec["duration"] * render.FPS)
@@ -108,8 +116,8 @@ def render_video(cfg, s, job):
                        "url": "", "channel_url": "", "platform": "create", "license": "original"},
             "moment": {"start": 0, "end": spec["duration"], "title": s["title"], "hook": s["scenes"][0]["caption"],
                        "description": s["description"], "hashtags": s["hashtags"],
-                       "reason": f"created: {job.get('topic') or 'topic picked by AI'}"},
-            "create": {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes")},
+                       "reason": f"created: {s.get('trend') and 'trending: ' + s['trend'] or job.get('topic') or 'topic picked by AI'}"},
+            "create": {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes", "trending")},
                        "script": s, "render_seconds": round(took, 1)}}
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     progress("video ready", f"{s['title']} | {out.name} | drawn in {int(took)} s", 100, actor="Renderer")
