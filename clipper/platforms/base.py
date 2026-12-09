@@ -2,7 +2,6 @@
 small JSON secret files in data/, and caption building with per-platform limits."""
 import json
 import os
-import re
 import time
 from pathlib import Path
 
@@ -77,16 +76,6 @@ def save_secret(name, data):
 
 # ---------------------------------------------------------------- captions
 
-def _tags(meta, extra=(), limit=30):
-    seen, out = set(), []
-    for h in list(meta.get("moment", {}).get("hashtags", [])) + list(extra):
-        t = re.sub(r"[^\w]", "", str(h).lstrip("#"), flags=re.UNICODE)
-        if t and t.lower() not in seen:
-            seen.add(t.lower())
-            out.append("#" + t)
-    return out[:limit]
-
-
 def _fit(text, limit):
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
@@ -105,8 +94,8 @@ def make_caption(meta, platform, pcfg=None):
     m = meta.get("moment", {})
     extra = pcfg.get("extra_hashtags") or []
     limit = {"instagram": 2200, "tiktok": 2200, "facebook": 5000}.get(platform, 2200)
-    max_tags = 30 if platform == "instagram" else 10
-    tags = " ".join(_tags(meta, extra, max_tags))
+    from .. import tagging
+    tags = " ".join(tagging.hashtags(meta, extra))  # 3-5 sharp ones beat 30 (Instagram, TikTok, Facebook)
     head = meta.get("title") or m.get("title") or ""
     desc = m.get("description") or ""
     credit = credit_line(meta)

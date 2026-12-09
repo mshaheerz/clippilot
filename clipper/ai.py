@@ -21,9 +21,15 @@ Rules:
 - never start or end mid-sentence; end right after the payoff
 For each clip write:
 - "hook": 3-7 word on-screen headline that teases the moment (our take), no emojis
-- "title": Shorts title under 70 characters that makes people curious, no lies
-- "description": 1-2 sentences in our own words
-- "hashtags": 3-5 relevant hashtags without the # sign
+- "title": Shorts title under 70 characters that makes people curious, no lies; put the words people
+  would SEARCH for (names, game, topic) in the first 40 characters
+- "description": 1-2 sentences in our own words; its first line repeats the main search words
+- "hashtags": 3-5 hashtags without the # sign that match THIS clip: 1 broad (e.g. gaming), 2-3 specific
+  (the person, game, show, event), plus the language/region (e.g. malayalam) if not English; never
+  unrelated or empty ones like viral, fyp, trending
+- "tags": 8-12 YouTube search keywords people really type to find this (names, game/show, topic phrases;
+  for Malayalam give both Malayalam script and English/Manglish spellings), no # sign
+- "category": {categories}
 - "hook_strength": 1-10, how strong the first 2 seconds are
 - "virality": 1-10, how likely it gets views (10 = everyone shares it)
 - "reason": max 12 words, why it works (in English)
@@ -36,7 +42,7 @@ Also judge the whole video:
 - "reason": max 12 words, in English
 
 {lang_rule}
-Answer ONLY with JSON: {{"source":{{"is_promotional":false,"content_quality":7,"reason":"..."}},"clips":[{{"start":12.3,"end":55.0,"hook":"...","title":"...","description":"...","hashtags":["..."],"hook_strength":8,"virality":8,"reason":"..."}}]}}
+Answer ONLY with JSON: {{"source":{{"is_promotional":false,"content_quality":7,"reason":"..."}},"clips":[{{"start":12.3,"end":55.0,"hook":"...","title":"...","description":"...","hashtags":["..."],"tags":["..."],"category":"gaming","hook_strength":8,"virality":8,"reason":"..."}}]}}
 
 TRANSCRIPT:
 {transcript}
@@ -225,7 +231,8 @@ def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), no
     sig = signals_text(windows, used, notes, strict) if not short else (
         "\nThis is already a short clip the creator's viewers made popular: use it whole or trim it to the "
         "strongest part (it may be shorter than the usual minimum).\n")
-    prompt = PROMPT.format(title=video["title"], channel=video["channel"], n=n, signals=sig,
+    from .tagging import CATEGORY_HINT
+    prompt = PROMPT.format(title=video["title"], channel=video["channel"], n=n, signals=sig, categories=CATEGORY_HINT,
                            min_s=cfg["clip_min_seconds"], max_s=cfg["clip_max_seconds"],
                            lang_rule=LANG_RULES.get(lang, "Write hook, title and description in English."),
                            transcript=transcript)

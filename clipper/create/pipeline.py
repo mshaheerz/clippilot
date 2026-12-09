@@ -15,6 +15,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
+from .. import tagging
 from ..common import DATA, OUT, WORK, load_config, log, progress
 from . import render, script, trends, voice
 
@@ -109,16 +110,17 @@ def render_video(cfg, s, job):
     finally:
         if not job.get("keep"):
             shutil.rmtree(wd, ignore_errors=True)
-    tags = " ".join("#" + t for t in s["hashtags"])
-    desc = f"{s['description']}\n\n{tags} #shorts".strip()
-    meta = {"file": str(out), "title": s["title"], "description": desc, "created": True,
+    meta = {"file": str(out), "title": s["title"], "description": "", "created": True,
             "source": {"id": f"create-{uid}", "title": s["title"], "channel": s.get("brand") or "ClipPilot Create",
                        "url": "", "channel_url": "", "platform": "create", "license": "original"},
             "moment": {"start": 0, "end": spec["duration"], "title": s["title"], "hook": s["scenes"][0]["caption"],
-                       "description": s["description"], "hashtags": s["hashtags"],
+                       "description": s["description"], "hashtags": s["hashtags"], "tags": s.get("tags") or [],
+                       "category": s.get("category") or "", "trend": s.get("trend") or "",
+                       "trend_tag": s.get("trend_tag") or "",
                        "reason": f"created: {s.get('trend') and 'trending: ' + s['trend'] or job.get('topic') or 'topic picked by AI'}"},
             "create": {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes", "trending")},
                        "script": s, "render_seconds": round(took, 1)}}
+    meta["description"] = f"{s['description']}\n\n{tagging.description_tags(meta)}".strip()
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     progress("video ready", f"{s['title']} | {out.name} | drawn in {int(took)} s", 100, actor="Renderer")
     return meta

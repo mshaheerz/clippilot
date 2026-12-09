@@ -34,7 +34,7 @@ def upload_video(file: Path, title, description, tags, category_id, privacy, pub
     if publish_at:  # YouTube requires private + publishAt for scheduled publishing
         status = {"privacyStatus": "private", "publishAt": publish_at, "selfDeclaredMadeForKids": False}
     body = {"snippet": {"title": title[:100], "description": description[:4900],
-                        "tags": tags[:15], "categoryId": category_id},
+                        "tags": tags, "categoryId": category_id},
             "status": status}
     req = yt.videos().insert(part="snippet,status", body=body,
                              media_body=MediaFileUpload(str(file), chunksize=4 * 1024 * 1024, resumable=True))
@@ -49,9 +49,10 @@ def upload_video(file: Path, title, description, tags, category_id, privacy, pub
 
 def upload(clip_file, meta, cfg):
     """Common platform interface -> {id, url}. meta may carry publish_at (scheduled publish)."""
-    tags = list(cfg.get("default_tags", [])) + meta.get("moment", {}).get("hashtags", [])
-    title = meta["title"] if "#shorts" in meta["title"].lower() else meta["title"][:90] + " #shorts"
-    yid = upload_video(Path(clip_file), title, meta["description"], tags, cfg.get("category_id", "24"),
+    from .. import tagging
+    tags = tagging.youtube_tags(meta, cfg)
+    title = tagging.youtube_title(meta["title"])  # vertical + under 3 min = a Short; no "#shorts" in the title
+    yid = upload_video(Path(clip_file), title, meta["description"], tags, tagging.category_id(meta, cfg),
                        cfg.get("privacy", "private"), meta.get("publish_at"))
     return {"id": yid, "url": f"https://youtube.com/shorts/{yid}"}
 

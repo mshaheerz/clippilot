@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, re, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig
+from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging
 
 # Load every module of the run now (uploaders included), not hours later when posting: a long
 # run must use one consistent version of the code even if files are updated meanwhile.
@@ -9,14 +9,14 @@ platforms.load_all()
 
 
 def build_description(clip, v):
-    tags = " ".join("#" + h.strip("#").replace(" ", "") for h in clip.get("hashtags", []))
+    tags = tagging.description_tags({"moment": clip, "source": v})
     where = creators.LABEL.get(v.get("platform") or "youtube", "")
     return (f"{clip.get('description', '')}\n\n"
             f"Original {'stream/clip' if v.get('allowlisted') else 'video'}: \"{v['title']}\" by {v['channel']}"
             f"{' on ' + where if where and where != 'YouTube' else ''}\n{v['url']}\n"
             f"Credit: {v['channel']} {v.get('channel_url') or ''}\n"
             f"License: {v['license'] or 'see original'}\n"
-            f"Clip edited with captions and commentary.\n\n{tags} #shorts")
+            f"Clip edited with captions and commentary.\n\n{tags}")
 
 
 def run(args):

@@ -89,3 +89,22 @@ Off by default: the panel only answers on this computer (127.0.0.1).
 Windows may ask whether Python may use the network the first time: allow it for **Private
 networks** only. Don't use phone access on public Wi-Fi. The PIN is stored hashed in
 `data/web_panel.json`; delete that file to reset it.
+
+## Tags and hashtags (every upload)
+
+Claude writes these for every clip and created video. The player in the panel shows them before
+you publish.
+
+- **3-5 hashtags, the same on every platform:** one broad, two or three specific, and one for the
+  language or region (e.g. `#malayalam`). Clips also get the creator's name, since fans search for
+  it. Trending videos get the trend first, e.g. `#ipltrade`. Empty words like `#viral` and `#fyp`
+  are dropped. YouTube ignores all hashtags on a video that has more than 15, and Instagram favours
+  a few relevant ones.
+- **YouTube search tags:** 8-12 keywords people really type, in Malayalam script and in
+  English/Manglish spellings, plus the trend and the creator's name. Generic `default_tags` such
+  as `viral` and `clips` are skipped. The total stays under YouTube's 500 characters.
+- **Title:** the search words come first. There is no `#shorts` in the title, because a vertical
+  video under 3 minutes is a Short anyway. `#shorts` goes at the end of the description's hashtag
+  line.
+- **Category:** Claude picks one (Sports, Gaming, Comedy, Education, …). It falls back to
+  `category_id` in config.yaml.

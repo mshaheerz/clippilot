@@ -244,7 +244,7 @@ class TestCaptions(unittest.TestCase):
         m["moment"]["hashtags"] = [f"tag{i}" for i in range(50)]
         ig = base.make_caption(m, "instagram")
         self.assertLessEqual(len(ig), 2200)
-        self.assertEqual(ig.count("#"), 30)
+        self.assertEqual(ig.count("#"), 5)  # 3-5 sharp hashtags, not 30
         self.assertIn("Credit: Some Podcast", ig)  # credit survives trimming
         tt = base.make_caption(m, "tiktok", {"extra_hashtags": ["fyp"]})
         self.assertLessEqual(len(tt), 2200)

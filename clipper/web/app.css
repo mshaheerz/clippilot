@@ -202,6 +202,8 @@ a.chip { text-decoration: none; }
 .scene .tools { display: flex; flex-direction: column; gap: 6px; }
 .scene select.input { min-height: 32px; font-size: 13px; }
 .chip.made { background: #2A2440; color: #CDB8FF; }
+.tagbox { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.tagbox .hl { color: #8FB8FF; }
 .trend-box { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
 .trend-list { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; }
 .trend-item { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }

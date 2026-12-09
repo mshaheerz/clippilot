@@ -30,9 +30,13 @@ nostalgic image in the first 2 seconds), then a clear story/list with a payoff, 
 call to action (follow / comment). Facts must be true and not misleading; if unsure, tell it as a story.
 
 Answer ONLY with JSON:
-{{{trend_fields}"title": "...max 70 chars, in the language...",
-  "description": "...2 short lines...",
-  "hashtags": ["...", "..."],   (6-10, no #, include "shorts")
+{{{trend_fields}"title": "...max 70 chars, in the language; the words people would SEARCH for in the first 40 chars...",
+  "description": "...2 short lines; the first line repeats the main search words...",
+  "hashtags": ["...", "..."],   (3-5, no #, matching THIS video: 1 broad, 2-3 specific, plus the
+                                 language/region e.g. malayalam or kerala if not English; never viral/fyp/trending)
+  "tags": ["...", "..."],       (8-12 YouTube search keywords people really type; for Malayalam give both
+                                 Malayalam script and English/Manglish spellings)
+  "category": "{categories}",
   "brand": "...a short channel-style footer text, e.g. KERALA KAALAM | കേരള കാലം (or empty)...",
   "theme": {{"card": "#1b2142", "border": "#d4ad62", "accent": "#ffd76a"}},
   "scenes": [ {{ "style": "illustrated" | "motion" | "whiteboard",
@@ -96,6 +100,7 @@ the thing is and why people are curious instead).
 TRENDING NOW:
 {trends}"""
 TREND_FIELDS = ('"trend": "the list item you picked, word for word", '
+                '"trend_tag": "the trend as ONE hashtag word without #, e.g. ipltrade", '
                 '"trend_why": "max 20 words, in English: why it makes a good Short",\n  ')
 
 
@@ -114,7 +119,8 @@ def write(cfg, topic, lang="en", style="mix", seconds=45, notes="", trends=None)
     who = ai_name(cfg["llm_model"])
     progress("picking a trending topic and writing the script" if trends else "writing the script",
              f"{'trending list' if trends else topic[:80]} | {lang} | {style} | ~{seconds}s", actor=who)
-    prompt = PROMPT.format(trend_fields=TREND_FIELDS if trends else "", topic=topic, lang=LANGS[lang], seconds=seconds, scenes=scenes, words=words,
+    from ..tagging import CATEGORY_HINT
+    prompt = PROMPT.format(categories=CATEGORY_HINT, trend_fields=TREND_FIELDS if trends else "", topic=topic, lang=LANGS[lang], seconds=seconds, scenes=scenes, words=words,
                            style=STYLES[style], extra=extra)
     last = None
     for attempt in range(2):
@@ -126,6 +132,7 @@ def write(cfg, topic, lang="en", style="mix", seconds=45, notes="", trends=None)
             if trends and raw.get("trend"):
                 data["trend"] = str(raw["trend"])[:200]
                 data["trend_why"] = str(raw.get("trend_why") or "")[:200]
+                data["trend_tag"] = str(raw.get("trend_tag") or "")[:40]
                 progress(f"picked trend: {data['trend']}"[:160], data["trend_why"], actor=who)
             progress("script ready", f"{data['title']} | {len(data['scenes'])} scenes", actor=who)
             return data
@@ -164,7 +171,10 @@ def clean(data, style="mix"):
         raise ValueError("the script has no scenes with narration")
     tags = [re.sub(r"[#\s]+", "", str(t)) for t in (data.get("hashtags") or []) if str(t).strip()]
     theme = data.get("theme") if isinstance(data.get("theme"), dict) else {}
-    keep = {k: str(data[k])[:200] for k in ("trend", "trend_why") if data.get(k)}
+    keep = {k: str(data[k])[:200] for k in ("trend", "trend_why", "trend_tag", "category") if data.get(k)}
+    search = [str(t).strip()[:60] for t in (data.get("tags") or []) if str(t).strip()][:15]
+    if search:
+        keep["tags"] = search
     return {**keep, "title": str(data.get("title") or scenes[0]["caption"] or "Short").strip()[:100],
             "description": str(data.get("description") or "").strip()[:1500],
             "hashtags": [t for t in tags if t][:15], "brand": str(data.get("brand") or "").strip()[:60],

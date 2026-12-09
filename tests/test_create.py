@@ -138,3 +138,31 @@ class EngineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TaggingTests(unittest.TestCase):
+    def test_hashtags_sharp_and_capped(self):
+        from clipper import tagging
+        meta = {"moment": {"hashtags": ["#IPL Trade", "viral", "cricket", "ipltrade", "jaiswal", "malayalam", "fyp", "x1"],
+                           "trend_tag": "ipltrade"}, "source": {"channel": "Eagle Gaming"}}
+        hs = tagging.hashtags(meta)
+        self.assertEqual(len(hs), 5)
+        self.assertEqual(hs[0], "#ipltrade")
+        self.assertFalse({"#viral", "#fyp"} & set(hs))
+        clip = {"moment": {"hashtags": ["gaming"]}, "source": {"channel": "Eagle Gaming"}}
+        self.assertEqual(tagging.hashtags(clip), ["#gaming", "#EagleGaming"])  # the creator, for fans searching
+        self.assertEqual(tagging.hashtags({**clip, "created": True}), ["#gaming"])
+        self.assertTrue(tagging.description_tags(clip).endswith("#shorts"))
+
+    def test_youtube_tags_title_category(self):
+        from clipper import tagging
+        meta = {"moment": {"tags": ["ipl trade", "ജയ്സ്വാൾ", "IPL Trade", "viral"], "trend": "yashasvi jaiswal ipl trade",
+                           "hashtags": ["cricket"], "category": "Sports"}, "source": {"channel": "Cricket Katha"},
+                "created": True}
+        tags = tagging.youtube_tags(meta, {"default_tags": ["shorts", "clips", "kerala"]})
+        self.assertEqual(tags, ["yashasvi jaiswal ipl trade", "ipl trade", "ജയ്സ്വാൾ", "cricket", "kerala"])
+        self.assertEqual(tagging.category_id(meta), "17")
+        self.assertEqual(tagging.category_id({"moment": {"category": "nonsense"}}, {"category_id": "24"}), "24")
+        self.assertEqual(tagging.youtube_title("Big moment #shorts"), "Big moment")
+        long = {"moment": {"tags": [f"keyword number {i}" for i in range(60)]}, "created": True}
+        self.assertLessEqual(sum(len(t) + 3 for t in tagging.youtube_tags(long)), 500)

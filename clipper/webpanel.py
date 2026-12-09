@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent  # the ClipPilot folder
 sys.path.insert(0, str(ROOT))
 from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdlib + yaml only)
 from clipper.create import trends as ctrends, voice as cvoice  # noqa: E402  (stdlib only)
+from clipper import tagging  # noqa: E402
 
 WEB = Path(__file__).resolve().parent / "web"  # the page: index.html, app.js, app.css
 OUT = ROOT / "output"
@@ -151,6 +152,8 @@ def list_clips():
             "source_title": src.get("title") or "", "source_url": src.get("url") or "",
             "platform": src.get("platform") or "youtube", "has_meta": bool(meta),
             "posts": posts, "state": state, "created": bool(meta.get("created")),
+            "hashtags": tagging.hashtags(meta) if meta else [], "yt_tags": tagging.youtube_tags(meta) if meta else [],
+            "category": next((k for k, v in tagging.CATEGORIES.items() if v == tagging.category_id(meta)), "") if meta else "",
             "topic": ((meta.get("create") or {}).get("job") or {}).get("topic") or "",
         })
     clips.sort(key=lambda c: (c["date"], c["mtime"]), reverse=True)

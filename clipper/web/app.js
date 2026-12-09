@@ -299,6 +299,10 @@ function openPlayer(c) {
     }
   } else if (c.score != null) hy.append(h("div", { class: "note", text: `Claude's virality rating: ${c.score}/10 (made before hype scores existed)` }));
   $("#pWhy").textContent = c.created ? "Original animation: script by Claude, voice by Microsoft Edge, drawn on this PC. Nothing to credit." : (c.signals.length ? `Picked because: ${c.signals.join(", ")}. ` : "") + (c.reason || "") + " Source credited in the description.";
+  $("#pTags").replaceChildren(
+    c.hashtags && c.hashtags.length ? h("div", {}, h("b", { text: "Hashtags: " }), h("span", { class: "hl", text: c.hashtags.join(" ") })) : "",
+    c.yt_tags && c.yt_tags.length ? h("div", {}, h("b", { text: "YouTube search tags: " }), h("span", { class: "note", text: c.yt_tags.join(", ") })) : "",
+    c.category ? h("div", {}, h("b", { text: "Category: " }), h("span", { class: "note", text: c.category })) : "");
   $("#pPosts").replaceChildren(...postChips(c, true));
   $("#pDownload").href = c.video + "?download=1";
   $("#pBlock").hidden = !c.channel || c.created;
