@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, re, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist
+from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue
 
 # Load every module of the run now (uploaders included), not hours later when posting: a long
 # run must use one consistent version of the code even if files are updated meanwhile.
@@ -27,53 +27,115 @@ def run(args):
         con.close()  # don't leave clipper.db open (Windows keeps open files locked)
 
 
+class Skip(Exception):
+    """A link that can't be clipped (blocked channel, already used, ...): the message says why."""
+
+
+def video_from_url(url, cfg, used=()):
+    """A pasted / queued link -> the candidate dict the run works on. Raises Skip with the reason
+    when the channel is blocked or the video was clipped before."""
+    import yt_dlp
+    try:
+        info = yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}).extract_info(url, download=False)
+    except Exception as e:  # noqa: BLE001
+        raise Skip(f"couldn't read the link ({str(e).splitlines()[0][:160]})") from None
+    if info.get("_type") == "playlist" or not info.get("id"):
+        raise Skip("that link is a playlist or channel, not one video")
+    hit = blocklist.match(info, cfg.get("blocked_channels"))
+    if hit:
+        raise Skip(f"its channel is on blocked_channels ({hit})")
+    ek = (info.get("extractor_key") or "youtube").lower()
+    platform = "youtube" if "youtube" in ek else ek.replace("vod", "").replace("clips", "")
+    v = {"id": info["id"], "title": info.get("title") or info["id"], "channel": info.get("channel") or info.get("uploader"),
+         "channel_url": info.get("channel_url") or info.get("uploader_url"), "url": info.get("webpage_url") or url,
+         "license": info.get("license") or "", "views": info.get("view_count") or 0,
+         "duration": info.get("duration") or 0, "heatmap": info.get("heatmap"),
+         "was_live": bool(info.get("was_live")), "platform": platform, "found_by": "your link"}
+    if platform != "youtube":
+        v["key"] = creators.key(platform, v["id"])
+        v["id"] = re.sub(r"[^A-Za-z0-9_-]", "_", str(v["id"]))[:40]
+    if (v.get("key") or v["id"]) in used or v["id"] in used:
+        raise Skip("this video was clipped before (it is in the used-videos history)")
+    if info.get("is_live"):
+        raise Skip("the stream is still live; try again when it has ended")
+    return v
+
+
+def _queued(cfg, used):
+    """Links from the queue (web panel: Add to queue), in order, as (queue item, video or None, why)."""
+    for item in linkqueue.load():
+        try:
+            v = video_from_url(item["url"], cfg, used)
+            v["queue_id"] = item["id"]
+            yield item, v, None
+        except Skip as e:
+            yield item, None, str(e)
+
+
 def _run(args, con):
     cfg = load_config()
     target = args.count or cfg["clips_per_day"]
     used = history.used_videos(con)  # db + data/used_videos.txt + output/ files
     recent = history.recent_channels(con, cfg.get("channel_cooldown_days", 7))
     if args.video:
-        used, recent = set(), set()
-    vids = discover.find_candidates(cfg, used, recent) if not args.video else None
-    if args.discover_only:
-        discover.print_report()
-        return 0 if vids else 1
-    if args.video:
-        import yt_dlp
-        info = yt_dlp.YoutubeDL({"quiet": True}).extract_info(args.video, download=False)
-        hit = blocklist.match(info, cfg.get("blocked_channels"))
-        if hit:
-            log.error("this video's channel is on blocked_channels (%s); not clipping it", hit)
-            progress("skipped: blocked channel", f"{info.get('channel')}: {info.get('title')}")
+        try:
+            one = video_from_url(args.video, cfg, used)
+        except Skip as e:
+            log.error("not clipping %s: %s", args.video, e)
+            progress("skipped: " + str(e), args.video)
             return 1
-        vids = [{"id": info["id"], "title": info["title"], "channel": info.get("channel"),
-                 "channel_url": info.get("channel_url"), "url": info["webpage_url"],
-                 "license": info.get("license") or "", "views": info.get("view_count") or 0,
-                 "duration": info.get("duration") or 0, "heatmap": info.get("heatmap"),
-                 "was_live": bool(info.get("was_live")),
-                 "platform": (info.get("extractor_key") or "youtube").lower().replace("vod", "").replace("clips", "")
-                 if "youtube" not in (info.get("extractor_key") or "youtube").lower() else "youtube"}]
-        if vids[0]["platform"] != "youtube":
-            vids[0]["key"] = creators.key(vids[0]["platform"], vids[0]["id"])
-            vids[0]["id"] = re.sub(r"[^A-Za-z0-9_-]", "_", str(vids[0]["id"]))[:40]
-    if not vids:
-        log.error("no suitable videos found today; try more search_topics in config.yaml")
-        return 1
+        sources, single = iter([one]), True
+    elif args.discover_only:
+        for item, v, why in _queued(cfg, used):  # a look only: the queue is not touched
+            discover.REPORT.append({"title": (v or {}).get("title") or item["url"], "channel": (v or {}).get("channel") or "?",
+                                    "verdict": "queued: clipped first" if v else f"queued, but skip: {why}"})
+        report = list(discover.REPORT)
+        vids = discover.find_candidates(cfg, used, recent)
+        discover.REPORT[:0] = report
+        discover.print_report()
+        return 0 if vids or any(r["verdict"].startswith("queued: clipped") for r in report) else 1
+    else:
+        sources, single = None, False
+
+    def from_queue_then_search():
+        nonlocal single
+        for item, v, why in _queued(cfg, used):
+            if len(made) >= target:
+                return
+            if not v:
+                log.info("queued link skipped (%s): %s", why, item["url"])
+                progress("queued link skipped: " + why, item["url"])
+                linkqueue.remove(item_id=item["id"])
+                continue
+            progress("clipping a queued link first", f"{v['title']} by {v['channel']}")
+            yield v
+        if len(made) >= target:
+            return
+        vids = discover.find_candidates(cfg, used, recent)
+        if not vids:
+            log.error("no suitable videos found today; try more search_topics in config.yaml")
+        single = len(vids) == 1
+        yield from vids
 
     made, tried = [], 0
+    if sources is None:
+        sources = from_queue_then_search()
     max_tries = 1 if args.video else max(1, int(cfg.get("max_videos_per_run", 6)))
     today = datetime.date.today().isoformat()
-    for v in vids:
+    for v in sources:
         if len(made) >= target:
             break
-        if tried >= max_tries:
+        queued = bool(v.get("queue_id"))
+        if tried >= max_tries and not queued:  # your queued links never count against the limit
             log.info("tried %d videos (max_videos_per_run), stopping with %d clip(s)", tried, len(made))
             progress(f"tried {tried} videos (the maximum per run)", f"{len(made)} of {target} clip(s) made")
             break
-        tried += 1
+        if not queued:
+            tried += 1
         key = v.get("key") or v["id"]
         log.info("working on: %s (%s)", v["title"], v["url"])
-        progress(f"picked video {tried} (max {max_tries})", f"{v['title']} by {v['channel']}"
+        progress("your queued link" if queued else f"picked video {tried} (max {max_tries})",
+                 f"{v['title']} by {v['channel']}"
                  + (f", {len(made)} of {target} clips made so far" if made else ""))
         wd = WORK / re.sub(r"[^A-Za-z0-9_-]", "_", key)[:60]
         wd.mkdir(exist_ok=True)
@@ -92,12 +154,14 @@ def _run(args, con):
         except Exception as e:
             log.exception("failed on %s: %s", v["id"], e)
             moments = []
+        if queued:  # tried once: it leaves the queue whatever happened (the log says why)
+            linkqueue.remove(item_id=v["queue_id"])
         con.execute("insert or replace into sources values(?,?,?,?,?,?,?)",
                     (key, v["title"], v["channel"], v["url"], v["license"], v["views"], now_iso()))
         con.commit()
         history.remember(key, v["channel"])  # second, append-only record of used videos
         # one clip per source video keeps channel variety (and lowers reuse per creator)
-        for m in moments[:1 if len(vids) > 1 else target]:
+        for m in moments[:target if (args.video or single) else 1]:
             if len(made) >= target:
                 break
             n = len(made) + 1
@@ -128,8 +192,14 @@ def _run(args, con):
     if not made:
         log.error("no clips produced")
         return 1
+    return _post(made, cfg, con, args.no_upload)
 
+
+def _post(made, cfg, con, no_upload=False):
+    """Save the clips in the database (unless already there) and post them to every enabled platform."""
     for meta in made:
+        if meta.get("clip_id"):
+            continue
         cur = con.execute("insert into clips(video_id,start,\"end\",title,description,file,youtube_id,publish_at,"
                           "created_at) values(?,?,?,?,?,?,?,?,?)",
                           (meta["source"]["id"], meta["moment"]["start"], meta["moment"]["end"], meta["title"],
@@ -137,7 +207,7 @@ def _run(args, con):
         meta["clip_id"] = cur.lastrowid
     con.commit()
 
-    names = platforms.enabled(cfg) if cfg.get("upload", True) and not args.no_upload else []
+    names = platforms.enabled(cfg) if cfg.get("upload", True) and not no_upload else []
     if names:
         log.info("posting to: %s", ", ".join(names))
     else:
@@ -228,6 +298,8 @@ def main():
     p.add_argument("--count", type=int, help="override clips_per_day")
     p.add_argument("--video", help="use this YouTube URL instead of searching")
     p.add_argument("--keep", action="store_true", help="keep work files")
+    p.add_argument("--publish", metavar="CLIP_JSON",
+                   help="post a clip that was already made (its .json in output/) to the enabled platforms")
     p.add_argument("--discover-only", action="store_true",
                    help="only search + screen videos and list what would be picked (no download, no upload)")
     p.add_argument("--login", action="store_true", help="only connect your YouTube account")
@@ -272,7 +344,45 @@ def main():
         runlock.release()
 
 
+def publish(meta_file):
+    """Post one finished clip (output/<name>.json) to the enabled platforms (web panel: Publish)."""
+    from pathlib import Path
+    from .common import load_config as _cfg
+    j = Path(meta_file)
+    meta = json.loads(j.read_text(encoding="utf-8"))
+    meta["file"] = str(j.with_suffix(".mp4"))  # the clip next to its .json, wherever the folder is now
+    if not Path(meta["file"]).exists():
+        log.error("clip file not found: %s", meta["file"])
+        return 1
+    cfg = _cfg()
+    if not cfg.get("upload", True) or not platforms.enabled(cfg):
+        log.error("posting is off (upload: false or no platform enabled): nothing to do")
+        progress("posting is off", "turn on Post clips and a platform in Settings", 100, running=False)
+        return 1
+    con = db()
+    try:
+        name = Path(meta["file"]).name
+        row = next((r for r in con.execute("select id, file from clips order by id desc")
+                    if Path(r[1] or "").name == name), None)
+        meta["clip_id"] = row[0] if row else None
+        progress("publishing a finished clip", meta.get("title", ""))
+        _post([meta], cfg, con)
+        ok = [n for n, r in meta.get("posted", {}).items() if r["status"] == "ok"]
+        return 0 if ok else 1
+    finally:
+        con.close()
+
+
 def _run_locked(a):
+    if a.publish:
+        progress_reset()
+        code = 1
+        try:
+            code = publish(a.publish)
+        finally:
+            progress("finished: clip posted" if code == 0 else "finished: posting failed (see Logs)", "", 100,
+                     running=False)
+        return code
     if a.discover_only:  # a look only: don't count as today's run (catch-up uses last_run.json)
         progress_reset()
         progress("discovery only: searching and screening videos", "nothing is downloaded or posted")

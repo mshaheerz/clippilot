@@ -227,6 +227,7 @@ class TestRunKeepsGoing(unittest.TestCase):
         args = mock.Mock(count=None, video=None, discover_only=False, keep=False, no_upload=True)
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, \
                 mock.patch.object(common, "DATA", Path(d)), \
+                mock.patch.object(cmain.linkqueue, "QUEUE", Path(d) / "link_queue.json"), \
                 mock.patch.object(cmain, "load_config", return_value=cfg), \
                 mock.patch.object(cmain, "OUT", Path(d)), mock.patch.object(cmain, "WORK", Path(d)), \
                 mock.patch.object(cmain.history, "remember"), \
@@ -267,6 +268,7 @@ class TestRunKeepsGoing(unittest.TestCase):
         args = mock.Mock(count=None, video=None, discover_only=False, keep=False, no_upload=True)
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, \
                 mock.patch.object(common, "DATA", Path(d)), \
+                mock.patch.object(cmain.linkqueue, "QUEUE", Path(d) / "link_queue.json"), \
                 mock.patch.object(cmain, "load_config", return_value=cfg), \
                 mock.patch.object(cmain, "WORK", Path(d)), \
                 mock.patch.object(cmain.history, "remember"), \
