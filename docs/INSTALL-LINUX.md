@@ -32,10 +32,12 @@ YouTube sign-in; the daily run itself works on a server without a screen.
    ```
    If the computer was off at that time, it runs about 3 minutes after the next start.
    See it with `crontab -l` (lines ending in `# clippilot`).
-8. **Control panel**:
+8. **Control panel** (opens in your browser at http://127.0.0.1:8765, see [WEB-PANEL.md](WEB-PANEL.md)):
    ```bash
-   ./control_panel.sh
+   ./web_panel.sh
    ```
+   Keep the terminal open while you use it (or run `./web_panel.sh &`). The older window-style
+   panel is still there: `./control_panel.sh`.
 
 Run the schedule from the same user account where you signed in to Claude Code, so the
 daily run can use it. `schedule.sh` saves your current `PATH` into the cron job so it finds

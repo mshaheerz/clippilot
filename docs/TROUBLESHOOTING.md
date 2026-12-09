@@ -4,6 +4,22 @@ Look at the panel first: the activity bar and Dashboard feed show which step is 
 failed (✗), and the **Logs** tab has the full log (`data/clipper.log`) and, for runs started
 from the panel, the console output with any Python error (`data/panel_run.log`).
 
+**The web panel doesn't open / "This site can't be reached"**
+Double-click **ClipPilot** (or `Web Panel.bat`) again; it starts the panel or opens the one that
+is already running. Still nothing: run `.venv\Scripts\python web_panel.py` in the ClipPilot folder
+to see the error. If port 8765 is used by another program, start it with `--port 8800`.
+
+**The phone can't open the panel**
+- Phone access must be on (Settings → Phone access, set on the PC) and the phone on the same Wi-Fi.
+- Windows Firewall: the first time, Windows asks whether Python may use the network. Allow
+  **Private networks**. If you clicked Cancel, open Windows Security → Firewall & network
+  protection → Allow an app through firewall → tick **Private** for Python (`pythonw.exe` in
+  the ClipPilot `.venv` folder).
+- The Wi-Fi network must be set to **Private** in Windows (Settings → Network → Wi-Fi → your network).
+- The PC's address can change after a router restart: use the address / QR code the panel shows now.
+- No QR code: run `.venv\Scripts\pip install -r requirements.txt` once (it adds `qrcode`).
+- Forgot the PIN: set a new one on the PC, or delete `data/web_panel.json`.
+
 **The same video was clipped twice**
 Every used video is remembered in four places (database, `data/used_videos.txt`, the `.json` next
 to each clip, and the clip's file name), so this only happens if all of them were deleted.
@@ -63,8 +79,13 @@ Block this channel. Clips already made or posted are not removed: delete those y
 
 **No "Most replayed" / comment / chat signals**
 Small or new videos have no Most-replayed graph, many have no timestamp comments, and Twitch
-removed chat replay downloads for most VODs. Then the transcript is used alone (or, for
-Twitch / Kick, the creator's top clips of the week). The log says which signals were used.
+removed chat replay downloads for most VODs. Then the sound / picture signals (loud moments,
+laughter / cheering, fast cuts) are used as a hint, and the transcript (or, for Twitch / Kick,
+the creator's top clips of the week). The log says which signals were used.
+
+**"Clip it now" says the video was already used / the channel is blocked**
+Clip it now follows the same rules as the daily run: a video is never clipped twice, blocked
+channels are never used. The reason is shown in the panel and the log.
 
 **YouTube download errors (`Sign in to confirm you're not a bot`, `HTTP Error 403`, `nsig`)**
 YouTube changes often. Each run updates yt-dlp automatically; also make sure Deno is installed

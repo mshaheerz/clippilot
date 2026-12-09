@@ -20,9 +20,10 @@
    After 5-20 minutes a clip appears in `output\`. Watch it.
 7. **Schedule**: double-click `schedule.bat` (every day at 12:30; it runs later if the PC
    was off). Change the time in the control panel.
-8. **Control panel**: double-click `Control Panel.bat`. To get a Desktop icon: right-click
-   `Control Panel.bat` → **Show more options → Send to → Desktop (create shortcut)**, then
-   rename the shortcut to `ClipPilot`.
+8. **Control panel**: double-click **ClipPilot** on the Desktop (`setup.bat` makes that
+   shortcut), or `Web Panel.bat`. It opens in your browser at http://127.0.0.1:8765. See
+   [WEB-PANEL.md](WEB-PANEL.md), also for using it from your phone. The older window-style panel
+   is still there: `Control Panel.bat`.
 
 The scheduled task is called **ClipPilot** in Task Scheduler. The PC must be logged in
 (it runs as you, because it uses your Claude Code sign-in).

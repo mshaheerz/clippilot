@@ -21,7 +21,8 @@ Android only through Termux, slowly and with battery and background limits). So 
    - message when clips are uploaded, with the links, and when something fails
    - `/status`, `/run`, `/clips`, `/pause`, `/resume`, change topics and languages by chat
    - optional "approve before upload": the bot sends the clip, you tap ✅ to upload or ❌ to skip
-2. **Phone-friendly web page** with the same controls as the control panel, reachable on home Wi-Fi.
+2. **Phone-friendly web page** with the same controls as the control panel, reachable on home
+   Wi-Fi: **done**, the web panel with phone access ([WEB-PANEL.md](WEB-PANEL.md)).
 
 ## Run without your PC on (planned)
 

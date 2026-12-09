@@ -17,13 +17,18 @@ edit `config.yaml` with any text editor. Comments (`# ...`) are fine to keep.
 | ● `skip_promotional` | true | Skip ads / product promotions: sales words + phone/WhatsApp in the description, ad words in the title, and Claude's check. |
 | ● `min_quality` | 6 | Claude rates each video 1-10 (from its title/description, then from the transcript); lower ones are skipped. 0 = off. |
 | ● `min_clip_score` | 7 | Clips Claude scores below this (1-10) are dropped. 0 = off. |
-| ● `channel_cooldown_days` | 7 | Don't use the same channel again within this many days (also: at most one video per channel per run). 0 = off. |
+| ● `max_clips_per_channel` | 2 | At most this many clips from one channel within `channel_window_days` (counted from the database and the clips in `output/`). Also: at most one video per channel per run. 0 = no limit. Replaces the old `channel_cooldown_days`; if only that old key is set, it is used as the window. |
+| `channel_window_days` | 7 | The window for `max_clips_per_channel`. |
+| `widen_search` | true | When fewer usable videos are found than needed, search a second time, wider: your topics over the last year plus everyday queries in your languages (e.g. Malayalam comedy, vlogs, interviews), still Creative Commons only. Use your own list instead with `extra_queries: [...]`. `--discover-only` lists why every candidate was skipped. |
 | ● `discovery_mode` | both | `topics` = search your topics; `trending` = per topic the most viewed videos of this week plus "<topic> funny moments / reaction / heated"; `both` = all. Candidates are ranked by **velocity**: views per hour, boosted by like and comment ratios. |
 | `hype_queries` | funny moments, reaction, heated | Words added to each topic for the trending searches. |
 | ● `max_videos_per_run` | 6 | If Claude rejects a video (or it has too little speech / wrong language), the next one is tried, until `clips_per_day` clips are made or this many videos were tried. |
 | ● `weight_heatmap` | 1.0 | Viewer signal: YouTube's "Most replayed" graph. 0 = off. |
 | ● `weight_comments` | 0.6 | Viewer signal: timestamps people write in the top ~200 comments ("3:42 💀"), weighted by likes and emoji. 0 = off. |
 | ● `weight_chat` | 0.8 | Viewer signal: chat replay of streams: messages per 10 s and emote bursts (LUL, KEKW, OMEGALUL, W, 💀). 0 = off. |
+| ● `weight_loudness` | 0.4 | Sound signal: sudden loud moments (shouting, a crash), compared with the 30 s around them. Measured on this PC with ffmpeg. 0 = off. |
+| ● `weight_laughter` | 0.5 | Sound signal: laughter / cheering / applause (loud, noise-like sound for 1 s or more). A heuristic: big explosions or engines can also count. 0 = off. |
+| ● `weight_scenes` | 0.3 | Picture signal: fast cutting (scene changes per 20 s). Downloads a tiny 144p copy of the video; 0 = off, skips that download. |
 | `comment_limit` / `hype_windows` | 200 / 4 | How many top comments are read; how many hype windows are given to Claude. |
 | ● `allowed_creators` | empty | Creators on Twitch / Kick / YouTube / Rumble you have permission to clip. See below. |
 | `creator_items` | 8 | Clips / streams looked at per allowed creator and list. |
@@ -67,7 +72,7 @@ never in `config.yaml`: they are in `.env` and `data/` (both gitignored). Setup:
 Schedule (run time, on/off) is not in `config.yaml`: it lives in Windows Task Scheduler or
 cron, and the control panel changes it for you.
 
-## How moments are picked (viewer signals)
+## How moments are picked (hype signals)
 
 The goal is views, not "valuable" content. For each video ClipPilot first looks at where real
 viewers reacted, combines the signals (with the weights above) into a hype score for every
@@ -76,11 +81,21 @@ second, and gives Claude the best 30-59 s windows together with the transcript:
 1. **Most replayed** graph (YouTube shows it on popular videos).
 2. **Comment timestamps**: "2:41 💀💀" in the top comments, weighted by likes and emoji.
 3. **Chat replay spikes** for streams (YouTube live replays; Twitch/Kick where available).
+4. **Loud moments**, 5. **laughter / cheering** and 6. **fast cuts**, measured from the video
+   itself with ffmpeg + numpy (no AI models, nothing uploaded, a few seconds per video).
 
-When signals exist, every clip **must overlap one of the top 3 windows** (at least 10 s): the
+When viewer signals (1-3) exist, every clip **must overlap one of the top 3 windows** (at least 10 s): the
 answer is checked, Claude is asked once more if it picked elsewhere, and if it still misses,
 ClipPilot cuts the hottest window itself, trimmed to sentence boundaries.
-If none of these signals exist, Claude reads the transcript alone and may pick anywhere. Claude scores every clip for
+With only sound / picture signals (4-6), the windows are a hint: Claude prefers them but may
+pick a clearly better moment elsewhere. With no signals at all, Claude reads the transcript
+alone and may pick anywhere.
+
+Every clip then gets a **hype score from 0 to 100**. Each signal counts half its average
+and half its peak inside the clip (100 = the video's hottest second), weighted like above.
+Together the signals make 70 % of the score and Claude's virality 30 %; with no signals the
+score is the virality × 10. The panel's clip player shows the score and each part. When
+there are several clips, the higher score goes first. Claude scores every clip for
 scroll-stopping potential (hook in the first 2 seconds, surprise, drama, humor, energy, payoff)
 and returns `hook_strength` and `virality` (1-10) with a reason; `min_clip_score` applies to
 `virality`. The ad filter and `min_quality` still apply. The log and the panel feed show which
