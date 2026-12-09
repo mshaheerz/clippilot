@@ -657,6 +657,10 @@ async function start() {
   } catch (e) { /* poll shows it */ }
   const tab = (location.hash || "#dashboard").slice(1);
   go(["dashboard", "clips", "sources", "settings", "logs"].includes(tab) ? tab : "dashboard");
+  window.addEventListener("hashchange", () => {  // typed or bookmarked #page links
+    const t = location.hash.slice(1);
+    if (t !== S.tab && ["dashboard", "clips", "sources", "settings", "logs"].includes(t)) go(t);
+  });
   poll();
 }
 start();
