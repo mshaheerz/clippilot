@@ -1,4 +1,6 @@
 """Sound / picture signals (loudness, laughter, scene cuts) and the 0-100 hype score."""
+import logging
+import os
 import shutil
 import subprocess
 import tempfile
@@ -8,8 +10,10 @@ from unittest import mock
 
 import numpy as np
 
-from clipper import ai, audiosig, signals
-from clipper import main as cmain
+os.environ["CLIPPILOT_NO_PROGRESS"] = "1"   # never touch the real data/progress.* or log
+logging.getLogger("clipper").disabled = True
+from clipper import ai, audiosig, signals  # noqa: E402
+from clipper import main as cmain  # noqa: E402
 
 SR = audiosig.SR
 CFG = {"clip_min_seconds": 20, "clip_max_seconds": 59, "languages": ["en"], "whisper_model": "small",
