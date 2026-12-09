@@ -37,12 +37,11 @@ def decode(audio, max_seconds=None):
     return np.frombuffer(r.stdout, dtype=np.int16).astype(np.float32) / 32768.0
 
 
-def frame_features(x):
-    """(loudness in dB per frame, spectral flatness 0..1 per frame)."""
+def _frames(x):
     np = _np()
     fl = int(SR * FRAME)
     n = len(x) // fl
-    if n < 4:
+    if n < 1:
         return np.zeros(0), np.zeros(0)
     fr = x[: n * fl].reshape(n, fl)
     db = 20 * np.log10(np.sqrt(np.mean(fr ** 2, axis=1)) + 1e-6)
@@ -51,6 +50,54 @@ def frame_features(x):
     band = spec[:, (freqs >= 300) & (freqs <= 3800)]  # where voices, laughs and crowds live
     flat = np.exp(np.mean(np.log(band), axis=1)) / np.mean(band, axis=1)
     return db, flat
+
+
+CHUNK_FRAMES = 240  # 2 minutes per piece: memory stays small even for a 10-hour stream
+
+
+def frame_features(x):
+    """(loudness in dB per frame, spectral flatness 0..1 per frame)."""
+    np = _np()
+    fl = int(SR * FRAME)
+    if len(x) // fl < 4:
+        return np.zeros(0), np.zeros(0)
+    step = fl * CHUNK_FRAMES
+    parts = [_frames(x[i:i + step]) for i in range(0, len(x) // fl * fl, step)]
+    return np.concatenate([d for d, _ in parts]), np.concatenate([f for _, f in parts])
+
+
+def file_features(audio, max_seconds=None):
+    """frame_features of an audio (or video) file, read from ffmpeg piece by piece, so a
+    multi-hour stream never sits in memory whole."""
+    import tempfile
+    np = _np()
+    cmd = ["ffmpeg", "-v", "error", "-i", str(audio), "-vn", "-ac", "1", "-ar", str(SR)]
+    if max_seconds:
+        cmd += ["-t", str(int(max_seconds))]
+    cmd += ["-f", "s16le", "-"]
+    piece = int(SR * FRAME) * CHUNK_FRAMES * 2  # bytes (int16)
+    dbs, fls, buf = [], [], b""
+    with tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, creationflags=NO_WINDOW)
+        while True:
+            b = p.stdout.read(piece)
+            if not b:
+                break
+            buf += b
+            n = len(buf) // (2 * int(SR * FRAME)) * (2 * int(SR * FRAME))
+            if n:
+                d, f = _frames(np.frombuffer(buf[:n], dtype=np.int16).astype(np.float32) / 32768.0)
+                dbs.append(d)
+                fls.append(f)
+                buf = buf[n:]
+        p.stdout.close()
+        rc = p.wait()
+        if rc != 0:
+            err.seek(0)
+            raise RuntimeError(err.read().decode(errors="replace").strip()[-300:] or "ffmpeg failed")
+    if sum(len(d) for d in dbs) < 4:
+        return np.zeros(0), np.zeros(0)
+    return np.concatenate(dbs), np.concatenate(fls)
 
 
 def _per_second(frames, duration, how="max"):
@@ -155,8 +202,7 @@ def media_parts(cfg, audio, duration, video_low=None):
     parts, used = [], []
     if w["loudness"] > 0 or w["laughter"] > 0:
         progress("measuring loudness and laughter / cheering", "ffmpeg + numpy, no AI", actor="ffmpeg")
-        x = decode(audio, max_seconds=duration + 5)
-        db, flat = frame_features(x)
+        db, flat = file_features(audio, max_seconds=duration + 5)
         if w["loudness"] > 0:
             ld = loudness(db, duration)
             if ld:

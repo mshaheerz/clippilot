@@ -15,7 +15,9 @@ def _url(src):
 def download_audio(src, workdir: Path, section=None, name="audio"):
     """Audio of a video (or only `section` = (start, end) seconds of it, for long streams)."""
     label = "downloading the audio" + (f" {_mmss(section[0])}-{_mmss(section[1])}" if section else "")
-    opts = {"quiet": True, "format": "bestaudio/best", "outtmpl": str(workdir / f"{name}.%(ext)s"),
+    # no separate audio stream (Kick, Twitch VODs): the smallest video WITH sound, not the 1080p one
+    opts = {"quiet": True, "format": "bestaudio/worst[acodec!=none][height>=144]/worst[acodec!=none]/best",
+            "outtmpl": str(workdir / f"{name}.%(ext)s"),
             "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}],
             "progress_hooks": [ytdlp_hook(label)]}
     if section:
@@ -55,6 +57,32 @@ def download_lowres(src, workdir: Path):
         log.info("low-res copy for scene cuts failed: %s", e)
         return None
     return next((p for p in workdir.glob("lowres.*") if p.suffix in (".mp4", ".webm", ".mkv")), None)
+
+
+def download_small(src, workdir: Path):
+    """The smallest copy WITH sound (about 144-160p) of a long stream, to find its loud / lively
+    moments and cut the audio around them locally. Raises if it can't be downloaded."""
+    label = "downloading a small copy of the stream (to find its best moments)"
+    progress(label, "lowest quality with sound, analysed on this PC", actor="yt-dlp")
+    opts = {"quiet": True, "no_warnings": True,
+            "format": "worst[acodec!=none][vcodec!=none][height>=144]/worst[acodec!=none]",
+            "outtmpl": str(workdir / "small.%(ext)s"), "progress_hooks": [ytdlp_hook(label)]}
+    with yt_dlp.YoutubeDL(opts) as y:
+        y.download([_url(src)])
+    f = next((p for p in workdir.glob("small.*") if p.suffix in (".mp4", ".webm", ".mkv", ".ts")), None)
+    if not f:
+        raise RuntimeError("small copy not found after download")
+    return f
+
+
+def cut_audio(src: Path, start, end, out: Path):
+    """Audio of src between start and end seconds (local file, no download), as m4a."""
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-to", f"{end:.2f}", "-i", str(src),
+                        "-vn", "-ac", "1", "-ar", "16000", "-c:a", "aac", "-b:a", "64k", str(out)],
+                       capture_output=True, timeout=600)
+    if r.returncode != 0 or not out.exists():
+        raise RuntimeError(r.stderr.decode(errors="replace").strip()[-300:] or "ffmpeg cut failed")
+    return out
 
 
 class WrongLanguage(Exception):

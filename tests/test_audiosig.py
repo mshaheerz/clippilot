@@ -90,7 +90,7 @@ class TestScenes(unittest.TestCase):
 
 class TestMediaParts(unittest.TestCase):
     def test_weights_zero_switch_signals_off(self):
-        with mock.patch.object(audiosig, "decode") as dec:
+        with mock.patch.object(audiosig, "file_features") as dec:
             parts, used = audiosig.media_parts({"weight_loudness": 0, "weight_laughter": 0, "weight_scenes": 0},
                                                "a.m4a", 100, "v.mp4")
         dec.assert_not_called()
@@ -99,7 +99,7 @@ class TestMediaParts(unittest.TestCase):
     def test_loud_moment_becomes_a_part(self):
         x = speech_like(180)
         x[100 * SR:104 * SR] *= 12
-        with mock.patch.object(audiosig, "decode", return_value=x):
+        with mock.patch.object(audiosig, "file_features", return_value=audiosig.frame_features(x)):
             parts, used = audiosig.media_parts({"weight_scenes": 0}, "a.m4a", 180)
         self.assertIn("loudness", [k for k, _, _ in parts])
         self.assertTrue(any(u.startswith("loud moments") for u in used))
@@ -171,6 +171,53 @@ class TestNonStrictPick(unittest.TestCase):
                                   strict=False)
         self.assertEqual(ch.call_count, 1)  # no "asking again"
         self.assertEqual([c["start"] for c in out], [400])
+
+
+class TestFileFeatures(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+    def test_streamed_file_matches_in_memory(self):
+        x = speech_like(300)
+        x[200 * SR:204 * SR] *= 12
+        with tempfile.TemporaryDirectory() as d:
+            raw = Path(d) / "a.raw"
+            raw.write_bytes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
+            wav = Path(d) / "a.wav"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", str(raw),
+                            str(wav)], check=True, capture_output=True)
+            db, flat = audiosig.file_features(wav)
+        db2, flat2 = audiosig.frame_features(x)
+        self.assertEqual(len(db), len(db2))
+        self.assertLess(float(np.max(np.abs(db - db2))), 0.5)
+        peak = max(range(len(ld := audiosig.loudness(db, 300))), key=ld.__getitem__)
+        self.assertTrue(198 <= peak <= 206, peak)
+
+
+class TestLongStreams(unittest.TestCase):
+    V = {"id": "k", "url": "https://kick.com/x/videos/1", "title": "t", "duration": 12000, "platform": "kick",
+         "allowlisted": True}
+
+    def test_pasted_long_stream_without_viewer_signals_is_scanned(self):
+        arr = [0.0] * 12001
+        arr[9000:9020] = [1.0] * 20
+        v = {**self.V, "found_by": "your link"}
+        words = [{"start": float(i), "end": i + 0.5, "word": "w"} for i in range(100)]
+        with mock.patch.object(cmain.signals, "hype_parts", return_value=([], [], [])),                 mock.patch.object(cmain.media, "download_small", return_value=Path("small.mp4")) as dls,                 mock.patch.object(cmain.audiosig, "media_parts", return_value=([("loudness", 0.4, arr)], ["loud moments"])),                 mock.patch.object(cmain.media, "cut_audio", side_effect=lambda s, a, b, o: o) as cut,                 mock.patch.object(cmain.media, "download_audio") as dla,                 mock.patch.object(cmain.media, "transcribe", return_value=(words, "en")):
+            w, lang, wins, used, _, hype = cmain._listen({**CFG, "max_video_minutes": 40}, v, Path("."))
+        dls.assert_called_once()
+        dla.assert_not_called()  # audio is cut from the small copy, not downloaded again
+        self.assertEqual(len(cut.call_args_list), 1)
+        a, b = cut.call_args.args[1:3]
+        self.assertTrue(a < 9000 and b > 9020)
+        self.assertGreaterEqual(min(x["start"] for x in w), a)
+        self.assertFalse(hype["strict"])
+        self.assertEqual(used, ["loud moments"])
+
+    def test_found_by_search_long_stream_still_skipped(self):
+        v = {**self.V, "found_by": "allowed creator"}
+        with mock.patch.object(cmain.signals, "hype_parts", return_value=([], [], [])),                 mock.patch.object(cmain.media, "download_small") as dls:
+            with self.assertRaises(StopIteration):
+                cmain._listen({**CFG, "max_video_minutes": 40}, v, Path("."))
+        dls.assert_not_called()
 
 
 if __name__ == "__main__":

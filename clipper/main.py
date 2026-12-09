@@ -33,7 +33,8 @@ class Skip(Exception):
 
 def video_from_url(url, cfg, used=()):
     """A pasted / queued link -> the candidate dict the run works on. Raises Skip with the reason
-    when the channel is blocked or the video was clipped before."""
+    when the channel is blocked or a clip was already made from it (`used` = history.clipped_videos:
+    a video that was only tried, with no clip, may be tried again when you ask for it)."""
     import yt_dlp
     try:
         info = yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}).extract_info(url, download=False)
@@ -55,7 +56,7 @@ def video_from_url(url, cfg, used=()):
         v["key"] = creators.key(platform, v["id"])
         v["id"] = re.sub(r"[^A-Za-z0-9_-]", "_", str(v["id"]))[:40]
     if (v.get("key") or v["id"]) in used or v["id"] in used:
-        raise Skip("this video was clipped before (it is in the used-videos history)")
+        raise Skip("a clip was already made from this video (see output/ and the clip history)")
     if info.get("is_live"):
         raise Skip("the stream is still live; try again when it has ended")
     return v
@@ -75,18 +76,19 @@ def _queued(cfg, used):
 def _run(args, con):
     cfg = load_config()
     target = args.count or cfg["clips_per_day"]
-    used = history.used_videos(con)  # db + data/used_videos.txt + output/ files
+    used = history.used_videos(con)  # db + data/used_videos.txt + output/ files: the search never retries these
+    clipped = history.clipped_videos(con)  # pasted / queued links are refused only if a clip was made
     per_channel = history.channel_clip_counts(con, discover.channel_limit(cfg)[1])  # clips per channel lately
     if args.video:
         try:
-            one = video_from_url(args.video, cfg, used)
+            one = video_from_url(args.video, cfg, clipped)
         except Skip as e:
             log.error("not clipping %s: %s", args.video, e)
             progress("skipped: " + str(e), args.video)
             return 1
         sources, single = iter([one]), True
     elif args.discover_only:
-        for item, v, why in _queued(cfg, used):  # a look only: the queue is not touched
+        for item, v, why in _queued(cfg, clipped):  # a look only: the queue is not touched
             discover.REPORT.append({"title": (v or {}).get("title") or item["url"], "channel": (v or {}).get("channel") or "?",
                                     "verdict": "queued: clipped first" if v else f"queued, but skip: {why}"})
         report = list(discover.REPORT)
@@ -99,7 +101,7 @@ def _run(args, con):
 
     def from_queue_then_search():
         nonlocal single
-        for item, v, why in _queued(cfg, used):
+        for item, v, why in _queued(cfg, clipped):
             if len(made) >= target:
                 return
             if not v:
@@ -244,6 +246,24 @@ def _post(made, cfg, con, no_upload=False):
     return 0
 
 
+def _scan_long(cfg, v, wd, dur, nwin):
+    """A long stream without viewer signals that you asked for: download its smallest copy with
+    sound, measure loudness / laughter / scene cuts over the whole stream (in pieces) and return
+    (local file, hype windows, parts, names). Only the audio around those windows is transcribed."""
+    progress("no viewer signals: scanning the whole stream for loud / lively moments",
+             f"{ai._hms(dur)} long", actor="ClipPilot")
+    small = media.download_small(v["url"], wd)
+    scenes = float(cfg.get("weight_scenes", 0.3)) > 0
+    mparts, mused = audiosig.media_parts(cfg, small, dur, small if scenes else None)
+    windows = []
+    if mparts:
+        windows = signals.top_windows(signals.combine(mparts, dur), cfg["clip_min_seconds"],
+                                      cfg["clip_max_seconds"], nwin)
+        progress("hottest moments (sound / picture)", ", ".join(mused) + " -> " + ", ".join(
+            f"{ai._hms(a)}-{ai._hms(b)}" for a, b, _ in windows), actor="ClipPilot")
+    return small, windows, mparts, mused
+
+
 def _listen(cfg, v, wd):
     """Viewer + sound / picture signals + transcript.
     Returns (words, lang, hype windows, signals used, notes, hype) where hype = {"parts": per-second
@@ -277,9 +297,19 @@ def _listen(cfg, v, wd):
     # them instead of to the start, so peaks late in the video are not missed
     ml_long = bool(windows) and "ml" in (langs or []) and dur > int(cfg.get("ml_max_minutes", 15) * 60)
     if dur > cfg["max_video_minutes"] * 60 or ml_long:  # long stream: only around the spikes
+        local = None
         if not windows:
-            log.info("long stream without viewer signals, skipping")
-            raise StopIteration
+            if v.get("found_by") != "your link":  # the daily search has other videos to try
+                log.info("long stream without viewer signals, skipping")
+                raise StopIteration
+            # a link you pasted / queued: find its loud / lively moments ourselves
+            local, windows, mparts, mused = _scan_long(cfg, v, wd, dur, nwin)
+            parts, used = parts + mparts, used + mused
+            if not windows:
+                log.info("long stream: no loud or lively moments found, skipping")
+                progress("no stand-out moments found in this stream", "nothing louder or livelier than the rest",
+                         actor="ClipPilot")
+                raise StopIteration
         words, lang = [], None
         spans = []  # windows +-30 s, merged where they touch
         for a, b, _ in sorted(windows):
@@ -289,7 +319,12 @@ def _listen(cfg, v, wd):
             else:
                 spans.append((pa, pb))
         for i, (pa, pb) in enumerate(spans):
-            audio = media.download_audio(v["url"], wd, (pa, pb), f"audio{i}")
+            if local:
+                progress(f"cutting the audio {ai._hms(pa)}-{ai._hms(pb)}", f"part {i + 1} of {len(spans)}",
+                         actor="ffmpeg")
+                audio = media.cut_audio(local, pa, pb, wd / f"audio{i}.m4a")
+            else:
+                audio = media.download_audio(v["url"], wd, (pa, pb), f"audio{i}")
             w, lang = media.transcribe(audio, *wargs)
             words += [{**x, "start": x["start"] + pa, "end": x["end"] + pa} for x in w]
     else:

@@ -55,6 +55,25 @@ def used_videos(con):
     return ids
 
 
+def clipped_videos(con):
+    """Videos a clip was actually MADE from (database clips + output/ files). A link you paste
+    is refused only for these: a video that was tried but gave no clip may be tried again."""
+    ids = {r[0] for r in _rows(con, "select video_id from clips")}
+    for p in OUT.glob("*"):
+        if p.suffix == ".json":
+            try:
+                vid = (json.loads(p.read_text(encoding="utf-8")).get("source") or {}).get("id")
+                if vid:
+                    ids.add(vid)
+            except (OSError, ValueError):
+                pass
+        m = _ID_IN_NAME.match(p.stem)
+        if m:
+            ids.add(m.group(1))
+    ids.discard(None)
+    return ids
+
+
 def recent_channels(con, days):
     """Channels used in the last `days` days (lower-case names)."""
     if not days or days <= 0:
