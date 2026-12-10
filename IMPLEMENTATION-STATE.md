@@ -75,6 +75,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - Face framing: one speaker at a time (no two-person split), crops on-screen text beside the face; face-cam must sit at the left/right side. Old Haar cascades are gone in OpenCV 5, hence YuNet.
 
 ## Next ideas
+- Editing dashboard (inbox, trim & cut, AI thumbnail, AI hashtags, per-platform publish, auto_upload switch): plan + mockup in docs/EDITOR-PLAN.md, waiting for shaheer's approval.
 - shaheer wants a more animated Create style (like an Instagram reference reel).
 - Telegram bot for phone control / approve-before-upload.
 - Retry failed platform posts; spread non-YouTube posts over the day; TikTok audit.
@@ -85,3 +86,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-10: fix Find & clip "doing nothing" (stale panel answered "Unknown run kind"): panel now warns when its code is outdated, toast on start; Sources topic box had duplicate ids with the dashboard one, renamed to srcTopicForm/srcTopicInput.
 - 2026-12-10: ClipPilot.bat replaces an outdated idle panel (ping reports pid + start time; netstat fallback for older panels).
 - 2026-12-10: face-tracking 9:16 crop with per-clip/per-stretch face check, smoothed path, face-cam split for streams, blurred-frame fallback (reframe.py, config `reframe`, opencv-python-headless).
+- 2026-12-10: Editing dashboard research (6 open-source editors) and plan in docs/EDITOR-PLAN.md; decision: stay plain HTML + ffmpeg server render, no React migration. Mockup only, no code yet.
