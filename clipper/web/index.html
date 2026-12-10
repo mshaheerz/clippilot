@@ -54,6 +54,14 @@
           <button class="btn primary big" type="submit" id="clipNowBtn">Clip it now</button>
           <button class="btn big" type="button" id="queueBtn">Add to queue</button>
           <button class="btn big" type="button" id="autoBtn">Auto-find today</button>
+          <button class="btn big" type="button" id="trendBtn" title="Ignores your topics and languages: clips what India / Kerala is watching right now">🔥 Find trending</button>
+        </form>
+        <div class="note warn" id="cutsNote"></div>
+        <form class="make-row topic-row" id="topicForm" autocomplete="off">
+          <label for="topicInput" class="sr">Subject to find and clip</label>
+          <input id="topicInput" class="input" maxlength="120" placeholder="Or type a subject, e.g. Ezhuthachan controversy">
+          <button class="btn big" type="submit" id="topicBtn">Find &amp; clip</button>
+          <label class="check"><input type="checkbox" id="nonCc"> Include non-CC videos (at your own risk)</label>
         </form>
         <div class="note" id="queueNote"></div>
       </section>

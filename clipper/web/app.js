@@ -102,7 +102,7 @@ async function poll() {
 function renderRunbar(st) {
   const p = st.progress || {}, sp = $("#runSpin"), bar = $("#runBar"), fill = $("#runBarFill");
   $("#stopBtn").hidden = !st.running;
-  $("#autoBtn").disabled = $("#clipNowBtn").disabled = st.running;
+  $$("#autoBtn, #clipNowBtn, #trendBtn, #topicBtn").forEach(b => b.disabled = st.running);
   $$("#cWrite, #cBoth, #cMake, #cMakePost, #cTrend").forEach(b => b.disabled = st.running);
   if (st.running) {
     sp.className = "spin on";
@@ -187,7 +187,7 @@ function bindMake() {
     ev.preventDefault();
     const url = $("#linkInput").value.trim();
     if (!url) { $("#linkInput").focus(); return toast("Paste a video link first.", true); }
-    if (!await confirmBox("Clip this video now?", `${url}\n\nClipPilot downloads it, picks the best moment and makes a clip, then posts it per your Settings. This takes 5-20 minutes. Blocked channels and videos already used are still skipped.`, "Clip it now")) return;
+    if (!await confirmBox("Clip this video now?", `${url}\n\nClipPilot downloads it, picks the best moment and makes a clip, then posts it per your Settings. This takes 5-20 minutes. Blocked channels are skipped. A video clipped before is cut again at a different moment (or skipped when every good moment is already a clip).`, "Clip it now")) return;
     await api("/api/run", { kind: "url", url });
     $("#linkInput").value = ""; toast("Started: watch Live activity."); poll1();
   }));
@@ -204,6 +204,33 @@ function bindMake() {
     await api("/api/run", { kind: "auto" });
     toast("Started: watch Live activity."); poll1();
   }));
+  $("#trendBtn").addEventListener("click", run(async () => {
+    if (!await confirmBox("Find what's trending and clip it?", "Ignores your topics and languages: looks at Google Trends (India), viral Kerala / India searches (most viewed this week) and your allowed creators, picks the hottest usable video and makes 1 clip, then posts it per your Settings. Blocked channels, ads, videos already used and (if on) the Creative Commons rule still apply. 10-30 minutes.", "Find trending")) return;
+    await api("/api/run", { kind: "trending" });
+    toast("Started: watch Live activity."); poll1();
+  }));
+  $("#topicForm").addEventListener("submit", run(async ev => {
+    ev.preventDefault();
+    const topic = $("#topicInput").value.trim(), nonCc = $("#nonCc").checked;
+    if (topic.length < 3) { $("#topicInput").focus(); return toast("Type a subject first, e.g. a news story or trend.", true); }
+    if (!await confirmBox(`Find a video about "${topic}" and clip it?`, "Searches recent videos about it (English + Malayalam, most viewed this week and newest), Claude keeps only the ones really about it, then 1 clip is made and posted per your Settings." + (nonCc ? "\n\nNon-Creative-Commons videos are allowed for this run: reposting them can get your channel a copyright strike." : ""), "Find & clip")) return;
+    await api("/api/run", { kind: "topic", topic, include_non_cc: nonCc });
+    $("#nonCc").checked = false; toast("Started: watch Live activity."); poll1();
+  }));
+  let cutsT = 0;
+  $("#linkInput").addEventListener("input", () => {
+    clearTimeout(cutsT);
+    cutsT = setTimeout(async () => {
+      const url = $("#linkInput").value.trim(), box = $("#cutsNote");
+      if (!/^https?:\/\//.test(url)) { box.textContent = ""; return; }
+      try {
+        const r = await api("/api/cuts?url=" + encodeURIComponent(url));
+        box.textContent = r.cuts.length ? `Already clipped ${r.cuts.length} time${r.cuts.length == 1 ? "" : "s"}: ` +
+          r.cuts.map(c => `${dur(c.start)}-${dur(c.end)}${c.title ? ` (${c.title})` : ""}`).join(", ") +
+          ". Clip it now cuts a different moment." : "";
+      } catch (e) { box.textContent = ""; }
+    }, 350);
+  });
   $("#stopBtn").addEventListener("click", run(async () => {
     if (!await confirmBox("Stop the run?", "Stops the current run and everything it started (downloads, Whisper, ffmpeg). Clips already finished are kept.", "Stop run")) return;
     await api("/api/stop", {});

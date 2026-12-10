@@ -15,6 +15,9 @@ import logging  # noqa: E402
 logging.getLogger("clipper").disabled = True  # never write the real data/clipper.log
 from clipper import common, linkqueue, main as cmain  # noqa: E402
 
+_TMP = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+cmain.history.USED_FILE = Path(_TMP.name) / "used_videos.txt"  # never append test ids to the real history
+
 CFG = {"clips_per_day": 1, "max_videos_per_run": 1, "clip_min_seconds": 30, "clip_max_seconds": 59,
        "languages": ["en"], "upload": False, "blocked_channels": ["@Blocked"], "llm_model": "claude-code"}
 
@@ -69,7 +72,8 @@ class TestPastedLink(unittest.TestCase):
             with self.assertRaisesRegex(cmain.Skip, "couldn't read"):
                 cmain.video_from_url("https://www.youtube.com/watch?v=CCCCCCCCCCC", CFG)
 
-    def test_clip_it_now_refuses_a_used_video(self):
+    def test_clip_it_now_cuts_a_used_video_again(self):
+        """Clipped before: no longer refused; the run looks for a different moment (see test_cuts)."""
         import yt_dlp
         args = mock.Mock(count=None, video="https://www.youtube.com/watch?v=AAAAAAAAAAA", discover_only=False,
                          keep=False, no_upload=True)
@@ -81,9 +85,10 @@ class TestPastedLink(unittest.TestCase):
                 mock.patch.object(cmain, "WORK", Path(d)), \
                 mock.patch.object(cmain.history, "used_videos", return_value={"AAAAAAAAAAA"}), \
                 mock.patch.object(cmain.history, "clipped_videos", return_value={"AAAAAAAAAAA"}), \
-                mock.patch.object(cmain, "_listen") as listen:
+                mock.patch.object(cmain.history, "remember"), \
+                mock.patch.object(cmain, "_listen", side_effect=StopIteration) as listen:
             self.assertEqual(cmain._run(args, mock.MagicMock()), 1)
-        listen.assert_not_called()
+        listen.assert_called_once()
 
     def test_clip_it_now_retries_a_video_that_gave_no_clip(self):
         """Tried before without a clip (e.g. a long stream that was skipped): your link is tried again."""

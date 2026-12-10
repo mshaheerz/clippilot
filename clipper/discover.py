@@ -433,3 +433,147 @@ def print_report():
               f"{r['title']}  ({r['channel']})" + (f" [{r['found_by']}]" if r.get("found_by") else ""))
         if r.get("why"):
             print(f"{'':<52}{r['why']}")
+
+
+# ---------------------------------------------------------------- extra flows (buttons on the Dashboard)
+# Both work beside the daily search and change nothing in it. They still skip blocked channels,
+# videos already used, ads, and (unless you allow it for one run) non-Creative-Commons videos.
+
+TREND_QUERIES = ["malayalam trending", "kerala viral", "malayalam news today", "trending india", "viral today india"]
+
+
+def _hunt(cfg, qs, used_ids, channel_counts, label, want):
+    """Search + check + Claude screening for a ready list of queries. Returns (picked, looked at)."""
+    REPORT.clear()
+    STATS.clear()
+    seen, scored = set(), []
+    blocked = cfg.get("blocked_channels") or []
+    excludes, _ = effective_excludes(cfg)
+    cands = _search(cfg, qs, seen, used_ids, blocked, label)
+    log.info("%s: %d candidates from %d searches", label, len(cands), len(qs))
+    _check(cfg, cands, scored, want, channel_counts, excludes, blocked)
+    return scored, seen
+
+
+def lang_boost(s):
+    """Find trending ignores your language setting but still prefers what your audience understands:
+    Malayalam x3, English / Manglish x1.5, other languages x1 (from the title's script)."""
+    letters = [ch for ch in s.get("title") or "" if ch.isalpha()]
+    if any("\u0d00" <= ch <= "\u0d7f" for ch in letters):
+        return 3.0
+    if letters and sum(ch.isascii() for ch in letters) / len(letters) >= 0.9:
+        return 1.5
+    return 1.0
+
+
+def _finish(cfg, scored, seen, what, rank=None, min_viral=0):
+    scored.sort(key=rank or (lambda s: s["score"]), reverse=True)
+    picked = []
+    for s in _ai_screen(cfg, scored):
+        if min_viral and s.get("virality") is not None and s["virality"] < min_viral and not s.get("allowlisted"):
+            _skip("not viral enough", s, f"Claude: virality {s['virality']}/10 < {min_viral} ({s.get('why') or ''})")
+            continue
+        picked.append(s)
+    for s in picked[:5]:
+        log.info("%s candidate: %s (%s), %.0f views/h, found by %s%s", what, s["title"], s["channel"],
+                 s.get("views_per_hour", 0), s.get("found_by"), f"; Claude: {s['why']}" if s.get("why") else "")
+    if picked:
+        s = picked[0]
+        why = (f"{s.get('views_per_hour', 0):,.0f} views/hour, {s.get('views', 0):,} views, found by "
+               f"{s.get('found_by')}" + (f"; Claude: {s['why']}" if s.get("why") else ""))
+        log.info("%s: picked %s (%s) because %s", what, s["title"], s["channel"], why)
+        progress(f"{what}: picked a video", f"{s['title']} by {s['channel']}: {why}", actor="ClipPilot")
+    summary = ", ".join(f"{n} {w}" for w, n in sorted(STATS.items(), key=lambda x: -x[1]))
+    log.info("%s summary: %d usable of %d looked at; skipped: %s", what, len(picked), len(seen), summary or "none")
+    return picked
+
+
+def find_trending(cfg, used_ids, channel_counts=None):
+    """🔥 Find trending: ignores your topics and languages. Searches what India / Kerala is watching
+    now (Google Trends India + viral queries, most viewed this week) plus your allowed creators."""
+    cc = bool(cfg.get("creative_commons_only", True))
+    hcfg = {**cfg, "languages": [], "search_topics": [], "discovery_mode": "trending"}
+    try:
+        from .create import trends
+        hot = [t["title"] for t in trends.google_trends(12)]
+    except Exception as e:  # noqa: BLE001 - the fixed queries still work
+        log.warning("Google Trends failed: %s", e)
+        hot = []
+    progress("finding what's trending right now", ("Google Trends (India): " + ", ".join(hot[:8])) if hot
+             else "Google Trends unavailable: using viral searches", actor="Trends")
+    qs = [(t, t, f"Google Trends: {t}", _SP_VIEWS[(cc, "week")]) for t in hot[:8]]
+    qs += [(f"{t} malayalam", t, f"Google Trends (Malayalam): {t}", _SP_VIEWS[(cc, "week")]) for t in hot[:4]
+           if not any("\u0d00" <= ch <= "\u0d7f" for ch in t)]
+    qs += [(q, q, f"viral search: {q}", _SP_VIEWS[(cc, "week")]) for q in TREND_QUERIES]
+    scored, seen = _hunt(hcfg, qs, used_ids, channel_counts, "searching trending videos",
+                         max(6, int(cfg.get("max_videos_per_run", 6))))
+    if cfg.get("allowed_creators"):
+        from . import creators
+        try:
+            scored += creators.find(cfg, used_ids)
+        except Exception as e:  # noqa: BLE001
+            log.warning("allow-listed creators failed: %s", e)
+    picked = _finish(hcfg, scored, seen, "Find trending", rank=lambda s: s["score"] * lang_boost(s),
+                     min_viral=6)
+    for s in picked:
+        s["any_language"] = True
+    if not picked:
+        log.error("Find trending: no usable trending video%s", " under Creative Commons" if cc else "")
+        progress("no usable trending video found", "all were used before, blocked, ads or not Creative Commons"
+                 if cc else "all were used before, blocked or ads", actor="ClipPilot")
+    return picked
+
+
+def find_topic(cfg, topic, used_ids, channel_counts=None, include_non_cc=False):
+    """Find & clip: recent videos ABOUT the subject you typed (English + Malayalam searches, most viewed
+    and newest), Claude keeps only the ones really about it. Your skip words lose to the topic."""
+    from . import ai
+    topic = " ".join(str(topic).split())[:120]
+    cc = bool(cfg.get("creative_commons_only", True)) and not include_non_cc
+    # news clips are short and debates long: 1-90 minutes here, whatever your daily limits are
+    hcfg = {**cfg, "creative_commons_only": cc, "languages": [], "search_topics": [topic],
+            "discovery_mode": "topics", "min_views": min(int(cfg.get("min_views", 1000) or 0), 500),
+            "min_video_minutes": min(1, cfg.get("min_video_minutes", 1)),
+            "max_video_minutes": max(90, cfg.get("max_video_minutes", 40))}
+    if include_non_cc and cfg.get("creative_commons_only", True):
+        log.warning("Find & clip: non-Creative-Commons videos allowed for this run (you ticked it)")
+        progress("non-Creative-Commons videos allowed for this run", "copyright-strike risk: you chose this",
+                 actor="ClipPilot")
+    queries = ai.topic_queries(cfg, topic)
+    log.info("Find & clip %r: searching %s", topic, " | ".join(queries))
+    qs = []
+    for q in queries:
+        qs.append((q, topic, f'topic "{q}": most viewed this week', _SP_VIEWS[(cc, "week")]))
+        qs.append((q, topic, f'topic "{q}": this month', _SP[(cc, "month")]))
+    scored, seen = _hunt(hcfg, qs, used_ids, channel_counts, "searching YouTube",
+                         max(8, int(cfg.get("max_videos_per_run", 6)) + 2))
+    if scored:
+        scored.sort(key=lambda s: s["score"], reverse=True)
+        top = scored[:15]
+        try:
+            rel = ai.relevance(cfg, topic, top)
+        except Exception as e:  # noqa: BLE001 - keep them; the title search already matched
+            log.warning("relevance check failed (%s): keeping the search results", e)
+            rel = {}
+        keep = []
+        for s in top:
+            ok, why = rel.get(s["id"], (True, ""))
+            if not ok:
+                _skip("not about the topic", s, f"Claude: not about {topic} ({why})")
+                continue
+            s["topic_reason"] = why
+            keep.append(s)
+        scored = keep
+    picked = _finish(hcfg, scored, seen, "Find & clip")
+    for s in picked:
+        s["any_language"] = True
+        s["asked"] = True  # like a pasted link: a long video without viewer data is scanned, not skipped
+    if not picked:
+        if cc:
+            msg = (f'nothing about "{topic}" under Creative Commons. Tick "Include non-CC videos (at your own '
+                   f'risk)" and try again, or try other words.')
+        else:
+            msg = f'no usable video about "{topic}" (used before, blocked, ads or off-topic). Try other words.'
+        log.error("Find & clip: %s", msg)
+        progress("Find & clip: nothing to clip", msg, actor="ClipPilot")
+    return picked

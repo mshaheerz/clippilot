@@ -20,12 +20,24 @@ the same settings.
 - **Dashboard**
   - The run bar shows what is happening right now: who is working (yt-dlp, Whisper, Claude,
     ffmpeg, YouTube API, …), the step, a progress bar and timers. **Stop** ends the run.
-  - **Make clips** has three options:
+  - **Make clips** has these options:
     - **Clip it now**: paste a YouTube link (or a Twitch / Kick / Rumble link from an allowed
-      creator) and only that video is clipped. Blocked channels and already-used videos are
-      refused with the reason.
-    - **Add to queue**: queued links are used first in the next daily run, before the search.
-    - **Auto-find today**: runs the normal daily search now.
+      creator) and only that video is clipped. Blocked channels are refused with the reason.
+      A video clipped before is cut again at a **different** moment: while you paste, the panel
+      shows "Already clipped N times" with the earlier cuts, and the run skips it with "all good
+      moments already clipped (N cuts)" when nothing good is left.
+    - **Add to queue**: queued links are used first in the next daily run, before the search
+      (same re-cut rule).
+    - **Auto-find today**: runs the normal daily search now (your topics and languages).
+    - **🔥 Find trending**: ignores your topics and languages. Reads Google Trends (India) and
+      viral Kerala / India searches (most viewed this week) plus your allowed creators, picks the
+      hottest usable video and makes 1 clip. The feed says which video it picked and why.
+    - **Find & clip**: type a subject (e.g. *Ezhuthachan controversy*). Claude writes English and
+      Malayalam search queries, recent and most-viewed videos are searched, Claude keeps only the
+      ones really about it, and the best one is clipped (1 clip). If the Creative Commons rule
+      leaves nothing, the feed says so: tick **Include non-CC videos (at your own risk)** to allow
+      them for that one run (off by default, and it unticks itself).
+    - All of them still skip blocked channels, ads and videos already used by the search.
   - The **live activity feed** has one line per step, with coloured avatars per tool.
   - **Latest clips** shows 9:16 cards. Click one to play it, see its **hype score**, and
     **Publish** a clip that is waiting (it stays private), or **Block channel**.

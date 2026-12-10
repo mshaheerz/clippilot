@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent  # the ClipPilot folder
 sys.path.insert(0, str(ROOT))
 from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdlib + yaml only)
 from clipper.create import trends as ctrends, voice as cvoice  # noqa: E402  (stdlib only)
-from clipper import tagging  # noqa: E402
+from clipper import tagging, cuts as ccuts  # noqa: E402  (cuts: read-only look-ups, stdlib only)
 
 WEB = Path(__file__).resolve().parent / "web"  # the page: index.html, app.js, app.css
 OUT = ROOT / "output"
@@ -658,6 +658,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self.fail(str(e), 502)
             if path == "/api/queue":
                 return self.send_json({"queue": linkqueue.load()})
+            if path == "/api/cuts":
+                return self.send_json({"cuts": previous_cuts((q.get("url") or [""])[0])})
             if path == "/api/logs":
                 n = int((q.get("n") or ["4000"])[0])
                 return self.send_json(read_logs(max(100, min(n, 20000))))
@@ -763,7 +765,34 @@ def p_run(h, b):
         return RUNNER.launch(["--video", url], "Clip it now")
     if kind == "discover":
         return RUNNER.launch(["--discover-only"], "Discover only")
+    if kind == "trending":
+        return RUNNER.launch(["--trending"] + (["--no-upload"] if b.get("no_upload") else []), "Find trending")
+    if kind == "topic":
+        topic = " ".join(str(b.get("topic") or "").split())[:120]
+        if len(topic) < 3:
+            return "Type a subject first, e.g. a news story or trend."
+        TOPIC_FILE.write_text(topic, encoding="utf-8")  # Malayalam / & / % survive a .bat command line this way
+        return RUNNER.launch(["--topic-file", str(TOPIC_FILE)] + (["--include-non-cc"] if b.get("include_non_cc") else [])
+                             + (["--no-upload"] if b.get("no_upload") else []), "Find & clip")
     return "Unknown run kind"
+
+
+TOPIC_FILE = DATA / "topic.txt"
+
+
+def previous_cuts(url):
+    """Earlier cuts of a pasted link (read-only, no network): the next clip avoids these parts."""
+    ids = ccuts.ids_from_url(url)
+    if not ids or not core.DB.exists():
+        return []
+    try:
+        con = sqlite3.connect(f"file:{core.DB.as_posix()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return []
+    try:
+        return ccuts.lookup(con, ids)
+    finally:
+        con.close()
 
 
 # -------------------------------------------------- Create mode (original animated Shorts)

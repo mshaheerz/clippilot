@@ -21,8 +21,10 @@ to see the error. If port 8765 is used by another program, start it with `--port
 - Forgot the PIN: set a new one on the PC, or delete `data/web_panel.json`.
 
 **The same video was clipped twice**
-Every used video is remembered in four places (database, `data/used_videos.txt`, the `.json` next
-to each clip, and the clip's file name), so this only happens if all of them were deleted.
+The daily search never picks a used video again: it is remembered in four places (database,
+`data/used_videos.txt`, the `.json` next to each clip, and the clip's file name). A link you paste
+or queue again IS clipped again, on purpose, but at a different moment: every cut is kept in the
+`cuts` table of `data/clipper.db` and new clips stay at least 5 seconds away from old ones.
 
 **Clips from ads or boring videos**
 Keep "Skip ads / product promotions" on and raise "Min video quality" in Settings → Quality filters.
@@ -83,9 +85,16 @@ removed chat replay downloads for most VODs. Then the sound / picture signals (l
 laughter / cheering, fast cuts) are used as a hint, and the transcript (or, for Twitch / Kick,
 the creator's top clips of the week). The log says which signals were used.
 
-**"Clip it now" says the video was already used / the channel is blocked**
-Clip it now follows the same rules as the daily run: a video is never clipped twice, blocked
-channels are never used. The reason is shown in the panel and the log.
+**"Clip it now" says "all good moments already clipped" / the channel is blocked**
+A video you clipped before is cut again at the next best moment. When every good moment is already
+a clip, the run says "all good moments already clipped (N cuts)" and lists the earlier cuts. While
+you paste a link, the panel shows "Already clipped N times" with those cuts. Blocked channels are
+never used. The reason is shown in the panel and the log.
+
+**Find & clip: "nothing about ... under Creative Commons"**
+Most news and trending videos are not Creative Commons. Try other words, or tick "Include non-CC
+videos (at your own risk)" for that one run: reposting someone else's video can get your channel a
+copyright strike.
 
 **YouTube download errors (`Sign in to confirm you're not a bot`, `HTTP Error 403`, `nsig`)**
 YouTube changes often. Each run updates yt-dlp automatically; also make sure Deno is installed

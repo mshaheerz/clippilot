@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, re, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging
+from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging, cuts
 
 # Load every module of the run now (uploaders included), not hours later when posting: a long
 # run must use one consistent version of the code even if files are updated meanwhile.
@@ -33,8 +33,8 @@ class Skip(Exception):
 
 def video_from_url(url, cfg, used=()):
     """A pasted / queued link -> the candidate dict the run works on. Raises Skip with the reason
-    when the channel is blocked or a clip was already made from it (`used` = history.clipped_videos:
-    a video that was only tried, with no clip, may be tried again when you ask for it)."""
+    when the channel is blocked, or a clip was already made from it and `used` lists it (the run
+    passes nothing here: a video clipped before is cut again at a DIFFERENT moment, see cuts.py)."""
     import yt_dlp
     try:
         info = yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}).extract_info(url, download=False)
@@ -77,18 +77,30 @@ def _run(args, con):
     cfg = load_config()
     target = args.count or cfg["clips_per_day"]
     used = history.used_videos(con)  # db + data/used_videos.txt + output/ files: the search never retries these
-    clipped = history.clipped_videos(con)  # pasted / queued links are refused only if a clip was made
+    cuts.ensure(con)  # per-video cut history (pasted / queued links are cut again at a new moment)
     per_channel = history.channel_clip_counts(con, discover.channel_limit(cfg)[1])  # clips per channel lately
+    trending = getattr(args, "trending", False) is True
+    topic = getattr(args, "topic", None)
+    topic = topic.strip() if isinstance(topic, str) and topic.strip() else None
     if args.video:
         try:
-            one = video_from_url(args.video, cfg, clipped)
+            one = video_from_url(args.video, cfg)
         except Skip as e:
             log.error("not clipping %s: %s", args.video, e)
             progress("skipped: " + str(e), args.video)
             return 1
         sources, single = iter([one]), True
+    elif trending or topic:  # 🔥 Find trending / Find & clip: their own search, the queue is not touched
+        target = args.count or 1
+        if trending:
+            vids = discover.find_trending(cfg, used, per_channel)
+        else:
+            vids = discover.find_topic(cfg, topic, used, per_channel, getattr(args, "include_non_cc", False) is True)
+        if not vids:
+            return 1
+        sources, single = iter(vids), len(vids) == 1
     elif args.discover_only:
-        for item, v, why in _queued(cfg, clipped):  # a look only: the queue is not touched
+        for item, v, why in _queued(cfg, ()):  # a look only: the queue is not touched
             discover.REPORT.append({"title": (v or {}).get("title") or item["url"], "channel": (v or {}).get("channel") or "?",
                                     "verdict": "queued: clipped first" if v else f"queued, but skip: {why}"})
         report = list(discover.REPORT)
@@ -101,7 +113,7 @@ def _run(args, con):
 
     def from_queue_then_search():
         nonlocal single
-        for item, v, why in _queued(cfg, clipped):
+        for item, v, why in _queued(cfg, ()):
             if len(made) >= target:
                 return
             if not v:
@@ -139,13 +151,27 @@ def _run(args, con):
         progress("your queued link" if queued else f"picked video {tried} (max {max_tries})",
                  f"{v['title']} by {v['channel']}"
                  + (f", {len(made)} of {target} clips made so far" if made else ""))
+        prev = cuts.for_video(con, key, v["id"])  # earlier cuts of this video: cut a different moment
+        v["previous_cuts"] = prev
+        if prev:
+            log.info("already clipped %d time(s): %s; looking for a different moment", len(prev),
+                     cuts.describe(prev, ai._hms))
+            progress(f"already clipped {len(prev)} time(s): looking for a different moment",
+                     "earlier cuts: " + cuts.describe(prev, ai._hms))
+            if (v.get("duration") or 0) <= cfg["clip_max_seconds"] + 5:  # a short clip is used whole
+                _all_done(v, prev, queued)
+                continue
         wd = WORK / re.sub(r"[^A-Za-z0-9_-]", "_", key)[:60]
         wd.mkdir(exist_ok=True)
         lang, used_sig = None, []
+        found = -1  # moments Claude found (-1: never got that far)
         try:
             words, lang, windows, used_sig, notes, hype = _listen(cfg, v, wd)
-            moments = ai.pick_moments(cfg, v, media.transcript_lines(words), max(2, target - len(made)), lang,
-                                      windows, used_sig, notes, words, hype["strict"])
+            moments = ai.pick_moments(cfg, v, media.transcript_lines(words),
+                                      max(2, target - len(made)) + min(len(prev), 3), lang,
+                                      windows, used_sig, notes, words, hype["strict"], avoid=prev)
+            found = len(moments)
+            moments = [m for m in moments if not cuts.overlaps(m["start"], m["end"], prev)]
             for m in moments:
                 m["signals"] = used_sig or ["transcript only"]
                 m["hype_score"], m["hype_parts"] = signals.moment_score(hype["parts"], m["start"], m["end"],
@@ -167,6 +193,8 @@ def _run(args, con):
                     (key, v["title"], v["channel"], v["url"], v["license"], v["views"], now_iso()))
         con.commit()
         history.remember(key, v["channel"])  # second, append-only record of used videos
+        if prev and not moments and found >= 0:
+            _all_done(v, prev, False, found)
         # one clip per source video keeps channel variety (and lowers reuse per creator)
         for m in moments[:target if (args.video or single) else 1]:
             if len(made) >= target:
@@ -180,14 +208,15 @@ def _run(args, con):
                 # Malayalam: the transcript is an English translation, so no spoken captions
                 media.write_ass(words if lang != "ml" else [], m["start"] - pad, m["end"] + pad, m["hook"], ass,
                                 f"Credit: {v['channel']} ({creators.LABEL.get(v.get('platform') or 'youtube')})", lang)
-                out = OUT / f"{today}_{n}_{v['id']}.mp4"
+                out = _free_name(today, n, v["id"])  # a 2nd cut of the same video on the same day
                 media.render_vertical(raw, ass, out, f"rendering clip {n} of {target} (9:16 + captions)",
                                       m["end"] - m["start"] + 2 * pad)
             except Exception as e:
                 log.exception("render failed: %s", e)
                 continue
             desc = build_description(m, v)
-            meta = {"file": str(out), "title": m["title"], "description": desc, "source": v, "moment": m}
+            src = {k: val for k, val in v.items() if k != "previous_cuts"}
+            meta = {"file": str(out), "title": m["title"], "description": desc, "source": src, "moment": m}
             out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
             made.append(meta)
             log.info("clip ready: %s  -> %s  (virality %s, hook %s; signals: %s)", m["title"], out,
@@ -202,6 +231,24 @@ def _run(args, con):
     return _post(made, cfg, con, args.no_upload)
 
 
+def _all_done(v, prev, queued, found=0):
+    """Every good moment of this video is already a clip: say so (log + feed) and move on."""
+    if queued:
+        linkqueue.remove(item_id=v["queue_id"])
+    msg = f"all good moments already clipped ({len(prev)} cut{'s' if len(prev) != 1 else ''})"
+    detail = (f"{v['title']}: earlier cuts {cuts.describe(prev, ai._hms)}"
+              + (f"; the {found} moment(s) found again overlap them" if found else "; no other good moment found"))
+    log.info("skip %s: %s", msg, detail)
+    progress("skipped: " + msg, detail)
+
+
+def _free_name(today, n, vid):
+    """output/<date>_<n>_<id>.mp4 that doesn't exist yet."""
+    while (OUT / f"{today}_{n}_{vid}.mp4").exists():
+        n += 1
+    return OUT / f"{today}_{n}_{vid}.mp4"
+
+
 def _post(made, cfg, con, no_upload=False):
     """Save the clips in the database (unless already there) and post them to every enabled platform."""
     for meta in made:
@@ -212,6 +259,10 @@ def _post(made, cfg, con, no_upload=False):
                           (meta["source"]["id"], meta["moment"]["start"], meta["moment"]["end"], meta["title"],
                            meta["description"], meta["file"], None, None, now_iso()))
         meta["clip_id"] = cur.lastrowid
+        try:  # the cut history (a later run on the same video picks a different moment)
+            cuts.add(con, meta["source"], meta["moment"], meta["file"], meta["title"])
+        except Exception as e:  # noqa: BLE001 - never block posting
+            log.warning("could not save the cut history: %s", e)
     con.commit()
 
     names = platforms.enabled(cfg) if cfg.get("upload", True) and not no_upload else []
@@ -246,6 +297,12 @@ def _post(made, cfg, con, no_upload=False):
     return 0
 
 
+def _top(v, arr, min_s, max_s, n):
+    """Hottest windows, skipping parts already clipped from this video (the next best ones instead)."""
+    prev = v.get("previous_cuts") or []
+    return cuts.drop_used(signals.top_windows(arr, min_s, max_s, n + len(prev)), prev)[:n]
+
+
 def _scan_long(cfg, v, wd, dur, nwin):
     """A long stream without viewer signals that you asked for: download its smallest copy with
     sound, measure loudness / laughter / scene cuts over the whole stream (in pieces) and return
@@ -257,7 +314,7 @@ def _scan_long(cfg, v, wd, dur, nwin):
     mparts, mused = audiosig.media_parts(cfg, small, dur, small if scenes else None)
     windows = []
     if mparts:
-        windows = signals.top_windows(signals.combine(mparts, dur), cfg["clip_min_seconds"],
+        windows = _top(v, signals.combine(mparts, dur), cfg["clip_min_seconds"],
                                       cfg["clip_max_seconds"], nwin)
         progress("hottest moments (sound / picture)", ", ".join(mused) + " -> " + ", ".join(
             f"{ai._hms(a)}-{ai._hms(b)}" for a, b, _ in windows), actor="ClipPilot")
@@ -276,7 +333,7 @@ def _listen(cfg, v, wd):
         try:
             parts, used, notes = signals.hype_parts(v, v, cfg, wd)
             if parts:
-                windows = signals.top_windows(signals.combine(parts, int(v.get("duration") or 0)),
+                windows = _top(v, signals.combine(parts, int(v.get("duration") or 0)),
                                               cfg["clip_min_seconds"], cfg["clip_max_seconds"], nwin)
         except Exception as e:  # noqa: BLE001 - signals are a bonus; the transcript still works
             log.warning("viewer signals failed: %s", e)
@@ -289,7 +346,7 @@ def _listen(cfg, v, wd):
                      actor="ClipPilot")
     else:
         used = [f"{creators.LABEL.get(v.get('platform'), '')} top clip ({v.get('views', 0)} views)".strip()]
-    langs = None if v.get("allowlisted") else cfg["languages"]
+    langs = None if v.get("allowlisted") or v.get("any_language") else cfg["languages"]
     wargs = (cfg.get("whisper_model", "small"), langs, {"ml": cfg.get("whisper_model_ml", "small")},
              int(cfg.get("ml_max_minutes", 15) * 60))
     dur = v.get("duration") or 0
@@ -299,7 +356,7 @@ def _listen(cfg, v, wd):
     if dur > cfg["max_video_minutes"] * 60 or ml_long:  # long stream: only around the spikes
         local = None
         if not windows:
-            if v.get("found_by") != "your link":  # the daily search has other videos to try
+            if v.get("found_by") != "your link" and not v.get("asked"):  # the daily search has others to try
                 log.info("long stream without viewer signals, skipping")
                 raise StopIteration
             # a link you pasted / queued: find its loud / lively moments ourselves
@@ -339,7 +396,7 @@ def _listen(cfg, v, wd):
             if mparts:
                 parts = parts + mparts
                 used = used + mused
-                windows = signals.top_windows(signals.combine(parts, dur), cfg["clip_min_seconds"],
+                windows = _top(v, signals.combine(parts, dur), cfg["clip_min_seconds"],
                                               cfg["clip_max_seconds"], nwin)
                 progress("hottest moments (all signals)", ", ".join(used) + " -> " + ", ".join(
                     f"{ai._hms(a)}-{ai._hms(b)}" for a, b, _ in windows), actor="ClipPilot")
@@ -357,6 +414,12 @@ def main():
     p.add_argument("--count", type=int, help="override clips_per_day")
     p.add_argument("--video", help="use this YouTube URL instead of searching")
     p.add_argument("--keep", action="store_true", help="keep work files")
+    p.add_argument("--trending", action="store_true",
+                   help="Find trending: ignore your topics/languages, clip what India / Kerala is watching now")
+    p.add_argument("--topic", metavar="TEXT", help='Find & clip: search recent videos about TEXT (e.g. "Ezhuthachan controversy")')
+    p.add_argument("--topic-file", metavar="FILE", help="like --topic, the text read from a UTF-8 file (web panel)")
+    p.add_argument("--include-non-cc", action="store_true",
+                   help="with --topic: also use videos that are not Creative Commons (copyright-strike risk)")
     p.add_argument("--publish", metavar="CLIP_JSON",
                    help="post a clip that was already made (its .json in output/) to the enabled platforms")
     p.add_argument("--discover-only", action="store_true",
@@ -386,6 +449,12 @@ def main():
         log.info(msg)
         print(msg)
         return 0
+    if a.topic_file:
+        try:
+            a.topic = " ".join(open(a.topic_file, encoding="utf-8").read().split())[:120] or None
+        except OSError as e:
+            print(f"can't read {a.topic_file}: {e}")
+            return 1
     if a.catch_up:
         now = datetime.datetime.now()
         h, m = map(int, a.catch_up.split(":"))
@@ -464,7 +533,9 @@ def _run_locked(a):
         return code
     _write_last_run(start=datetime.datetime.now().isoformat(timespec="seconds"), running=True)
     progress_reset()
-    progress("starting the daily run", "--no-upload: clips only" if a.no_upload else "")
+    what = ("Find trending: starting" if a.trending else f'Find & clip "{a.topic}": starting' if a.topic
+            else "starting the daily run")
+    progress(what, "--no-upload: clips only" if a.no_upload else "")
     code = 1
     try:
         code = run(a)

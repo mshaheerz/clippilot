@@ -224,13 +224,25 @@ def _valid_clips(data, cfg, video, short):
     return out
 
 
-def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), notes=(), words=None, strict=True):
+def avoid_text(cuts):
+    """Prompt lines for the parts of this video that were already made into clips."""
+    if not cuts:
+        return ""
+    return ("\nALREADY CLIPPED: these parts of this video are already clips: " +
+            ", ".join(f"{_hms(c['start'])}-{_hms(c['end'])} ({c['start']:g}-{c['end']:g} s)" for c in cuts) +
+            ". Pick DIFFERENT moments: no clip may overlap these parts (keep at least 5 seconds away). "
+            "If no other moment is good enough, return an empty clips list.\n")
+
+
+def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), notes=(), words=None, strict=True,
+                 avoid=()):
     # keep the prompt a reasonable size for long videos
     transcript = transcript[:120_000]
     short = video.get("duration", 0) <= cfg["clip_max_seconds"] + 5
     sig = signals_text(windows, used, notes, strict) if not short else (
         "\nThis is already a short clip the creator's viewers made popular: use it whole or trim it to the "
         "strongest part (it may be shorter than the usual minimum).\n")
+    sig += avoid_text(avoid)
     from .tagging import CATEGORY_HINT
     prompt = PROMPT.format(title=video["title"], channel=video["channel"], n=n, signals=sig, categories=CATEGORY_HINT,
                            min_s=cfg["clip_min_seconds"], max_s=cfg["clip_max_seconds"],
@@ -301,3 +313,48 @@ def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), no
     progress(f"picked {len(clips)} usable moment(s)" + (f", quality {quality}/10" if quality is not None else ""),
              "; ".join(c.get("title", "") for c in clips[:3]), 100, actor=who)
     return clips
+
+
+QUERY_PROMPT = """People in Kerala / India search YouTube for this subject: "{topic}"
+Write up to 5 YouTube search queries that find recent videos ABOUT it: the subject in English, in
+Malayalam script (if it is a Kerala / Malayalam subject), and with words people add (news, debate,
+reaction, explained, latest). Short queries, the way people type them.
+Answer ONLY with JSON: {{"queries":["...","..."]}}"""
+
+
+def topic_queries(cfg, topic):
+    """Search queries for a subject you typed (English + Malayalam variants). Falls back to simple ones."""
+    try:
+        progress("writing search queries for your topic", topic, actor=ai_name(cfg["llm_model"]))
+        got = [str(q).strip() for q in (parse_json(chat(cfg["llm_model"], QUERY_PROMPT.format(topic=topic)))
+                                         .get("queries") or []) if str(q).strip()]
+    except Exception as e:  # noqa: BLE001 - the simple queries still work
+        log.warning("topic queries from AI failed (%s); using simple ones", e)
+        got = []
+    out = []
+    for q in [topic] + got[:5] + [f"{topic} malayalam", f"{topic} news"]:
+        if q.lower() not in (o.lower() for o in out):
+            out.append(q[:100])
+    return out[:6]
+
+
+RELEVANCE_PROMPT = """We want to clip a YouTube Short about this subject: "{topic}"
+For each video below say if it is really ABOUT that subject (not just a word in common, not an
+unrelated video that games the search). Answer ONLY with JSON:
+{{"videos":[{{"id":"...","relevant":true,"reason":"max 12 words"}}]}}
+
+VIDEOS:
+{videos}
+"""
+
+
+def relevance(cfg, topic, cands):
+    """{video_id: (relevant, reason)} from one AI call. Raises on failure (the caller decides)."""
+    who = ai_name(cfg["llm_model"])
+    progress(f'checking which videos are really about "{topic}"', f"{len(cands)} videos", actor=who)
+    items = [json.dumps({"id": c["id"], "title": c.get("title"), "channel": c.get("channel"),
+                         "tags": (c.get("tags") or [])[:10], "description": (c.get("description") or "")[:400]},
+                        ensure_ascii=False) for c in cands]
+    data = parse_json(chat(cfg["llm_model"], RELEVANCE_PROMPT.format(topic=topic, videos="\n".join(items))))
+    return {str(v.get("id")): (bool(v.get("relevant")), str(v.get("reason") or "")[:120])
+            for v in data.get("videos", []) if v.get("id")}
