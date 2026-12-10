@@ -87,3 +87,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-10: ClipPilot.bat replaces an outdated idle panel (ping reports pid + start time; netstat fallback for older panels).
 - 2026-12-10: face-tracking 9:16 crop with per-clip/per-stretch face check, smoothed path, face-cam split for streams, blurred-frame fallback (reframe.py, config `reframe`, opencv-python-headless).
 - 2026-12-10: Editing dashboard research (6 open-source editors) and plan in docs/EDITOR-PLAN.md; decision: stay plain HTML + ffmpeg server render, no React migration. Mockup only, no code yet.
+- 2026-12-10: mockup redone as a clideo-style full editor (own uploads too); plan: editor page in Preact+htm, rest unchanged.

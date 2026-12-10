@@ -24,7 +24,14 @@ Sources: github.com/OpenCut-app/OpenCut, github.com/omni-media/omniclip,
 github.com/designcombo/react-video-editor, github.com/Augani/openreel-video, github.com/fengmk2/freecut.
 
 ## Decision
-- Keep the panel as plain HTML/JS, no React/Next migration. The browser only shows a preview and
+- Update 14:16: shaheer wants a full editor like clideo.com (icon rail: Media, AI tools, Text, Subtitles,
+  Elements, Audio, Thumbnail, Hashtags, Publish; property tabs Transform/Animation/Adjust/Speed/Audio;
+  multi-track timeline: text, video, subtitles, audio) that also takes his OWN uploaded videos, not only clips.
+  Mockup redone as "Editor" artboard; inbox + Settings stay on the second artboard.
+- The editor page is now heavy enough for components: build ONLY the editor page with Preact + htm
+  (vendored ES modules, no Node build step, ~15 KB). The rest of the panel stays plain HTML/JS, no Next.js.
+  Preview = <video> with DOM text/element overlays; the edit is a JSON project rendered by ffmpeg on the PC.
+- (Original note) Keep the panel as plain HTML/JS, no React/Next migration. The browser only shows a preview and
   records edit decisions (a small JSON per clip); the Python server renders with ffmpeg, which we
   already use for captions and face framing. This works on the phone too and needs no Node build.
   A React rewrite would touch every working page for no gain here. Revisit only if the editor grows
@@ -33,7 +40,8 @@ github.com/designcombo/react-video-editor, github.com/Augani/openreel-video, git
   loaded only when the Editing pages open. Existing app.js pages stay as they are.
 
 ## Back end (new files, existing ones only get small hooks)
-- `clipper/editor/project.py` edit JSON per clip (`output/<clip>.edit.json`): segments kept, caption fixes, hook text, framing mode.
+- `clipper/editor/media_library.py` uploads (any video, stored under data/editor/media) + ClipPilot clips as sources.
+- `clipper/editor/project.py` edit JSON per project (tracks: video segments, text, subtitles, elements, audio) (`output/<clip>.edit.json`): segments kept, caption fixes, hook text, framing mode.
 - `clipper/editor/render.py` ffmpeg re-render from the source cut + edit JSON (reuses media.py and reframe.py).
 - `clipper/editor/thumbnail.py` AI thumbnail without GPU or paid API: sample frames, score by sharpness
   (Laplacian), face size and eyes open (YuNet, already in repo), pick top 6, title text from the LLM we already
