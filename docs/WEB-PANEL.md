@@ -32,7 +32,7 @@ the same settings.
     - **🔥 Find trending**: ignores your topics and languages. Reads Google Trends (India) and
       viral Kerala / India searches (most viewed this week) plus your allowed creators, picks the
       hottest usable video and makes 1 clip. The feed says which video it picked and why.
-    - **Find & clip**: type a subject (e.g. *Ezhuthachan controversy*). Claude writes English and
+    - **Find & clip**: type a subject (e.g. *Avengers: Doomsday*). Claude writes English and
       Malayalam search queries, recent and most-viewed videos are searched, Claude keeps only the
       ones really about it, and the best one is clipped (1 clip). If the Creative Commons rule
       leaves nothing, the feed says so: tick **Include non-CC videos (at your own risk)** to allow

@@ -416,7 +416,7 @@ def main():
     p.add_argument("--keep", action="store_true", help="keep work files")
     p.add_argument("--trending", action="store_true",
                    help="Find trending: ignore your topics/languages, clip what India / Kerala is watching now")
-    p.add_argument("--topic", metavar="TEXT", help='Find & clip: search recent videos about TEXT (e.g. "Ezhuthachan controversy")')
+    p.add_argument("--topic", metavar="TEXT", help='Find & clip: search recent videos about TEXT (e.g. "Avengers: Doomsday")')
     p.add_argument("--topic-file", metavar="FILE", help="like --topic, the text read from a UTF-8 file (web panel)")
     p.add_argument("--include-non-cc", action="store_true",
                    help="with --topic: also use videos that are not Creative Commons (copyright-strike risk)")

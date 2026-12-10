@@ -10,8 +10,7 @@ search_topics:
 
 # Skip videos whose title/tags contain these (game footage, music and compilations
 # often contain other people's content even when tagged Creative Commons)
-exclude_keywords: [minecraft, fortnite, roblox, hearthstone, best of, music video, song,
-                   lyrics, movie, trailer, episode, courtesy]
+exclude_keywords: [music video, song, lyrics, movie, trailer, episode, courtesy]
 # Skip videos whose description contains these ("courtesy" usually means re-used TV footage)
 exclude_description_keywords: [courtesy]
 # Never use videos from these channels (also in the control panel, Sources tab).
@@ -26,7 +25,7 @@ blocked_channels:
 # Checks YouTube's language tag / title before download, then the spoken language
 # right after download (skips without full transcription). With ml on, topics are
 # also searched with "malayalam" added, and titles/captions are written in Malayalam.
-languages: [ml]
+languages: [en, ml]
 whisper_model_ml: small        # Malayalam needs a bigger speech model than English
 ml_max_minutes: 15             # Malayalam: only the first N minutes are listened to (slow on CPU)
 
@@ -65,7 +64,10 @@ weight_scenes: 0.3             # fast cutting (scene changes; downloads a tiny 1
 #   - platform: twitch           # twitch | kick | youtube | rumble
 #     channel: somestreamer
 #     permission_note: https://example.com/their-clipping-policy
-allowed_creators: []
+allowed_creators:
+- platform: kick
+  channel: eaglegaming
+  permission_note: got
 
 upload_window: month          # how recent source videos must be: week | month | year
 min_views: 20000              # ignore small videos

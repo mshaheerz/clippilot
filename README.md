@@ -68,7 +68,7 @@ Step by step: [Windows](docs/INSTALL-WINDOWS.md) · [Linux / macOS](docs/INSTALL
 
 | Page | What you do there |
 |---|---|
-| **Dashboard** | See what's running live (who is working and on what, progress, **Stop**). **Make clips**: *Clip it now* (paste a YouTube link, or Twitch / Kick from creators you may clip), *Add to queue* (used first in the next daily run), *Auto-find today*, **🔥 Find trending** (ignores your topics and languages: clips what India / Kerala is watching now) or type a subject and **Find & clip** (e.g. *Ezhuthachan controversy*). Watch the latest clips, see their **hype score**, **Publish** or **Block channel**. |
+| **Dashboard** | See what's running live (who is working and on what, progress, **Stop**). **Make clips**: *Clip it now* (paste a YouTube link, or Twitch / Kick from creators you may clip), *Add to queue* (used first in the next daily run), *Auto-find today*, **🔥 Find trending** (ignores your topics and languages: clips what India / Kerala is watching now) or type a subject and **Find & clip** (e.g. *Avengers: Doomsday*). Watch the latest clips, see their **hype score**, **Publish** or **Block channel**. |
 | **Clips** | Every clip: filter, play, download, delete (moved to `output/_deleted/`, not erased). |
 | **Create** | Make an **original animated Short** from a topic: Claude writes the script, a free voice reads it (Malayalam or English), and it is drawn as flat cartoon scenes, big moving words or a whiteboard drawing. No footage, no keys. Read and edit the script, then **Make video**. **🔥 Trending → Create** picks a trending topic for you and makes the video in one click. See [docs/CREATE.md](docs/CREATE.md). |
 | **Sources** | Topics, languages, discovery mode, the link queue, the weight of each hype signal, allowed creators and blocked channels. |
@@ -177,7 +177,7 @@ folder. That's useful on a server without a screen.
 | … `--video URL` | … `--video URL` | clip one video (YouTube, or Twitch / Kick / Rumble from an allowed creator) |
 | … `--discover-only` | … `--discover-only` | only search, and list what would be picked and why the others were skipped |
 | … `--trending` | … `--trending` | Find trending: clip what India / Kerala is watching now (ignores your topics and languages) |
-| … `--topic "Ezhuthachan controversy"` | … `--topic "…"` | Find & clip: recent videos about a subject (add `--include-non-cc` to allow non-Creative-Commons, at your own risk) |
+| … `--topic "Avengers: Doomsday"` | … `--topic "…"` | Find & clip: recent videos about a subject (add `--include-non-cc` to allow non-Creative-Commons, at your own risk) |
 | … `--count 1` | … `--count 1` | make a different number of clips this time |
 | … `--publish output\X.json` | … `--publish output/X.json` | post a clip that was made with `--no-upload` |
 | … `--create job.json` | … `--create job.json` | Create: write a script and/or make an animated Short ([docs/CREATE.md](docs/CREATE.md)) |

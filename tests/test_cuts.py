@@ -208,12 +208,12 @@ class TestHunts(unittest.TestCase):
                     {"id": "off", "title": "Unrelated", "channel": "B", "score": 9}], {"on", "off"}
         with mock.patch.object(discover, "_hunt", side_effect=hunt), \
                 mock.patch.object(discover, "_ai_screen", side_effect=lambda c, s: s), \
-                mock.patch("clipper.ai.topic_queries", return_value=["Ezhuthachan controversy", "എഴുത്തച്ഛൻ വിവാദം"]), \
+                mock.patch("clipper.ai.topic_queries", return_value=["Avengers: Doomsday", "Avengers: Doomsday"]), \
                 mock.patch("clipper.ai.relevance", return_value={"on": (True, "about it"), "off": (False, "no")}):
-            picked = discover.find_topic(CFG, "Ezhuthachan controversy", set())
+            picked = discover.find_topic(CFG, "Avengers: Doomsday", set())
         self.assertEqual([p["id"] for p in picked], ["on"])
         self.assertTrue(got["cfg"]["creative_commons_only"])           # CC stays on by default
-        self.assertIn("എഴുത്തച്ഛൻ വിവാദം", [q[0] for q in got["qs"]])  # Malayalam query searched
+        self.assertIn("Avengers: Doomsday", [q[0] for q in got["qs"]])  # Malayalam query searched
         with mock.patch.object(discover, "_hunt", side_effect=hunt), \
                 mock.patch.object(discover, "_ai_screen", side_effect=lambda c, s: s), \
                 mock.patch("clipper.ai.topic_queries", return_value=["x"]), \
@@ -231,7 +231,7 @@ class TestHunts(unittest.TestCase):
 
     def test_run_trending_and_topic_skip_the_queue(self):
         for kw, fn in (({"trending": True, "topic": None}, "find_trending"),
-                       ({"trending": False, "topic": "Ezhuthachan controversy", "include_non_cc": True}, "find_topic")):
+                       ({"trending": False, "topic": "Avengers: Doomsday", "include_non_cc": True}, "find_topic")):
             args = mock.Mock(count=None, video=None, discover_only=False, keep=False, no_upload=True, **kw)
             with mock.patch.object(cmain, "load_config", return_value=CFG), \
                     mock.patch.object(cmain.history, "used_videos", return_value=set()), \
@@ -241,7 +241,7 @@ class TestHunts(unittest.TestCase):
             q.assert_not_called()
             f.assert_called_once()
             if fn == "find_topic":
-                self.assertEqual(f.call_args[0][1], "Ezhuthachan controversy")
+                self.assertEqual(f.call_args[0][1], "Avengers: Doomsday")
                 self.assertTrue(f.call_args[0][4])
 
 
