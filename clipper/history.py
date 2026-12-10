@@ -131,8 +131,11 @@ def channel_clip_counts(con, days):
         if not m:
             continue
         try:
-            ch = (json.loads(p.read_text(encoding="utf-8")).get("source") or {}).get("channel")
+            d = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
+        if d.get("editor"):  # an edited copy (Editing page) of a clip already counted
+            continue
+        ch = (d.get("source") or {}).get("channel")
         add(p.with_suffix(".mp4").name, ch, m.group(1) + "T12:00:00")
     return counts

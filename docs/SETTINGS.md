@@ -38,6 +38,7 @@ edit `config.yaml` with any text editor. Comments (`# ...`) are fine to keep.
 | `candidates_per_topic` | 15 | Search results looked at per topic. |
 | `clip_min_seconds` / `clip_max_seconds` | 30 / 59 | Length of each Short (under 60 s so YouTube treats it as a Short). |
 | ● `upload` | true | Master switch: post clips (to the platforms switched on below), or only save them to `output/`. |
+| ● `auto_upload` | true | Off: new clips are still made but are not posted; they wait in the Editing page's inbox, where each platform has its own Upload button. |
 | ● `privacy` | private | YouTube: `public` or `private`. See the note about private uploads in [YOUTUBE-SETUP.md](YOUTUBE-SETUP.md). |
 | `publish_spacing_hours` | 6 | When public, the 2nd clip of the day is scheduled this many hours after the 1st. |
 | `category_id` | "24" | YouTube category (24 = Entertainment, 22 = People & Blogs, 27 = Education, 28 = Science & Technology). |

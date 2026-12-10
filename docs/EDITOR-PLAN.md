@@ -1,6 +1,6 @@
 # Editing dashboard: research and plan
 
-Status: mockup waiting for shaheer's approval (2026-12-10). Nothing implemented yet.
+Status: built 2026-12-10 (approved). Open http://127.0.0.1:8765/editor/ or the Editing tab. The publish module ended up in api.py + main.py `--platform`.
 Mockup: https://claude.ai/artifact/BoA3gjvAaXHRZefRsGzVwg
 
 ## What was asked
