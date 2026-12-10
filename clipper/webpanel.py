@@ -286,6 +286,21 @@ def schedule_cached():
     return _sched_cache["v"]
 
 
+STARTED = time.time()
+_stale_cache = {"t": 0.0, "v": False}
+
+
+def code_stale():
+    """True when ClipPilot's code changed after this panel started (new buttons need a restart)."""
+    if not _stale_cache["v"] and time.time() - _stale_cache["t"] > 15:
+        try:
+            _stale_cache["v"] = any(f.stat().st_mtime > STARTED + 1 for f in Path(__file__).parent.glob("*.py"))
+        except OSError:
+            pass
+        _stale_cache["t"] = time.time()
+    return _stale_cache["v"]
+
+
 def status():
     p = core.read_progress()
     h = runlock.holder()
@@ -300,7 +315,7 @@ def status():
             "own_started": RUNNER.started if own else None,
             "lock": h, "progress": p, "events": core.read_events(80), "run_start": last.get("start"),
             "schedule": schedule_cached(), "queue": len(linkqueue.load()),
-            "clips_per_day": cfg.get("clips_per_day", 1), "now": time.time()}
+            "clips_per_day": cfg.get("clips_per_day", 1), "stale": code_stale(), "now": time.time()}
 
 
 def platforms_info(cfg):

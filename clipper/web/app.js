@@ -45,6 +45,7 @@ async function api(path, body) {
   let data = {};
   try { data = await r.json(); } catch (e) { /* not JSON */ }
   if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error(data.error || "Enter your PIN first."); }
+  if (data.error === "Unknown run kind") throw new Error("This panel is older than its buttons: close ClipPilot and start it again.");
   if (!r.ok || data.ok === false) throw new Error(data.error || `${r.status} ${r.statusText}`);
   return data;
 }
@@ -103,6 +104,8 @@ function renderRunbar(st) {
   const p = st.progress || {}, sp = $("#runSpin"), bar = $("#runBar"), fill = $("#runBarFill");
   $("#stopBtn").hidden = !st.running;
   $$("#autoBtn, #clipNowBtn, #trendBtn, #topicBtn").forEach(b => b.disabled = st.running);
+  const sn = $("#staleNote"); sn.hidden = !st.stale;
+  sn.textContent = st.stale ? "ClipPilot was updated after this panel started, so some buttons may not work: close ClipPilot and start it again." : "";
   $$("#cWrite, #cBoth, #cMake, #cMakePost, #cTrend").forEach(b => b.disabled = st.running);
   if (st.running) {
     sp.className = "spin on";
@@ -214,6 +217,7 @@ function bindMake() {
     const topic = $("#topicInput").value.trim(), nonCc = $("#nonCc").checked;
     if (topic.length < 3) { $("#topicInput").focus(); return toast("Type a subject first, e.g. a news story or trend.", true); }
     if (!await confirmBox(`Find a video about "${topic}" and clip it?`, "Searches recent videos about it (English + Malayalam, most viewed this week and newest), Claude keeps only the ones really about it, then 1 clip is made and posted per your Settings." + (nonCc ? "\n\nNon-Creative-Commons videos are allowed for this run: reposting them can get your channel a copyright strike." : ""), "Find & clip")) return;
+    toast(`Starting Find & clip for "${topic}"…`);
     await api("/api/run", { kind: "topic", topic, include_non_cc: nonCc });
     $("#nonCc").checked = false; toast("Started: watch Live activity."); poll1();
   }));
@@ -603,12 +607,12 @@ function renderSources() {
   }));
 }
 function bindSources() {
-  $("#topicForm").addEventListener("submit", e => {
+  $("#srcTopicForm").addEventListener("submit", e => {
     e.preventDefault();
-    const t = $("#topicInput").value.trim().replace(/\s+/g, " "), d = S.srcDraft;
+    const t = $("#srcTopicInput").value.trim().replace(/\s+/g, " "), d = S.srcDraft;
     if (!t || !d) return;
     if (d.search_topics.some(x => x.toLowerCase() === t.toLowerCase())) return toast(`"${t}" is already a topic.`, true);
-    d.search_topics.push(t); $("#topicInput").value = ""; renderSources(); markDirty();
+    d.search_topics.push(t); $("#srcTopicInput").value = ""; renderSources(); markDirty();
   });
   $("#queueForm").addEventListener("submit", run(async e => {
     e.preventDefault();

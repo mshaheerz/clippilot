@@ -56,6 +56,7 @@
           <button class="btn big" type="button" id="autoBtn">Auto-find today</button>
           <button class="btn big" type="button" id="trendBtn" title="Ignores your topics and languages: clips what India / Kerala is watching right now">🔥 Find trending</button>
         </form>
+        <div class="note warn" id="staleNote" hidden></div>
         <div class="note warn" id="cutsNote"></div>
         <form class="make-row topic-row" id="topicForm" autocomplete="off">
           <label for="topicInput" class="sr">Subject to find and clip</label>
@@ -146,8 +147,8 @@
           <div class="chips" id="langChips"></div>
           <div class="label">Topics</div>
           <div class="chips" id="topicChips"></div>
-          <form class="inline-form" id="topicForm"><label for="topicInput" class="sr">New topic</label>
-            <input id="topicInput" class="input" placeholder="Add a topic…" maxlength="80"><button class="btn" type="submit">Add</button></form>
+          <form class="inline-form" id="srcTopicForm"><label for="srcTopicInput" class="sr">New topic</label>
+            <input id="srcTopicInput" class="input" placeholder="Add a topic…" maxlength="80"><button class="btn" type="submit">Add</button></form>
           <div class="label">Skip videos whose title/tags contain</div>
           <label for="skipWords" class="sr">Skip words</label>
           <textarea id="skipWords" class="input area" rows="3" placeholder="comma-separated"></textarea>
