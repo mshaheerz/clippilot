@@ -110,3 +110,5 @@ platforms:
 #   or an AI Gateway model id like anthropic/claude-sonnet-5.5 (key in .env)
 llm_model: claude-code
 whisper_model: base            # tiny | base | small | medium (bigger = better, slower)
+reframe: auto                  # auto = follow the speaker's face in 9:16 (face-cam over gameplay for streams);
+                               # no reliable face (gameplay, screen, text) keeps the blurred frame | blur = always blurred frame

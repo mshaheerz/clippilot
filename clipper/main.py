@@ -210,7 +210,7 @@ def _run(args, con):
                                 f"Credit: {v['channel']} ({creators.LABEL.get(v.get('platform') or 'youtube')})", lang)
                 out = _free_name(today, n, v["id"])  # a 2nd cut of the same video on the same day
                 media.render_vertical(raw, ass, out, f"rendering clip {n} of {target} (9:16 + captions)",
-                                      m["end"] - m["start"] + 2 * pad)
+                                      m["end"] - m["start"] + 2 * pad, cfg.get("reframe", "auto"))
             except Exception as e:
                 log.exception("render failed: %s", e)
                 continue

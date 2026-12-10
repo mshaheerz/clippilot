@@ -29,6 +29,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | Hype score 0-100 (Most replayed, comment timestamps, chat spikes, loudness, laughter, scene cuts) | working | signals.py, audiosig.py |
 | AI moment pick, virality score, titles/descriptions, quality gate (min_quality 6, min_clip_score 7) | working | ai.py (llm_model: claude-code = Claude Code CLI, no key) |
 | Download, Whisper transcribe, 9:16 render with word captions (no captions for Malayalam) | working | media.py |
+| Face framing 9:16 (`reframe: auto`): follows the speaker's face; stream face-cam -> split face-cam/gameplay; no-face clips and no-face stretches (>1.5 s) keep the blurred frame | working (new 12-10) | reframe.py (OpenCV YuNet, model in clipper/models, CPU ~2.5 s/clip) |
 | Tags, hashtags, category | working | tagging.py |
 | Never reuse a video; max 2 clips/channel per 7 days; blocked channels; ad/promo skip | working | history.py, blocklist.py |
 | Per-video cut history: same link again -> next best moment, skip only when exhausted | working (new 12-10) | cuts.py, table `cuts` |
@@ -71,6 +72,8 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - Instagram/Facebook/TikTok never run against live APIs.
 - The panel does not reload its own Python code: after a code update it must be restarted. Double-clicking `ClipPilot.bat` now does that (stops an outdated idle panel and starts the new one; a busy one is kept and shows an "updated" note).
 
+- Face framing: one speaker at a time (no two-person split), crops on-screen text beside the face; face-cam must sit at the left/right side. Old Haar cascades are gone in OpenCV 5, hence YuNet.
+
 ## Next ideas
 - shaheer wants a more animated Create style (like an Instagram reference reel).
 - Telegram bot for phone control / approve-before-upload.
@@ -81,3 +84,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-10: cut history, Find trending, topic Find & clip; this file + CLAUDE.md added.
 - 2026-12-10: fix Find & clip "doing nothing" (stale panel answered "Unknown run kind"): panel now warns when its code is outdated, toast on start; Sources topic box had duplicate ids with the dashboard one, renamed to srcTopicForm/srcTopicInput.
 - 2026-12-10: ClipPilot.bat replaces an outdated idle panel (ping reports pid + start time; netstat fallback for older panels).
+- 2026-12-10: face-tracking 9:16 crop with per-clip/per-stretch face check, smoothed path, face-cam split for streams, blurred-frame fallback (reframe.py, config `reframe`, opencv-python-headless).

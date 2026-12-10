@@ -219,13 +219,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     path.write_text(hdr + "\n".join(ev) + "\n", encoding="utf-8")
 
 
-def render_vertical(src: Path, ass: Path, out: Path, label="rendering 9:16 with captions", seconds=None):
-    """9:16: blurred full-frame background, original video centered, captions burned in."""
-    vf = ("[0:v]split=2[a][b];"
-          "[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:5,eq=brightness=-0.15[bg];"
-          "[b]scale=1080:-2[fg];"
-          "[bg][fg]overlay=(W-w)/2:(H-h)/2,"
-          f"subtitles={ass.name},format=yuv420p[v]")
+def render_vertical(src: Path, ass: Path, out: Path, label="rendering 9:16 with captions", seconds=None,
+                    reframe_mode="auto"):
+    """9:16 with captions burned in. A clip with a reliable face is cropped to follow it (or, for a
+    stream with a face-cam, split face-cam over gameplay); anything else keeps the blurred
+    full-frame background with the original video centred."""
+    from . import reframe
+    plan = reframe.plan_for(src, reframe_mode)
+    if plan["mode"] == "track":
+        reframe.write_sendcmd(plan["path"], src.parent / f"{src.stem}.cmd")
+    vf = reframe.video_filter(plan, ass.name, f"{src.stem}.cmd")
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", "-i", src.name, "-filter_complex", vf,
            "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
            "-c:a", "aac", "-b:a", "160k", "-r", "30", "-movflags", "+faststart", str(out.resolve())]

@@ -45,6 +45,7 @@ edit `config.yaml` with any text editor. Comments (`# ...`) are fine to keep.
 | ● `platforms` | YouTube on, others off | Where clips are posted. See below. |
 | `llm_model` | claude-code | Which AI to use. See [AI-SETUP.md](AI-SETUP.md). |
 | `whisper_model` | base | Speech model for English: `tiny`, `base`, `small`, `medium`. |
+| `reframe` | auto | `auto`: a clip with a face is cropped to 9:16 following the speaker; a stream with a small face-cam at the side becomes face-cam on top, gameplay below; clips or stretches without a face (gameplay, screen recordings, graphics) keep the blurred-background frame. `blur`: always the blurred frame. |
 
 ## Platforms
 
