@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdlib + yaml only)
 from clipper.create import trends as ctrends, voice as cvoice  # noqa: E402  (stdlib only)
 from clipper import tagging, cuts as ccuts  # noqa: E402  (cuts: read-only look-ups, stdlib only)
+from clipper.editor import api as editor_api  # noqa: E402  (Editing page; stdlib only)
 
 WEB = Path(__file__).resolve().parent / "web"  # the page: index.html, app.js, app.css
 OUT = ROOT / "output"
@@ -45,7 +46,7 @@ CLIP_NAME = re.compile(r"^[\w.-]{1,120}$")
 SESSION_DAYS = 30
 WEIGHTS = {"weight_heatmap": 1.0, "weight_comments": 0.6, "weight_chat": 0.8,
            "weight_loudness": 0.4, "weight_laughter": 0.5, "weight_scenes": 0.3}
-DEFAULTS = {"clips_per_day": 1, "max_videos_per_run": 6, "upload": True, "privacy": "private",
+DEFAULTS = {"clips_per_day": 1, "max_videos_per_run": 6, "upload": True, "auto_upload": True, "privacy": "private",
             "creative_commons_only": True, "skip_promotional": True, "min_quality": 6, "min_clip_score": 7,
             "max_clips_per_channel": 2, "channel_window_days": 7, "discovery_mode": "both",
             "search_topics": [], "exclude_keywords": [], "blocked_channels": [], "allowed_creators": [],
@@ -413,7 +414,7 @@ def _as_creators(v):
 
 
 VALIDATE = {
-    "clips_per_day": _as_int(1, 3), "max_videos_per_run": _as_int(1, 20), "upload": _as_bool,
+    "clips_per_day": _as_int(1, 3), "max_videos_per_run": _as_int(1, 20), "upload": _as_bool, "auto_upload": _as_bool,
     "privacy": _as_choice("private", "public"), "languages": _as_langs, "creative_commons_only": _as_bool,
     "skip_promotional": _as_bool, "min_quality": _as_int(0, 10), "min_clip_score": _as_int(0, 10),
     "max_clips_per_channel": _as_int(0, 50), "channel_window_days": _as_int(1, 60),
@@ -651,6 +652,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path in ("/app.js", "/app.css", "/favicon.svg"):
                 ctype = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"}[path.rsplit(".", 1)[1]]
                 return self.send_file(WEB / path[1:], ctype + "; charset=utf-8")
+            if path.startswith("/editor") and not path.startswith(("/editor/media/", "/editor/thumbs/")):
+                return self.editor_result(editor_api.get(self, path, q, list_clips))
             if path == "/api/ping":
                 return self.send_json({"ok": True, "app": "ClipPilot", "pid": os.getpid(), "started": STARTED})
             if path == "/api/whoami":
@@ -680,6 +683,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(read_logs(max(100, min(n, 20000))))
             if path == "/api/qr":
                 return self.qr()
+            if path.startswith(("/api/editor/", "/editor/")):
+                return self.editor_result(editor_api.get(self, path, q, list_clips))
             if path.startswith("/media/"):
                 p = clip_path(path[len("/media/"):])
                 if not p:
@@ -697,6 +702,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pass
         except Exception as e:  # noqa: BLE001
             self.fail(f"{type(e).__name__}: {e}", 500)
+
+    def editor_result(self, res):
+        if res is None:
+            return self.fail("Not found", 404)
+        if isinstance(res, str):
+            return self.fail(res, 404)
+        if isinstance(res, tuple):
+            return self.send_file(res[1], res[2])
+        return self.send_json({"ok": True, **res})
 
     def qr(self):
         ip = lan_ip()
@@ -725,6 +739,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.headers.get("X-ClipPilot") != "1":  # other web pages can't send this header (CSRF)
             return self.fail("Missing X-ClipPilot header", 403)
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/editor/upload":  # a big raw file, not JSON
+            if not self.authed():
+                return self.fail("Enter your PIN first.", 401)
+            try:
+                return self.send_json({"ok": True, **editor_api.upload(self)})
+            except ValueError as e:
+                return self.fail(str(e))
+            except Exception as e:  # noqa: BLE001
+                return self.fail(f"{type(e).__name__}: {e}", 500)
         try:
             b = self.body()
         except (ValueError, UnicodeDecodeError) as e:
@@ -739,9 +762,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not self.authed():
                 return self.fail("Enter your PIN first.", 401)
             fn = POST_ROUTES.get(path)
+            if not fn and path.startswith("/api/editor/"):
+                fn = lambda hh, bb: editor_api.post(hh, path, bb)  # noqa: E731
             if not fn:
                 return self.fail("Not found", 404)
             res = fn(self, b)
+            if res is None and path.startswith("/api/editor/"):
+                return self.fail("Not found", 404)
             if isinstance(res, str):
                 return self.fail(res)
             return self.send_json({"ok": True, **(res or {})})
@@ -915,6 +942,11 @@ def p_clip_publish(h, b):
     j = p.with_suffix(".json")
     if not j.exists():
         return "This clip has no details file (.json), so it can't be posted from here."
+    plat = b.get("platform")
+    if plat:  # Editing: one platform's own Upload button
+        if plat not in editor_api.PLATFORMS:
+            return "Unknown platform"
+        return RUNNER.launch(["--publish", str(j), "--platform", plat], f"Upload to {plat.title()}")
     return RUNNER.launch(["--publish", str(j)], "Publish clip")
 
 

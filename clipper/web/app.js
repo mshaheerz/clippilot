@@ -75,7 +75,7 @@ const trunc = (s, n) => (s || "").length > n ? s.slice(0, n - 1) + "…" : (s ||
 /* ---------------------------------------------------------------- tabs */
 function go(tab) {
   S.tab = tab;
-  $$(".tab").forEach(b => { b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-selected", b.dataset.tab === tab); });
+  $$(".tab[data-tab]").forEach(b => { b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-selected", b.dataset.tab === tab); });
   $$(".page").forEach(p => p.hidden = p.dataset.page !== tab);
   if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
   if (tab === "clips" || tab === "dashboard" || tab === "create") loadClips();
@@ -523,7 +523,7 @@ async function loadSettings(force) {
 async function ensureSettings() { if (!S.settings) await loadSettings(true); return S.settings; }
 
 const SRC_KEYS = ["discovery_mode", "languages", "search_topics", "exclude_keywords", "allowed_creators", ...WEIGHT_ROWS.map(r => r[0])];
-const SET_KEYS = ["clips_per_day", "max_videos_per_run", "upload", "privacy", "skip_promotional", "min_quality", "min_clip_score",
+const SET_KEYS = ["clips_per_day", "max_videos_per_run", "upload", "auto_upload", "privacy", "skip_promotional", "min_quality", "min_clip_score",
   "max_clips_per_channel", "channel_window_days", "creative_commons_only"];
 function draftFrom(st, which) {
   const c = JSON.parse(JSON.stringify(st.config));
@@ -658,6 +658,7 @@ function renderSettings() {
   $("#schedStatus").textContent = !s.set_up ? "The daily run isn't set up yet: Save creates it." :
     `Last run: ${s.last || "-"} (${s.result})` + (s.enabled && s.next ? ` · next: ${s.next}` : "");
   toggle($("#uploadOn"), d.upload, v => { d.upload = v; re(); });
+  toggle($("#autoUploadOn"), d.auto_upload !== false, v => { d.auto_upload = v; re(); });
   toggle($("#publicOn"), d.privacy === "public", v => { d.privacy = v ? "public" : "private"; re(); });
   $("#privateNote").textContent = st.private_note;
   $("#platformRows").replaceChildren(...st.platforms.map(p => {
@@ -831,7 +832,7 @@ function bindLogin() {
 
 /* ---------------------------------------------------------------- start */
 async function start() {
-  $$(".tab").forEach(b => b.addEventListener("click", () => go(b.dataset.tab)));
+  $$(".tab[data-tab]").forEach(b => b.addEventListener("click", () => go(b.dataset.tab)));
   $$("[data-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.go)));
   bindMake(); bindPlayer(); bindCreate(); bindSources(); bindSettings(); bindMeta(); bindLogs(); bindLogin();
   try {

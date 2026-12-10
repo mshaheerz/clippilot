@@ -249,8 +249,9 @@ def _free_name(today, n, vid):
     return OUT / f"{today}_{n}_{vid}.mp4"
 
 
-def _post(made, cfg, con, no_upload=False):
-    """Save the clips in the database (unless already there) and post them to every enabled platform."""
+def _post(made, cfg, con, no_upload=False, only=None):
+    """Save the clips in the database (unless already there) and post them to every enabled platform
+    (only=<platform>: to that one platform, even if its switch is off: you pressed its button)."""
     for meta in made:
         if meta.get("clip_id"):
             continue
@@ -265,10 +266,16 @@ def _post(made, cfg, con, no_upload=False):
             log.warning("could not save the cut history: %s", e)
     con.commit()
 
-    names = platforms.enabled(cfg) if cfg.get("upload", True) and not no_upload else []
+    if only:  # the panel's per-platform Upload button: just this one platform
+        names = [only]
+    elif not cfg.get("auto_upload", True) and not no_upload and cfg.get("upload", True):
+        names = []
+        log.info("auto upload is off: clips wait in the Editing inbox (upload them from the panel)")
+    else:
+        names = platforms.enabled(cfg) if cfg.get("upload", True) and not no_upload else []
     if names:
         log.info("posting to: %s", ", ".join(names))
-    else:
+    elif cfg.get("auto_upload", True) or no_upload:
         log.info("posting is off (--no-upload, upload: false, or no platform enabled)")
     spacing = cfg.get("publish_spacing_hours", 6)
     for i, meta in enumerate(made):
@@ -422,6 +429,8 @@ def main():
                    help="with --topic: also use videos that are not Creative Commons (copyright-strike risk)")
     p.add_argument("--publish", metavar="CLIP_JSON",
                    help="post a clip that was already made (its .json in output/) to the enabled platforms")
+    p.add_argument("--platform", choices=platforms.NAMES,
+                   help="with --publish: post to this one platform only (even if its switch is off)")
     p.add_argument("--discover-only", action="store_true",
                    help="only search + screen videos and list what would be picked (no download, no upload)")
     p.add_argument("--create", metavar="JOB_JSON",
@@ -474,8 +483,9 @@ def main():
         runlock.release()
 
 
-def publish(meta_file):
-    """Post one finished clip (output/<name>.json) to the enabled platforms (web panel: Publish)."""
+def publish(meta_file, platform=None):
+    """Post one finished clip (output/<name>.json) to the enabled platforms (web panel: Publish),
+    or to one platform (Editing: the Upload to YouTube / Facebook / TikTok buttons)."""
     from pathlib import Path
     from .common import load_config as _cfg
     j = Path(meta_file)
@@ -485,7 +495,10 @@ def publish(meta_file):
         log.error("clip file not found: %s", meta["file"])
         return 1
     cfg = _cfg()
-    if not cfg.get("upload", True) or not platforms.enabled(cfg):
+    if platform and platform not in platforms.NAMES:
+        log.error("unknown platform: %s", platform)
+        return 1
+    if not platform and (not cfg.get("upload", True) or not platforms.enabled(cfg)):
         log.error("posting is off (upload: false or no platform enabled): nothing to do")
         progress("posting is off", "turn on Post clips and a platform in Settings", 100, running=False)
         return 1
@@ -495,8 +508,9 @@ def publish(meta_file):
         row = next((r for r in con.execute("select id, file from clips order by id desc")
                     if Path(r[1] or "").name == name), None)
         meta["clip_id"] = row[0] if row else None
-        progress("publishing a finished clip", meta.get("title", ""))
-        _post([meta], cfg, con)
+        progress("publishing a finished clip" + (f" to {platforms.LABELS[platform]}" if platform else ""),
+                 meta.get("title", ""))
+        _post([meta], cfg, con, only=platform)
         ok = [n for n, r in meta.get("posted", {}).items() if r["status"] == "ok"]
         return 0 if ok else 1
     finally:
@@ -520,7 +534,7 @@ def _run_locked(a):
         progress_reset()
         code = 1
         try:
-            code = publish(a.publish)
+            code = publish(a.publish, a.platform)
         finally:
             progress("finished: clip posted" if code == 0 else "finished: posting failed (see Logs)", "", 100,
                      running=False)

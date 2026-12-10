@@ -22,6 +22,7 @@
       <button class="tab" data-tab="dashboard" role="tab">Dashboard</button>
       <button class="tab" data-tab="clips" role="tab">Clips</button>
       <button class="tab" data-tab="create" role="tab">Create</button>
+      <a class="tab" href="/editor/" title="Edit any video: trim, text, subtitles, thumbnail, upload per platform">Editing</a>
       <button class="tab" data-tab="sources" role="tab">Sources</button>
       <button class="tab" data-tab="settings" role="tab">Settings</button>
       <button class="tab" data-tab="logs" role="tab">Logs</button>
@@ -203,6 +204,7 @@
         <section class="card">
           <h2>Post to</h2>
           <div class="setrow"><div><div>Post clips</div><div class="note">Master switch; each platform below has its own</div></div><button class="toggle" id="uploadOn" aria-label="Post clips"></button></div>
+          <div class="setrow"><div><div>Auto upload new clips</div><div class="note">Off: clips are still made but wait in Editing, where you upload each platform yourself</div></div><button class="toggle" id="autoUploadOn" aria-label="Auto upload new clips"></button></div>
           <div id="platformRows"></div>
           <div class="setrow"><div><div>YouTube: publish as Public</div><div class="note" id="privateNote"></div></div><button class="toggle" id="publicOn" aria-label="YouTube public"></button></div>
         </section>

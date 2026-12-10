@@ -80,6 +80,8 @@ clip_max_seconds: 59           # under 60s so YouTube treats it as a Short
 
 # Upload settings
 upload: true                   # master switch: post clips at all (each platform below has its own switch)
+auto_upload: true              # off = new clips are still made but wait in the panel's Editing inbox;
+                               # you edit them and press Upload per platform yourself
 privacy: private               # YouTube: private while testing; change to public when happy
 publish_spacing_hours: 6       # 2nd clip of the day is scheduled this many hours after the 1st
 category_id: "24"              # 24 = Entertainment
