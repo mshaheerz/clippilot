@@ -652,7 +652,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 ctype = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"}[path.rsplit(".", 1)[1]]
                 return self.send_file(WEB / path[1:], ctype + "; charset=utf-8")
             if path == "/api/ping":
-                return self.send_json({"ok": True, "app": "ClipPilot"})
+                return self.send_json({"ok": True, "app": "ClipPilot", "pid": os.getpid(), "started": STARTED})
             if path == "/api/whoami":
                 return self.send_json({"ok": True, "authed": self.authed(), "local": self.local})
             if not self.authed():
@@ -1014,13 +1014,57 @@ POST_ROUTES = {
 
 # ---------------------------------------------------------------- main
 
-def already_running(port):
+def _get(port, path):
+    import urllib.request
     try:
-        import urllib.request
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=2) as r:
-            return json.loads(r.read().decode()).get("app") == "ClipPilot"
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=3) as r:
+            return json.loads(r.read().decode())
     except (OSError, ValueError):
+        return {}
+
+
+def already_running(port):
+    return _get(port, "/api/ping").get("app") == "ClipPilot"
+
+
+def _listening_pid(port):
+    """PID of the program listening on 127.0.0.1:port (Windows netstat; None elsewhere / not found)."""
+    if not core.IS_WIN:
+        return None
+    out = core.run_hidden(["netstat", "-ano", "-p", "TCP"]).stdout or ""
+    for line in out.splitlines():
+        f = line.split()
+        if len(f) >= 5 and f[3].upper() == "LISTENING" and f[1].endswith(f":{port}"):
+            return int(f[4]) if f[4].isdigit() else None
+    return None
+
+
+def replace_outdated(port):
+    """An older panel holds the port and ClipPilot's code changed since it started: stop it so
+    double-clicking ClipPilot gives the new version. Never while a run is going. True = port freed."""
+    ping = _get(port, "/api/ping")
+    started = ping.get("started")
+    newest = max((f.stat().st_mtime for f in Path(__file__).parent.glob("*.py")), default=0)
+    if started and newest <= started + 1:
+        return False  # up to date
+    st = _get(port, "/api/status")
+    if not st or st.get("running"):
+        return False  # busy (or needs a PIN): keep it
+    pid = ping.get("pid") or _listening_pid(port)
+    if not pid or pid == os.getpid():
         return False
+    if core.IS_WIN:
+        core.run_hidden(["taskkill", "/PID", str(pid), "/T", "/F"])
+    else:
+        try:
+            os.kill(int(pid), signal.SIGTERM)
+        except OSError:
+            return False
+    for _ in range(20):
+        time.sleep(0.25)
+        if not already_running(port):
+            return True
+    return False
 
 
 def main():
@@ -1034,6 +1078,14 @@ def main():
     try:
         srv = Server(("127.0.0.1", APP.port), Handler)
     except OSError:
+        srv = None
+        if already_running(APP.port) and replace_outdated(APP.port):
+            print("Stopped an outdated ClipPilot panel; starting the new one.")
+            try:
+                srv = Server(("127.0.0.1", APP.port), Handler)
+            except OSError:
+                srv = None
+    if srv is None:
         if already_running(APP.port):  # a panel is already open: just show it
             if not a.no_browser:
                 webbrowser.open(url)

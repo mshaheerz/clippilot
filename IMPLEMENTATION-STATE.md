@@ -69,7 +69,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - YouTube uploads stay private until the Google API audit.
 - Twitch VOD chat mostly unavailable; Kick clip listing often blocked by Cloudflare.
 - Instagram/Facebook/TikTok never run against live APIs.
-- The panel does not reload its own Python code: after a code update it must be restarted (it shows a "ClipPilot was updated" note). `ClipPilot.bat` only opens the running one, so end `pythonw.exe` (clipper.webpanel) first.
+- The panel does not reload its own Python code: after a code update it must be restarted. Double-clicking `ClipPilot.bat` now does that (stops an outdated idle panel and starts the new one; a busy one is kept and shows an "updated" note).
 
 ## Next ideas
 - shaheer wants a more animated Create style (like an Instagram reference reel).
@@ -80,3 +80,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 ## Change log
 - 2026-12-10: cut history, Find trending, topic Find & clip; this file + CLAUDE.md added.
 - 2026-12-10: fix Find & clip "doing nothing" (stale panel answered "Unknown run kind"): panel now warns when its code is outdated, toast on start; Sources topic box had duplicate ids with the dashboard one, renamed to srcTopicForm/srcTopicInput.
+- 2026-12-10: ClipPilot.bat replaces an outdated idle panel (ping reports pid + start time; netstat fallback for older panels).
