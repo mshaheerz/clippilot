@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, re, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging, cuts, reframe
+from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging, cuts, reframe, thumbpick
 
 # Load every module of the run now (uploaders included), not hours later when posting: a long
 # run must use one consistent version of the code even if files are updated meanwhile.
@@ -227,6 +227,17 @@ def _run(args, con):
             desc = build_description(m, v)
             src = {k: val for k, val in v.items() if k != "previous_cuts"}
             meta = {"file": str(out), "title": m["title"], "description": desc, "source": src, "moment": m}
+            try:  # cover: the sharpest, most expressive frame near the clip's hype peak -> <clip>.jpg
+                progress(f"picking the thumbnail of clip {n}")
+                curve = thumbpick.hype_curve(hype.get("parts"), m["start"] - pad, m["end"] + pad)
+                th = thumbpick.make_cover(out, curve)
+                if th:
+                    if curve:
+                        th["hype"] = [round(x, 3) for x in curve]
+                    meta["thumbnail"] = th
+                    log.info("thumbnail at %.2f s (score %s, %s)", th["t"], th["score"], th["parts"])
+            except Exception as e:  # noqa: BLE001 - a cover is a bonus, the clip is done
+                log.warning("thumbnail pick failed: %s", e)
             out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
             made.append(meta)
             log.info("clip ready: %s  -> %s  (virality %s, hook %s; signals: %s)", m["title"], out,

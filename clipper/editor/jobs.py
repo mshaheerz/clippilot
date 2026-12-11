@@ -98,11 +98,14 @@ def export(job, pid):
         raise RuntimeError("ffmpeg: " + (err.strip().splitlines() or ["failed"])[-1][:400])
     for old in store.OUT.glob(f"*_ed_{pid}.mp4"):  # one export per project: the newest wins
         if old != out:
-            for f in (old, old.with_suffix(".json")):
+            for f in (old, old.with_suffix(".json"), old.with_suffix(".jpg")):
                 if f.exists():
                     f.unlink()
     shutil.move(str(tmp), str(out))
-    out.with_suffix(".json").write_text(json.dumps(clip_meta(p, dur), ensure_ascii=False, indent=1), encoding="utf-8")
+    meta = clip_meta(p, dur)
+    job.step("picking the cover", 99)
+    meta["thumbnail"] = cover(p, out)
+    out.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     exp = {"file": out.stem, "at": store.now(), "duration": dur}
     store.update_project(pid, lambda x: x.update(export=exp))
     return exp
@@ -127,7 +130,21 @@ def clip_meta(p, dur):
             "moment": {"start": 0, "end": dur, "hashtags": tags, "tags": tags[:15],
                        "category": (src_meta.get("moment") or {}).get("category", ""),
                        "hook": (p["texts"][0]["text"] if p["texts"] else "")},
-            "thumbnail": p["thumb"].get("file") or ""}
+            }
+
+
+def cover(p, out):
+    """output/<export>.jpg: the project's AI thumbnail (9:16) when one was made, else the best frame
+    of the export (thumbpick). Returns the json's "thumbnail" entry ({} when neither worked)."""
+    made = store.BASE / "thumbs" / p["id"] / "thumb_9x16.jpg"
+    try:
+        if p["thumb"].get("file") and made.exists():
+            shutil.copyfile(made, out.with_suffix(".jpg"))
+            return {"file": out.with_suffix(".jpg").name, "from": "editor thumbnail"}
+        from .. import thumbpick
+        return thumbpick.make_cover(out) or {}
+    except Exception:  # noqa: BLE001 - a cover is a bonus
+        return {}
 
 
 # ---------------------------------------------------------------- subtitles

@@ -1,18 +1,19 @@
 """AI thumbnail on the CPU, no paid image API:
 
-1. pick:  sample frames across the timeline, score each (sharpness, a clear face via the bundled
-          YuNet detector, not too dark/bright) and keep the 6 best, at least 1.5 s apart.
+1. pick:  sample frames across the timeline, look closer around the best 3, score them all with
+          thumbpick (sharpness, light, colour, the clearest and most expressive face via the bundled
+          YuNet detector) and keep the 6 best, at least 1.5 s apart.
 2. text:  a 2-5 word hook from Claude (Claude Code CLI) in the video's language, unless you typed one.
 3. make:  the chosen frame + big text (libass, so Malayalam works) -> 1280x720 and 1080x1920 JPGs.
 
 Files: data/editor/thumbs/<project>/cand_<n>.jpg, candidates.json, thumb_16x9.jpg, thumb_9x16.jpg.
 """
 import json
-import math
 import subprocess
 from pathlib import Path
 
 from . import ass, store
+from .. import thumbpick
 
 N_SAMPLES = 24
 KEEP = 6
@@ -44,30 +45,14 @@ def grab(src, t, out: Path, width=1280):
     return out.exists()
 
 
-def score(jpg: Path, det_cache={}):
-    """0..1: sharp, with a big clear face, well lit."""
+def score(jpg: Path):
+    """Raw measurements of one frame (thumbpick.measure); scores come from thumbpick.score_all,
+    which judges every frame against the others (sharpness, light, colour, the best clear face)."""
     import cv2
     img = cv2.imread(str(jpg))
     if img is None:
-        return 0.0, {}
-    small = cv2.resize(img, (640, int(640 * img.shape[0] / img.shape[1])))
-    h, w = small.shape[:2]
-    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-    sharp = min(1.0, math.log1p(cv2.Laplacian(gray, cv2.CV_64F).var()) / 7.0)
-    light = float(gray.mean()) / 255
-    bright = 1 - min(1.0, abs(light - 0.5) * 2.2)
-    face = 0.0
-    try:
-        key = (w, h)
-        if key not in det_cache:
-            det_cache[key] = cv2.FaceDetectorYN.create(str(MODEL), "", (w, h), 0.8, 0.3, 20)
-        _, faces = det_cache[key].detect(small)
-        for f in faces if faces is not None else []:
-            face = max(face, min(1.0, float(f[3]) / h / 0.35) * float(f[-1]))
-    except Exception:  # noqa: BLE001 - no OpenCV face model: judge by sharpness and light
-        pass
-    total = 0.4 * sharp + 0.45 * face + 0.15 * bright
-    return round(total, 3), {"sharp": round(sharp, 2), "face": round(face, 2), "light": round(bright, 2)}
+        return None
+    return thumbpick.measure(cv2.resize(img, (thumbpick.AW, int(thumbpick.AW * img.shape[0] / img.shape[1]))))
 
 
 def pick(job, pid):
@@ -78,18 +63,30 @@ def pick(job, pid):
     d = folder(pid)
     for old in d.glob("cand_*.jpg"):
         old.unlink()
-    cands = []
-    for i in range(N_SAMPLES):
-        t = dur * (i + 0.5) / N_SAMPLES
-        job.step("looking for the best frames", i / N_SAMPLES * 90)
+    raw = []  # [(t, measure, jpg)]
+
+    def sample(t, name):
         src, local = at(p, t)
-        if not src:
-            continue
-        jpg = d / f"s_{i}.jpg"
-        if grab(src, local, jpg):
-            s, parts = score(jpg)
-            cands.append({"t": round(t, 2), "score": s, "parts": parts, "tmp": jpg})
-    cands.sort(key=lambda c: -c["score"])
+        jpg = d / name
+        if src and grab(src, local, jpg):
+            m = score(jpg)
+            if m:
+                raw.append((round(t, 2), m, jpg))
+
+    for i in range(N_SAMPLES):
+        job.step("looking for the best frames", i / N_SAMPLES * 80)
+        sample(dur * (i + 0.5) / N_SAMPLES, f"s_{i}.jpg")
+    # look closer around the 3 best: the sharpest moment next to them (blinks, motion blur)
+    step = dur / N_SAMPLES / 3
+    first = thumbpick.score_all([(t, m) for t, m, _ in raw])[:3]
+    for k, (t, _, _) in enumerate(first):
+        job.step("checking the best frames up close", 80 + k * 5)
+        for j, dt in enumerate((-step, step)):
+            if 0 <= t + dt <= dur:
+                sample(t + dt, f"s_r{k}_{j}.jpg")
+    by_t = {t: jpg for t, _, jpg in raw}
+    cands = [{"t": t, "score": round(sc, 3), "parts": parts, "tmp": by_t[t]}
+             for t, sc, parts in thumbpick.score_all([(t, m) for t, m, _ in raw])]
     keep = []
     for c in cands:
         if all(abs(c["t"] - k["t"]) >= min(1.5, dur / 8) for k in keep):

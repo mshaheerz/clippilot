@@ -31,6 +31,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | Download, Whisper transcribe, 9:16 render with word captions (no captions for Malayalam) | working | media.py |
 | Caption timing from the cut itself (Whisper re-run on the 30-60 s clip, falls back to the long transcript) + face-aware caption/hook placement (split: hook under the face-cam; track: captions below the chin, hook higher for tall heads) | working (new 12-11) | media.py `clip_words`, `caption_layout` |
 | Face framing 9:16 (`reframe: auto`): follows the speaker's face; stream face-cam -> split face-cam/gameplay; no-face clips and no-face stretches (>1.5 s) keep the blurred frame | working (new 12-10) | reframe.py (OpenCV YuNet, model in clipper/models, CPU ~2.5 s/clip) |
+| Clip cover/thumbnail: best frame of each clip (sharpness, exposure, colour, the clearest and most expressive face via YuNet, weighted toward the clip's hype peak) -> `output/<clip>.jpg` + `thumbnail` {t, score, parts, hype} in its json; panel cards use it (older clips: frame at 1.5 s); editor exports get the AI thumbnail or a picked frame; backfill `python -m clipper.thumbpick --all [--force]` | working (new 12-11; ~6-8 s/clip on CPU; all current clips backfilled) | thumbpick.py |
 | Tags, hashtags, category | working | tagging.py |
 | Never reuse a video; max 2 clips/channel per 7 days; blocked channels; ad/promo skip | working | history.py, blocklist.py |
 | Per-video cut history: same link again -> next best moment, skip only when exhausted | working (new 12-10) | cuts.py, table `cuts` |
@@ -44,7 +45,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | Instagram Reels, Facebook Reels, TikTok uploaders | written, UNTESTED live, disabled | platforms/*.py, docs/*-SETUP.md |
 | Allow-listed Twitch/Kick/Rumble creators | written, list empty, untested live | creators.py |
 | Editing page `/editor/` (clideo-style): own uploads + ClipPilot clips, timeline split/trim/freeze/speed/duplicate, fill/fit/blur/face-follow, flip/rotate, adjust, fades, texts with styles+anims (Malayalam ok), subtitles (Whisper), music with ducking, watermark/progress bar/end card, undo/redo, autosave, phone layout | working (new 12-10; preview+export tried in browser) | clipper/editor/ (store, render, ass, jobs, api), web/editor/ (Preact+htm vendored, js/tools/*) |
-| AI title/description/hashtags and AI thumbnail (best frames by sharpness+face, Claude hook text, ffmpeg+libass text, 16:9 and 9:16 jpg) | written, unit tests only for export; not run live yet | editor/hashtags.py, editor/thumbnail.py |
+| AI title/description/hashtags and AI thumbnail (best frames scored by thumbpick + a closer look around the top 3, Claude hook text, ffmpeg+libass text, 16:9 and 9:16 jpg) | frame pick tried on real projects (12-11); text/make not run live yet | editor/hashtags.py, editor/thumbnail.py |
 | `auto_upload` switch (off = clips wait in the Editing inbox) + per-platform Upload buttons with own status (YouTube/Facebook/TikTok/Instagram) | working (new 12-10) | main.py `--publish X --platform P`, Settings toggle, editor inbox |
 | Old tkinter panel | superseded by web panel, kept | tkpanel.py |
 | Single-run lock | working | runlock.py |
@@ -79,6 +80,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 
 - Editor: clip reorder only with the arrow buttons; blur/face modes are approximated in the preview (exact on export); thumbnail is saved but not sent to platforms (YouTube Shorts API can't set it); no "paste a link" inside the editor; a running editor job is marked failed if the panel restarts.
 - Face-cam split: the cam box is the face width x5, so it can take in content beside a small cam; the credit line can overlap text in the gameplay.
+- Thumbnail pick: "expression" is a cheap proxy (mouth-corner width vs that face's usual); no blink check; the cover is a frame of the rendered clip, so the hook and a caption word are in it. Not uploaded to YouTube (Shorts ignore custom thumbnails; needs a verified channel).
 - Face framing: one speaker at a time (no two-person split), crops on-screen text beside the face; face-cam must sit at the left/right side. Old Haar cascades are gone in OpenCV 5, hence YuNet.
 
 ## Next ideas
@@ -97,3 +99,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-10: mockup redone as a clideo-style full editor (own uploads too); plan: editor page in Preact+htm, rest unchanged.
 - 2026-12-10: Editing page built: auto_upload switch, per-platform upload buttons, editor projects/uploads/ffmpeg export, AI subtitles/hashtags/thumbnail, Preact UI with 9 tools; edited exports skip the channel-limit count.
 - 2026-12-11: fix captions out of sync (long-video Whisper times drift up to ~1 s; captions now timed on the cut, +~5 s/clip) and placement on face layouts (hook covered the face-cam; captions kept off the chin).
+- 2026-12-11: better thumbnails: thumbpick.py picks each clip's cover (sharp, well lit, clear expressive face, near the hype peak) instead of the frame at 1.5 s; pipeline, panel, editor export and editor AI thumbnail use it; existing clips backfilled.

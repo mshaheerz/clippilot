@@ -177,9 +177,12 @@ def thumb(stem):
         return None
     THUMBS.mkdir(parents=True, exist_ok=True)
     jpg = THUMBS / (mp4.stem + ".jpg")
-    if not jpg.exists() or jpg.stat().st_mtime < mp4.stat().st_mtime:
+    cover = mp4.with_suffix(".jpg")  # the picked frame (thumbpick.py); older clips: the frame at 1.5 s
+    newest = max(mp4.stat().st_mtime, cover.stat().st_mtime if cover.exists() else 0)
+    if not jpg.exists() or jpg.stat().st_mtime < newest:
         try:
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1.5", "-i", str(mp4), "-frames:v", "1",
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *(["-i", str(cover)] if cover.exists() else
+                            ["-ss", "1.5", "-i", str(mp4)]), "-frames:v", "1",
                             "-vf", "scale=360:-2", "-q:v", "4", str(jpg)], capture_output=True, timeout=30,
                            creationflags=core.NO_WINDOW)
         except (OSError, subprocess.SubprocessError):
@@ -958,7 +961,7 @@ def p_clip_delete(h, b):
         return err
     dest = OUT / "_deleted" / datetime.date.today().isoformat()
     dest.mkdir(parents=True, exist_ok=True)
-    for f in (p, p.with_suffix(".json")):
+    for f in (p, p.with_suffix(".json"), p.with_suffix(".jpg")):
         if f.exists():
             shutil.move(str(f), str(dest / f.name))
     try:
