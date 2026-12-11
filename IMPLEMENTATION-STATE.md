@@ -1,7 +1,7 @@
 # ClipPilot: implementation state
 
 Read this first in a new chat. Update it after every change (one line per change is enough).
-Last updated: 2026-12-10.
+Last updated: 2026-12-11.
 
 ## What it is
 Local Python tool (Windows PC, Linux works too). Every day it finds viral videos from other
@@ -29,6 +29,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | Hype score 0-100 (Most replayed, comment timestamps, chat spikes, loudness, laughter, scene cuts) | working | signals.py, audiosig.py |
 | AI moment pick, virality score, titles/descriptions, quality gate (min_quality 6, min_clip_score 7) | working | ai.py (llm_model: claude-code = Claude Code CLI, no key) |
 | Download, Whisper transcribe, 9:16 render with word captions (no captions for Malayalam) | working | media.py |
+| Caption timing from the cut itself (Whisper re-run on the 30-60 s clip, falls back to the long transcript) + face-aware caption/hook placement (split: hook under the face-cam; track: captions below the chin, hook higher for tall heads) | working (new 12-11) | media.py `clip_words`, `caption_layout` |
 | Face framing 9:16 (`reframe: auto`): follows the speaker's face; stream face-cam -> split face-cam/gameplay; no-face clips and no-face stretches (>1.5 s) keep the blurred frame | working (new 12-10) | reframe.py (OpenCV YuNet, model in clipper/models, CPU ~2.5 s/clip) |
 | Tags, hashtags, category | working | tagging.py |
 | Never reuse a video; max 2 clips/channel per 7 days; blocked channels; ad/promo skip | working | history.py, blocklist.py |
@@ -77,6 +78,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - The panel does not reload its own Python code: after a code update it must be restarted. Double-clicking `ClipPilot.bat` now does that (stops an outdated idle panel and starts the new one; a busy one is kept and shows an "updated" note).
 
 - Editor: clip reorder only with the arrow buttons; blur/face modes are approximated in the preview (exact on export); thumbnail is saved but not sent to platforms (YouTube Shorts API can't set it); no "paste a link" inside the editor; a running editor job is marked failed if the panel restarts.
+- Face-cam split: the cam box is the face width x5, so it can take in content beside a small cam; the credit line can overlap text in the gameplay.
 - Face framing: one speaker at a time (no two-person split), crops on-screen text beside the face; face-cam must sit at the left/right side. Old Haar cascades are gone in OpenCV 5, hence YuNet.
 
 ## Next ideas
@@ -94,3 +96,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-10: Editing dashboard research (6 open-source editors) and plan in docs/EDITOR-PLAN.md; decision: stay plain HTML + ffmpeg server render, no React migration. Mockup only, no code yet.
 - 2026-12-10: mockup redone as a clideo-style full editor (own uploads too); plan: editor page in Preact+htm, rest unchanged.
 - 2026-12-10: Editing page built: auto_upload switch, per-platform upload buttons, editor projects/uploads/ffmpeg export, AI subtitles/hashtags/thumbnail, Preact UI with 9 tools; edited exports skip the channel-limit count.
+- 2026-12-11: fix captions out of sync (long-video Whisper times drift up to ~1 s; captions now timed on the cut, +~5 s/clip) and placement on face layouts (hook covered the face-cam; captions kept off the chin).

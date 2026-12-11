@@ -143,6 +143,22 @@ def transcribe(audio: Path, model_size="small", allowed_langs=None, model_by_lan
     return words, lang
 
 
+def clip_words(clip: Path, model_size="base", lang=None):
+    """Words of the clip file itself, timed against the exact audio that ends up in the Short.
+    Timings from the long video's transcript can be off by up to a second in places (Whisper's
+    word times drift on long audio, and a cut never starts exactly where it was asked to), which
+    shows as captions running ahead of or behind the speaker. A 30-60 s clip takes a few seconds."""
+    wav = clip.with_name(clip.stem + "_cap.wav")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(clip), "-vn", "-ac", "1", "-ar", "16000", str(wav)],
+                   check=True, capture_output=True, timeout=300)
+    progress("timing the captions on the clip itself", f"model {model_size}", actor="Whisper")
+    segs, _ = _model(model_size).transcribe(str(wav), word_timestamps=True, vad_filter=True, language=lang)
+    words = [{"start": w.start, "end": w.end, "word": w.word.strip()}
+             for seg in segs for w in (seg.words or []) if w.word.strip()]
+    wav.unlink(missing_ok=True)
+    return words
+
+
 def _mmss(t):
     return f"{int(t // 60)}:{int(t % 60):02d}"
 
@@ -172,8 +188,30 @@ def _esc(s):
     return s.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-def write_ass(words, start, end, hook, path: Path, credit: str, lang="en"):
-    """Word-by-word style captions plus a hook title on top and a credit line."""
+def caption_layout(plan):
+    """Where the hook and captions go for a framing plan (reframe.analyze), so they never sit on
+    a face: {"hook_v": top margin of the hook, "cap_v": bottom margin of the captions}.
+    Default (blurred frame): hook near the top, captions in the lower third."""
+    hook_v, cap_v = 180, 430
+    plan = plan or {}
+    if plan.get("mode") == "split":
+        # face-cam fills the top panel: the hook goes just under it, on top of the gameplay
+        from .reframe import TOP_H
+        hook_v = TOP_H + 30
+    elif plan.get("mode") == "track" and plan.get("face"):
+        top, bottom = plan["face"]                  # share of the frame height (crop keeps full height)
+        if top * 1920 < 380:                        # head near the top: hook higher, tighter
+            hook_v = 110
+        face_bottom = bottom * 1920
+        cap_top = 1920 - cap_v - 200                # room for two caption lines
+        if cap_top < face_bottom + 40:              # captions would cover the chin/mouth: go lower
+            cap_v = max(300, int(1920 - face_bottom - 240))  # never into the Shorts title/buttons area
+    return {"hook_v": hook_v, "cap_v": cap_v}
+
+
+def write_ass(words, start, end, hook, path: Path, credit: str, lang="en", layout=None):
+    """Word-by-word style captions plus a hook title on top and a credit line.
+    layout = caption_layout(plan) moves the hook/captions off the speaker's face."""
     # Arial Black has no Malayalam letters; Nirmala UI (built into Windows) does
     # (on Linux: Noto Sans Malayalam / DejaVu Sans, installed by install.sh)
     win = os.name == "nt"
@@ -194,6 +232,9 @@ Style: Credit,Arial,34,&H00DDDDDD,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """.replace("Arial Black", font)
+    lay = layout or {}
+    hdr = hdr.replace(",2,60,60,430,1", f",2,60,60,{int(lay.get('cap_v', 430))},1").replace(
+        ",8,60,60,180,1", f",8,60,60,{int(lay.get('hook_v', 180))},1")
     if lang == "ml":
         hdr = hdr.replace("Credit,Arial,", f"Credit,{ml_font},").replace(f"Cap,{ml_font},80,", f"Cap,{ml_font},70,")
     elif not win:
@@ -220,12 +261,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def render_vertical(src: Path, ass: Path, out: Path, label="rendering 9:16 with captions", seconds=None,
-                    reframe_mode="auto"):
+                    reframe_mode="auto", plan=None):
     """9:16 with captions burned in. A clip with a reliable face is cropped to follow it (or, for a
     stream with a face-cam, split face-cam over gameplay); anything else keeps the blurred
     full-frame background with the original video centred."""
     from . import reframe
-    plan = reframe.plan_for(src, reframe_mode)
+    plan = plan or reframe.plan_for(src, reframe_mode)
     if plan["mode"] == "track":
         reframe.write_sendcmd(plan["path"], src.parent / f"{src.stem}.cmd")
     vf = reframe.video_filter(plan, ass.name, f"{src.stem}.cmd")

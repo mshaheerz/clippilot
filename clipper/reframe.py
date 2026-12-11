@@ -182,8 +182,10 @@ def analyze(src: Path):
     if coverage < MIN_COVERAGE:
         return {"mode": "blur", "reason": f"face in {coverage:.0%} of the clip"}
     path = [(t, int(min(max(x * w - crop_w / 2, 0), w - crop_w))) for t, x in smooth_path(track)]
+    seen = [f for _, f in track if f]
+    face = (round(_median([f[1] - f[3] / 2 for f in seen]), 3), round(_median([f[1] + f[3] / 2 for f in seen]), 3))
     return {"mode": "track", "coverage": round(coverage, 2), "crop_w": crop_w, "height": h, "path": path,
-            "blur_spans": blur_spans(track)}
+            "blur_spans": blur_spans(track), "face": face}
 
 
 def blur_spans(track, gap=GAP):

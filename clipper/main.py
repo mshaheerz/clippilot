@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, re, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging, cuts
+from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging, cuts, reframe
 
 # Load every module of the run now (uploaders included), not hours later when posting: a long
 # run must use one consistent version of the code even if files are updated meanwhile.
@@ -206,11 +206,21 @@ def _run(args, con):
                                              wd / f"raw{n}.mp4", f"downloading clip {n} of {target}")
                 ass = wd / f"subs{n}.ass"
                 # Malayalam: the transcript is an English translation, so no spoken captions
-                media.write_ass(words if lang != "ml" else [], m["start"] - pad, m["end"] + pad, m["hook"], ass,
-                                f"Credit: {v['channel']} ({creators.LABEL.get(v.get('platform') or 'youtube')})", lang)
+                cap_words, c0, c1 = (words if lang != "ml" else []), m["start"] - pad, m["end"] + pad
+                if lang != "ml":
+                    try:  # time the captions on the cut itself: the long transcript can drift ~1 s
+                        cw = media.clip_words(raw, cfg.get("whisper_model", "base"), lang)
+                        if cw:
+                            cap_words, c0, c1 = cw, 0.0, m["end"] - m["start"] + 2 * pad
+                    except Exception as e:  # noqa: BLE001 - fall back to the long transcript
+                        log.warning("caption re-timing failed, using the full transcript: %s", e)
+                plan = reframe.plan_for(raw, cfg.get("reframe", "auto"))
+                media.write_ass(cap_words, c0, c1, m["hook"], ass,
+                                f"Credit: {v['channel']} ({creators.LABEL.get(v.get('platform') or 'youtube')})", lang,
+                                media.caption_layout(plan))
                 out = _free_name(today, n, v["id"])  # a 2nd cut of the same video on the same day
                 media.render_vertical(raw, ass, out, f"rendering clip {n} of {target} (9:16 + captions)",
-                                      m["end"] - m["start"] + 2 * pad, cfg.get("reframe", "auto"))
+                                      m["end"] - m["start"] + 2 * pad, cfg.get("reframe", "auto"), plan)
             except Exception as e:
                 log.exception("render failed: %s", e)
                 continue
