@@ -1151,7 +1151,7 @@ def replace_outdated(port):
     double-clicking ClipPilot gives the new version. Never while a run is going. True = port freed."""
     ping = _get(port, "/api/ping")
     started = ping.get("started")
-    newest = max((f.stat().st_mtime for f in Path(__file__).parent.glob("*.py")), default=0)
+    newest = max((f.stat().st_mtime for f in Path(__file__).parent.rglob("*.py")), default=0)  # create/, editor/ too
     if started and newest <= started + 1:
         return False  # up to date
     st = _get(port, "/api/status")

@@ -107,3 +107,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-11: phone access from anywhere: panel also listens on the Tailscale address (MagicDNS name accepted), only LAN/Tailscale clients, logins survive restarts, firewall button, tabs wrap on phones.
 - 2026-12-11: Create style kits (3D Low-Poly, Flat Glow, Sketchbook, Auto) with spec checks, quality gate (stills, contact sheet, Claude frame check) and panel Look row; tests in tests/test_stylekit.py.
 - 2026-12-11: 4 more Create style kits (3D Map, HD-2D Pixel, Glossy Space, Stick Figures), 12 new props + ~150 aliases, prop names matched from words/item text, shared flatIcon(); fixes from the AI frame check on the test Shorts.
+- 2026-12-11: ClipPilot.bat now also replaces a panel whose clipper/create or clipper/editor code changed (it only looked at clipper/*.py).
