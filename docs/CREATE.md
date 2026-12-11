@@ -67,7 +67,7 @@ word being spoken is highlighted.
 
 ### Style kits (new)
 
-Under **Look** the panel also offers three polished style kits and **Auto (AI picks)**; **Classic**
+Under **Look** the panel also offers seven polished style kits and **Auto (AI picks)**; **Classic**
 keeps the four looks above.
 
 | Kit | What you see | Good for |
@@ -75,11 +75,16 @@ keeps the four looks above.
 | **3D Low-Poly** | A flat-shaded low-poly island built with three.js: hills, trees, rocks, water, clouds, mountains, a sky gradient with fog and warm light, a little character; props stand on a pedestal and the camera glides between scenes. Palettes: meadow, golden, dusk, night, snow, desert. | nature, places, animals, history, stories |
 | **Flat Glow** | Dark gradient, neon icons that draw themselves on with a glow, cards, rings, a moving grid, bold kinetic captions. Palettes: cyber, sunset, aqua, lime, royal. | tech, money, numbers, space |
 | **Sketchbook** | Paper texture, wobbly ink lines drawn on stroke by stroke, marker highlights, sticky notes, handwritten captions; the camera slides along the page between scenes. Palettes: classic, warm, mint. | explainers, tips, how-to, habits |
+| **3D Map** | A tilted 3D relief map of an invented land (drawn by code: coast, contour lines, hill shading, forests, mountains, grid; three.js), clouds drifting over it. Pins with the prop drop on places, routes draw themselves with a little plane, a flight arc for A vs B, rings for numbers; the camera flies from place to place. Palettes: parchment, atlas, midnight. No real borders are shown. | journeys, routes, history, geography, "where is" |
+| **HD-2D Pixel** | A pixel-art town street (dithered sky, roofs, lit windows that flicker, lantern strings) drawn at 360x640 and scaled up with hard pixels, then tilt-shift blur, lantern bloom, bokeh; a pixel hero, props as pixel sprites, RPG text windows and a menu with a blinking cursor for lists. Palettes: lantern, dawn, forest, snow. | festivals, culture, stories, nostalgia |
+| **Glossy Space** | Painted nebula, parallax stars, glossy rim-lit planets (gas bands, craters, ice, rings) that turn, glass orbs for the props, frosted glass cards, a warp jump between scenes. Palettes: deep, ember, aurora. | space, science, big numbers |
+| **Stick Figures** | A white page with "boiling" hand-drawn lines; a stick figure that blinks and breathes and points, shrugs, cheers, walks, holds up a sign with the number, waves; a whiteboard with ticks for lists; one accent colour. Palettes: classic, blue, sunny. | funny everyday situations, life lessons, tips |
 
 The AI only fills a small spec: per scene a **type** (title, focus, list, compare, stat, journey, outro),
 a headline (one `*key*` word is highlighted), the narration, a **prop** from the shared library
-(`clipper/create/kits/icons.js`: drop, bee, honey, salt, brain, bulb, coin, rocket…; 3D models for the
-nature ones) and, for lists / A vs B / steps / numbers, its items or number. ClipPilot checks it and
+(`clipper/create/kits/icons.js`: 67 props such as drop, bee, salt, brain, coin, rocket, pin, planet, city,
+lantern, trophy, dog…, about 190 word aliases; a made-up name is matched from its words or the item text;
+3D models for the nature ones in Low-Poly) and, for lists / A vs B / steps / numbers, its items or number. ClipPilot checks it and
 replaces anything odd with safe defaults. List items and steps appear when the voice says them.
 
 After a kit video is drawn, 3 stills (start, middle, end) and a 6-frame contact sheet are saved in

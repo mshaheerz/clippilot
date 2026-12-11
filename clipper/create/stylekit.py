@@ -3,7 +3,7 @@
 A kit is one HTML page under clipper/create/kits/<kit>/index.html (all art drawn by code; three.js is a
 local file, nothing is fetched at render time) with a small library of scene types and props. The AI only
 fills a small spec; this module checks and clamps it, and falls back to safe values for anything odd:
-  {"kit": "lowpoly"|"glow"|"sketch", "palette": "...", "title", "description", "hashtags", "tags", "category",
+  {"kit": "lowpoly"|"glow"|"sketch"|"map"|"pixel"|"space"|"stick", "palette": "...", "title", "description", "hashtags", "tags", "category",
    "scenes": [{"type": "title"|"focus"|"list"|"compare"|"stat"|"journey"|"outro", "caption": "headline",
                "narration": "what the voice says", "prop": "drop", "items": [{"text", "prop"}],
                "stat": {"value": 35, "prefix": "", "suffix": " g", "label": "..."}, "camera": "orbit"}]}
@@ -28,10 +28,26 @@ KITS = {
     "sketch": {"name": "Sketchbook", "palettes": ["classic", "warm", "mint"],
                "about": "hand-drawn ink doodles on paper with marker highlights; best for explainers, tips, "
                         "how-to, learning, health habits, psychology, life advice"},
+    "map": {"name": "3D Map", "palettes": ["parchment", "atlas", "midnight"],
+            "about": "a tilted 3D relief map of an invented land; pins drop on places, routes draw themselves, "
+                     "the camera flies between places; best for journeys, routes, travel, history, wars, "
+                     "geography, 'where is', comparing places (no real borders are shown)"},
+    "pixel": {"name": "HD-2D Pixel", "palettes": ["lantern", "dawn", "forest", "snow"],
+              "about": "a cosy pixel-art town street with lanterns, bloom and depth blur, a little pixel hero, "
+                       "RPG-style text windows; best for festivals, culture, folk tales, moody or nostalgic "
+                       "stories, games, fun facts with a story"},
+    "space": {"name": "Glossy Space", "palettes": ["deep", "ember", "aurora"],
+              "about": "deep space with glossy rim-lit planets, glass orbs and warp jumps; best for space, "
+                       "science, physics, the future, big numbers, mind-blowing facts"},
+    "stick": {"name": "Stick Figures", "palettes": ["classic", "blue", "sunny"],
+              "about": "a hand-drawn stick figure on a white page with wobbly lines (points, shrugs, cheers, "
+                       "walks, holds up a sign); best for funny everyday situations, relatable life lessons, "
+                       "habits, money and work tips, simple how-to"},
 }
 TYPES = ("title", "focus", "list", "compare", "stat", "journey", "outro")
 CAMERAS = ("orbit", "dolly", "pan", "rise", "static")
 CHOICES = ("auto",) + tuple(KITS)
+GL_KITS = ("lowpoly", "map")  # three.js pages: need WebGL (software SwiftShader without a GPU)
 
 
 def _icon_names():
@@ -50,13 +66,27 @@ def page(kit):
     return KITS_DIR / kit / "index.html"
 
 
-def prop(name):
-    n = re.sub(r"[^a-z0-9]", "", str(name or "").lower())
-    for c in (n, n[:-1] if n.endswith("s") else n):
+def _known(word):
+    n = re.sub(r"[^a-z0-9]", "", str(word or "").lower())
+    for c in (n, n[:-1] if n.endswith("s") else n, n[:-2] if n.endswith("es") else n):
         if c in PROPS:
             return c
         if c in PROP_ALIAS:
             return PROP_ALIAS[c]
+    return None
+
+
+def prop(name, hint=""):
+    """A prop name from the library. An unknown name (the AI made one up) is matched word by word, then the
+    hint (the item text or the scene's headline) is searched for a word that has a prop, before "star"."""
+    hit = _known(name)
+    if hit:
+        return hit
+    for text in (name, hint):
+        words = re.findall(r"[a-z]+", str(text or "").lower())
+        for w in sorted(words, key=len, reverse=True):  # longest words first: "volcanoes" beats "old"
+            if len(w) > 2 and (hit := _known(w)):
+                return hit
     return "star"
 
 
@@ -84,7 +114,8 @@ SCENE TYPES (pick per scene):
           (value is a plain number; the narration says the number).
 - "journey": 3-4 "items" = steps of a process/path in order (max 5 words each + a prop), said in order.
 - "outro": call to action, prop "bell" or "heart".
-PROPS (use only these names): {props}
+PROPS (use only these names; pick the one that literally shows the thing, e.g. money -> coin, school -> graduate,
+a city -> city, a festival -> lantern; if nothing fits, the closest idea): {props}
 "caption" is the on-screen headline, max 6 words; put *stars* around the ONE key word, e.g. "Why is the *ocean* salty?".
 {camera_rule}
 Answer ONLY with JSON:
@@ -119,7 +150,7 @@ def build_prompt(topic, lang, kit, seconds, notes="", trends_prompt=None, trend_
         kit_rule = ("VISUAL STYLE KIT: choose the kit that suits the topic best:\n" +
                     "\n".join(f'- "{k}": {v["about"]}' for k, v in KITS.items()) +
                     "\nPalettes per kit: " + "; ".join(f'{k}: {", ".join(v["palettes"])}' for k, v in KITS.items()))
-        kit_field = '"kit": "lowpoly|glow|sketch", "kit_why": "max 15 words, in English",\n  '
+        kit_field = '"kit": "' + "|".join(KITS) + '", "kit_why": "max 15 words, in English",\n  '
         pal = "one palette name of the chosen kit"
     camera_rule = ('"camera" (3D only): orbit | dolly | pan | rise | static: how the camera moves in that scene.'
                    if kit in ("lowpoly", "auto", None, "") else 'Leave "camera" out.')
@@ -179,6 +210,10 @@ def _num(v):
     return float(m.group(0))
 
 
+def _hint_hit(text):
+    return prop("", text) != "star"
+
+
 def _items(raw, lo, hi, default_prop):
     out = []
     for it in raw if isinstance(raw, list) else []:
@@ -188,7 +223,8 @@ def _items(raw, lo, hi, default_prop):
             continue
         text = re.sub(r"\s+", " ", str(it.get("text") or it.get("label") or "")).replace("*", "").strip()[:60]
         if text:
-            out.append({"text": text, "prop": prop(it.get("prop") or default_prop)})
+            out.append({"text": text, "prop": prop(it.get("prop"), text) if it.get("prop") or _hint_hit(text)
+                        else default_prop})
     return out[:hi] if len(out) >= lo else None
 
 
@@ -201,7 +237,8 @@ def clean_scene(sc, i, n, kit):
         return None
     typ = sc.get("type") if sc.get("type") in TYPES else ("title" if i == 0 else "outro" if i == n - 1 else "focus")
     out = {"type": typ, "caption": re.sub(r"\s+", " ", str(sc.get("caption") or "")).strip()[:70],
-           "narration": nar[:500], "prop": prop(sc.get("prop") or ("bell" if typ == "outro" else "star"))}
+           "narration": nar[:500],
+           "prop": prop(sc.get("prop") or ("bell" if typ == "outro" else ""), f'{sc.get("caption") or ""} {nar}')}
     if typ in ("list", "compare", "journey"):
         lo, hi = {"list": (2, 4), "compare": (2, 2), "journey": (2, 4)}[typ]
         items = _items(sc.get("items"), lo, hi, out["prop"])
@@ -260,7 +297,7 @@ def is_kit_script(s):
 def render_args(kit):
     """-> (page, browser args, fps) for render.render."""
     from . import render
-    return page(kit), (render.GL_ARGS if kit == "lowpoly" else None), render.FPS
+    return page(kit), (render.GL_ARGS if kit in GL_KITS else None), render.FPS
 
 
 def _probe(video):

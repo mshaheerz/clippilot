@@ -42,7 +42,8 @@ class SpecTests(unittest.TestCase):
         self.assertIn("*ocean*", s["scenes"][0]["caption"])  # the headline keeps its emphasis
         items = s["scenes"][1]["items"]
         self.assertEqual(len(items), 4)                      # list capped at 4
-        self.assertEqual(items[2]["prop"], "star")          # unknown prop -> safe default
+        self.assertEqual(items[2]["prop"], "mountain")      # made-up prop -> a prop from the item's words
+        self.assertEqual(items[3]["prop"], s["scenes"][1]["prop"])  # no prop -> the scene's prop
         self.assertEqual(s["scenes"][3]["stat"]["value"], 35000)
         self.assertNotIn("camera", s["scenes"][-1])         # camera only for the 3D kit
         self.assertEqual(s["hashtags"], ["science", "ocean"])
@@ -65,6 +66,9 @@ class SpecTests(unittest.TestCase):
     def test_props_come_from_the_icon_library(self):
         self.assertIn("bee", stylekit.PROPS)
         self.assertEqual(stylekit.prop("Money"), "coin")
+        self.assertEqual(stylekit.prop("piggy-bank-money"), "coin")         # words of a made-up name
+        self.assertEqual(stylekit.prop("zorb", "Drink more water"), "drop")  # the hint text
+        self.assertEqual(stylekit.prop("zorb", "nothing at all"), "star")    # safe default
         self.assertGreater(len(stylekit.PROPS), 40)
 
     def test_prompt_mentions_kits_and_props(self):

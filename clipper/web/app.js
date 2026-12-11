@@ -373,12 +373,17 @@ function bindPlayer() {
 
 /* ---------------------------------------------------------------- create */
 const STYLE_NAMES = { mix: "Mix", illustrated: "Illustrated", motion: "Motion text", whiteboard: "Whiteboard",
-  auto: "Auto (AI picks)", lowpoly: "3D Low-Poly", glow: "Flat Glow", sketch: "Sketchbook" };
+  auto: "Auto (AI picks)", lowpoly: "3D Low-Poly", glow: "Flat Glow", sketch: "Sketchbook",
+  map: "3D Map", pixel: "HD-2D Pixel", space: "Glossy Space", stick: "Stick Figures" };
 const STYLE_NOTES = { mix: "Claude picks per scene", illustrated: "Flat cartoon scenes: places, people, weather",
   motion: "Big bold words, emoji, counters, colour", whiteboard: "Line drawings drawn by a pencil",
   auto: "The AI picks the style kit that suits the topic", lowpoly: "3D island world, trees, water, a little character, slow camera",
-  glow: "Neon glowing icons on a dark background, bold captions", sketch: "Hand-drawn ink doodles on paper, marker highlights" };
-const KIT_KEYS = ["auto", "lowpoly", "glow", "sketch"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
+  glow: "Neon glowing icons on a dark background, bold captions", sketch: "Hand-drawn ink doodles on paper, marker highlights",
+  map: "Tilted 3D relief map: pins drop, routes draw, the camera flies between places",
+  pixel: "Pixel-art lantern town with bloom and depth blur, a pixel hero, RPG text windows",
+  space: "Glossy rim-lit planets, glass orbs, warp jumps between scenes",
+  stick: "A stick figure on a white page: points, shrugs, cheers, walks; wobbly hand-drawn lines" };
+const KIT_KEYS = ["auto", "lowpoly", "glow", "sketch", "map", "pixel", "space", "stick"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
 const KIT_TYPES = ["title", "focus", "list", "compare", "stat", "journey", "outro"];
 const KIT_TYPE_NAMES = { title: "Title / hook", focus: "Focus on a prop", list: "List", compare: "A vs B", stat: "Big number", journey: "Steps / path", outro: "Call to action" };
 const CF_KEY = "clippilot.create.form";
