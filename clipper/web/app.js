@@ -701,12 +701,37 @@ function renderPhone() {
   $("#phoneOn").disabled = $("#pinInput").disabled = !st.local;
   $("#pinNote").textContent = !st.local ? "Change this on the PC" : ph.has_pin ? "A PIN is set. Type a new one and flip the switch to change it." : "4 to 8 digits";
   box.replaceChildren();
-  if (ph.enabled && ph.listening && ph.url) {
-    box.append(h("img", { src: "/api/qr?" + Date.now(), alt: "QR code of the phone address", onerror: e => e.target.remove() }),
-      h("div", {}, h("div", { class: "note", text: "On your phone (same Wi-Fi), open:" }), h("div", { class: "phone-url", text: ph.url }),
-        h("div", { class: "note", text: "or scan the code. Windows may ask once to allow Python on private networks: allow it." })));
-  } else if (ph.enabled) box.append(h("div", { class: "note warn", text: ph.lan_error || "Phone access is on but not listening." }));
-  else box.append(h("div", { class: "note", text: "When on, the phone address and a QR code appear here." }));
+  if (!ph.enabled) {
+    box.append(h("div", { class: "note", text: "When on, the phone addresses and QR codes appear here." }));
+    return;
+  }
+  const spot = (title, url, which, hint) => h("div", { class: "phone-spot" },
+    h("img", { src: `/api/qr?for=${which}&t=${Date.now()}`, alt: `QR code: ${title}`, onerror: e => e.target.remove() }),
+    h("div", {}, h("div", { class: "phone-title", text: title }), h("div", { class: "phone-url", text: url }),
+      h("div", { class: "note", text: hint })));
+  if (ph.listening && ph.url) box.append(spot("At home (same Wi-Fi)", ph.url, "lan", "Open this on your phone, or scan the code."));
+  else box.append(h("div", { class: "note warn", text: ph.lan_error || "Not on Wi-Fi right now: the home address appears when the PC is on the network." }));
+  const ts = ph.tailscale || {};
+  if (ts.listening && ts.url) {
+    box.append(spot("Anywhere (Tailscale)", ts.url, "tailscale",
+      `Works from mobile data too, while Tailscale is on in the phone.${ts.ip_url && ts.ip_url !== ts.url ? " If the name doesn't open, try " + ts.ip_url : ""}`));
+  } else {
+    const steps = ts.installed
+      ? ["Tailscale is installed on this PC but not connected: open Tailscale (icon near the clock) and log in."]
+      : ["To open ClipPilot away from home (free):", "1. On this PC: install Tailscale from tailscale.com/download and log in.",
+         "2. On your phone: install the Tailscale app and log in with the same account.", "3. Come back here: the Anywhere address appears within a minute."];
+    box.append(h("div", { class: "phone-spot steps" }, h("div", { class: "phone-title", text: "Anywhere (Tailscale)" }),
+      ...steps.map(t => h("div", { class: "note", text: t }))));
+  }
+  if (ph.firewall === false && st.local) {
+    box.append(h("div", { class: "phone-spot steps" },
+      h("div", { class: "note warn", text: "Windows Firewall may block the phone. Allow ClipPilot once (Windows asks for permission):" }),
+      h("div", {}, h("button", { class: "btn", type: "button", onclick: run(async () => {
+        const r = await api("/api/firewall", {}); toast(r.note || "Done."); setTimeout(() => loadSettings(true), 8000);
+      }) }, "Allow in Windows Firewall")),
+      h("details", {}, h("summary", { class: "note", text: "or run this in PowerShell as administrator" }),
+        h("div", { class: "phone-url mono", text: ph.firewall_cmd }))));
+  }
 }
 async function connect(p) {
   const local = S.settings.local;

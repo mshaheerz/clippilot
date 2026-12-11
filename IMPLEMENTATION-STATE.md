@@ -12,7 +12,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 
 ## Run it
 - Web panel: double-click `ClipPilot.bat` (Desktop icon "ClipPilot") -> http://127.0.0.1:8765
-  (`python -m clipper.webpanel [--no-browser] [--port N]`; phone access via QR, login).
+  (`python -m clipper.webpanel [--no-browser] [--port N]`; phone access: Settings -> Phone access, Wi-Fi or Tailscale, PIN).
 - Daily run: Windows Task Scheduler task "ClipPilot", 12:30 PM, runs on next logon if missed.
   `scripts/windows/run_daily.bat` -> `python -m clipper.main`. Linux: `scripts/linux/*.sh` + cron.
 - Useful flags (`python -m clipper.main`): `--no-upload`, `--count N`, `--video URL`,
@@ -40,6 +40,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | Topic "Find & clip" box (recent videos about any text) | working (new 12-10) | main.py `--topic` |
 | Non-CC sources option | off by default (copyright risk) | `--include-non-cc` |
 | Web panel (dark/orange): dashboard, make clips, create, sources, settings, logs, live progress | working | webpanel.py, web/, panel_core.py |
+| Phone access (opt-in, Settings): home Wi-Fi address + Tailscale address/MagicDNS name (re-checked every 30 s), QR per address, PIN login (sessions hashed in data/web_panel.json, survive restarts), only LAN/Tailscale clients, "Allow in Windows Firewall" button (UAC; rule "ClipPilot panel (phone)": port, LocalSubnet + 100.64.0.0/10); phone layout with wrapped tabs | working on Wi-Fi addr from the PC itself (12-11); not tried from a real phone or with Tailscale yet | netaccess.py, webpanel.py |
 | Create page: Claude script -> free Edge voice -> canvas frames in headless Chrome -> ffmpeg (Illustrated / Motion text / Whiteboard), trending ideas | working | clipper/create/ |
 | YouTube upload (private, spacing 6 h) | working | platforms/youtube.py |
 | Instagram Reels, Facebook Reels, TikTok uploaders | written, UNTESTED live, disabled | platforms/*.py, docs/*-SETUP.md |
@@ -76,6 +77,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - YouTube uploads stay private until the Google API audit.
 - Twitch VOD chat mostly unavailable; Kick clip listing often blocked by Cloudflare.
 - Instagram/Facebook/TikTok never run against live APIs.
+- Phone access: plain HTTP (fine at home; Tailscale encrypts the rest). Tailscale needs the app on PC + phone and the same login; the PC must be on.
 - The panel does not reload its own Python code: after a code update it must be restarted. Double-clicking `ClipPilot.bat` now does that (stops an outdated idle panel and starts the new one; a busy one is kept and shows an "updated" note).
 
 - Editor: clip reorder only with the arrow buttons; blur/face modes are approximated in the preview (exact on export); thumbnail is saved but not sent to platforms (YouTube Shorts API can't set it); no "paste a link" inside the editor; a running editor job is marked failed if the panel restarts.
@@ -100,3 +102,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-10: Editing page built: auto_upload switch, per-platform upload buttons, editor projects/uploads/ffmpeg export, AI subtitles/hashtags/thumbnail, Preact UI with 9 tools; edited exports skip the channel-limit count.
 - 2026-12-11: fix captions out of sync (long-video Whisper times drift up to ~1 s; captions now timed on the cut, +~5 s/clip) and placement on face layouts (hook covered the face-cam; captions kept off the chin).
 - 2026-12-11: better thumbnails: thumbpick.py picks each clip's cover (sharp, well lit, clear expressive face, near the hype peak) instead of the frame at 1.5 s; pipeline, panel, editor export and editor AI thumbnail use it; existing clips backfilled.
+- 2026-12-11: phone access from anywhere: panel also listens on the Tailscale address (MagicDNS name accepted), only LAN/Tailscale clients, logins survive restarts, firewall button, tabs wrap on phones.

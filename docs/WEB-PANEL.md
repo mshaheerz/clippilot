@@ -89,18 +89,27 @@ numpy. The extra work takes a few seconds per video.
 
 ## Phone access (optional)
 
-Off by default: the panel only answers on this computer (127.0.0.1).
+Off by default: the panel only answers on this computer (127.0.0.1). The PC must be on (and
+ClipPilot running) for the phone to reach it.
 
 1. Settings → **Phone access** → switch it on and set a PIN of 4 to 8 digits. You can only
    change this on the computer itself, not from the phone.
-2. The panel shows the address for your home Wi-Fi (for example `http://192.168.0.20:8765`)
-   and a QR code. Scan it with the phone, which must be on the same Wi-Fi.
-3. Enter the PIN once. The phone stays signed in for 30 days. After 5 wrong PINs, the panel
-   waits a minute before you can try again.
+2. If the box says Windows Firewall may block the phone, click **Allow in Windows Firewall** and
+   say Yes in the Windows prompt (once). It adds the rule "ClipPilot panel (phone)": this port,
+   home-network and Tailscale addresses only.
+3. **At home:** the panel shows the Wi-Fi address (for example `http://192.168.0.20:8765`) and a
+   QR code. Scan it with the phone, which must be on the same Wi-Fi.
+4. **Anywhere (free, Tailscale):** install Tailscale on the PC (tailscale.com/download) and the
+   Tailscale app on the phone, and log in with the same account on both. Within a minute the box
+   shows an "Anywhere" address like `http://desktop-abc.tail1234.ts.net:8765` (or
+   `http://100.x.y.z:8765`) and its QR code. It works on mobile data while Tailscale is on in the
+   phone. Nothing is opened to the internet: only your own Tailscale devices can reach it.
+5. Enter the PIN once. The phone stays signed in for 30 days, also across panel restarts. After 5
+   wrong PINs, the panel waits a minute. A new PIN signs every phone out.
 
-Windows may ask whether Python may use the network the first time: allow it for **Private
-networks** only. Don't use phone access on public Wi-Fi. The PIN is stored hashed in
-`data/web_panel.json`; delete that file to reset it.
+Only addresses on the home network or the Tailscale network may connect (others get "403").
+Don't use phone access on public Wi-Fi. The PIN is stored hashed in `data/web_panel.json`
+(sessions too, as hashes); delete that file to reset it.
 
 ## Tags and hashtags (every upload)
 

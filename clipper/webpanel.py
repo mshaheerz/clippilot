@@ -6,7 +6,7 @@
 (ClipPilot.bat / clippilot.sh in the ClipPilot folder do the first.)
 
 Only this PC can open it (127.0.0.1) unless you turn on Phone access in Settings: then it also
-listens on your Wi-Fi address and a phone must enter your PIN first. Standard library + PyYAML
+listens on your Wi-Fi and Tailscale addresses (netaccess.py) and a phone must enter your PIN first. Standard library + PyYAML
 (+ optional qrcode for the phone QR code). The page is in clipper/web/."""
 import argparse
 import datetime
@@ -35,6 +35,7 @@ from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdli
 from clipper.create import trends as ctrends, voice as cvoice  # noqa: E402  (stdlib only)
 from clipper import tagging, cuts as ccuts  # noqa: E402  (cuts: read-only look-ups, stdlib only)
 from clipper.editor import api as editor_api  # noqa: E402  (Editing page; stdlib only)
+from clipper import netaccess  # noqa: E402  (phone access: Wi-Fi + Tailscale; stdlib only)
 
 WEB = Path(__file__).resolve().parent / "web"  # the page: index.html, app.js, app.css
 OUT = ROOT / "output"
@@ -75,17 +76,7 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
-def lan_ip():
-    """This PC's address on the local network (no packet is sent)."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("10.255.255.255", 1))
-        ip = s.getsockname()[0]
-    except OSError:
-        ip = ""
-    finally:
-        s.close()
-    return "" if ip.startswith("127.") else ip
+lan_ip = netaccess.lan_ip
 
 
 def hash_pin(pin, salt):
@@ -339,16 +330,26 @@ def settings_payload(local):
     langs = cfg.get("languages")
     vals["languages"] = [str(x).lower() for x in (langs if langs is not None else
                                                    (["en"] if cfg.get("english_only") else ["en", "ml"]))]
-    ws = read_json(SETTINGS)
-    ip = lan_ip()
-    port = APP.port
     return {"config": vals, "platforms": platforms_info(cfg), "schedule": schedule_info(),
             "ignored_skip_words": core.ignored_skip_words(cfg), "creator_platforms": core.CREATOR_PLATFORMS,
             "creator_warning": core.CREATOR_WARNING, "private_note": core.PRIVATE_NOTE,
-            "phone": {"enabled": bool(ws.get("phone_access")), "has_pin": bool(ws.get("pin_hash")),
-                      "url": f"http://{ip}:{port}/" if ip else "", "listening": APP.lan is not None,
-                      "lan_error": APP.lan_error},
-            "local": local, "queue": linkqueue.load()}
+            "phone": phone_info(local), "local": local, "queue": linkqueue.load()}
+
+
+def phone_info(local=True):
+    """Phone access state for the Settings page: Wi-Fi and Tailscale addresses, firewall rule."""
+    ws = read_json(SETTINGS)
+    port, on = APP.port, bool(ws.get("phone_access"))
+    ip, ts = lan_ip(), netaccess.tailscale()
+    ts_url = f"http://{ts['dns'] or ts['ip']}:{port}/" if ts["ip"] else ""
+    return {"enabled": on, "has_pin": bool(ws.get("pin_hash")),
+            "url": f"http://{ip}:{port}/" if ip else "", "listening": ip in APP.lans,
+            "lan_error": APP.lan_error,
+            "tailscale": {"installed": ts["installed"], "running": ts["running"], "url": ts_url,
+                          "ip_url": f"http://{ts['ip']}:{port}/" if ts["ip"] else "",
+                          "listening": bool(ts["ip"]) and ts["ip"] in APP.lans},
+            "firewall": netaccess.firewall_ok(port) if on and local else None,
+            "firewall_cmd": netaccess.firewall_command(port) if local else ""}
 
 
 def _as_bool(v):
@@ -492,51 +493,113 @@ def read_logs(n=4000):
 class App:
     def __init__(self):
         self.port = DEFAULT_PORT
-        self.sessions = {}          # token -> expiry
+        self.sessions = {}          # sha256(token) -> expiry (also kept in data/web_panel.json)
         self.fails = {}             # ip -> [count, locked_until]
-        self.lan = None             # the LAN listener (phone access) when on
-        self.lan_host = ""
+        self.lans = {}              # address -> listener (phone access: Wi-Fi and Tailscale)
+        self.names = set()          # extra host names phones may use (Tailscale MagicDNS)
         self.lan_error = ""
+        self.watching = False
         self.meta = {}              # Meta connect in progress: long token + pages
         self.lock = threading.Lock()
 
     def allowed_hosts(self):
         hs = {f"127.0.0.1:{self.port}", f"localhost:{self.port}", f"[::1]:{self.port}"}
-        if self.lan_host:
-            hs.add(f"{self.lan_host}:{self.port}")
+        for name in list(self.lans) + list(self.names):
+            hs.add(f"{name}:{self.port}")
         return hs
 
-    def start_lan(self):
-        """Listen on this PC's Wi-Fi/LAN address too (phone access)."""
-        self.stop_lan()
-        ip = lan_ip()
-        if not ip:
-            self.lan_error = "No network address found (is the PC on Wi-Fi / LAN?)."
-            return False
-        try:
-            srv = Server((ip, self.port), Handler)
-        except OSError as e:
-            self.lan_error = f"Couldn't listen on {ip}:{self.port}: {e}"
-            return False
-        srv.daemon_threads = True
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        self.lan, self.lan_host, self.lan_error = srv, ip, ""
-        return True
+    def wanted_addresses(self):
+        ts = netaccess.tailscale()
+        names = {ts["dns"], ts["dns"].split(".")[0]} - {""} if ts["dns"] else set()
+        return [a for a in (lan_ip(), ts["ip"]) if a], names
 
-    def stop_lan(self):
-        if self.lan:
-            srv, self.lan = self.lan, None
-            threading.Thread(target=lambda: (srv.shutdown(), srv.server_close()), daemon=True).start()
-        self.lan_host = ""
-        self.sessions.clear()  # phones must log in again
+    def start_lan(self):
+        """Listen on this PC's Wi-Fi/LAN address and its Tailscale address too (phone access).
+        A watcher re-checks every 30 s, so Wi-Fi changes or Tailscale starting later are picked up."""
+        netaccess.forget_cache()
+        ok = self.sync_lan()
+        if not self.watching:
+            self.watching = True
+            threading.Thread(target=self._watch, daemon=True).start()
+        return ok
+
+    def _watch(self):
+        while self.watching:
+            time.sleep(30)
+            if self.watching:
+                try:
+                    self.sync_lan()
+                except Exception:  # noqa: BLE001 - never let the watcher die
+                    pass
+
+    def sync_lan(self):
+        with self.lock:
+            want, names = self.wanted_addresses()
+            for ip in [a for a in self.lans if a not in want]:
+                self._close(self.lans.pop(ip))
+            errors = []
+            for ip in want:
+                if ip in self.lans:
+                    continue
+                try:
+                    srv = Server((ip, self.port), Handler)
+                except OSError as e:
+                    errors.append(f"Couldn't listen on {ip}:{self.port}: {e}")
+                    continue
+                srv.daemon_threads = True
+                threading.Thread(target=srv.serve_forever, daemon=True).start()
+                self.lans[ip] = srv
+            self.names = names
+            self.lan_error = "; ".join(errors) if errors else (
+                "" if want else "No network address found (is the PC on Wi-Fi / LAN?).")
+            return bool(self.lans)
+
+    @staticmethod
+    def _close(srv):
+        threading.Thread(target=lambda: (srv.shutdown(), srv.server_close()), daemon=True).start()
+
+    def stop_lan(self, logout=True):
+        self.watching = False
+        with self.lock:
+            for srv in self.lans.values():
+                self._close(srv)
+            self.lans, self.names = {}, set()
+        if logout:
+            self.clear_sessions()  # phones must log in again
+
+    # sessions survive a panel restart (the panel restarts itself after updates)
+    @staticmethod
+    def _key(tok):
+        return hashlib.sha256((tok or "").encode()).hexdigest()
+
+    def load_sessions(self):
+        now = time.time()
+        self.sessions = {k: float(v) for k, v in (read_json(SETTINGS).get("sessions") or {}).items()
+                         if isinstance(v, (int, float)) and v > now}
+
+    def _save_sessions(self):
+        ws = read_json(SETTINGS)
+        ws["sessions"] = self.sessions
+        write_json(SETTINGS, ws)
 
     def new_session(self):
         tok = secrets.token_urlsafe(32)
-        self.sessions[tok] = time.time() + SESSION_DAYS * 86400
+        now = time.time()
+        self.sessions = {k: v for k, v in self.sessions.items() if v > now}
+        self.sessions[self._key(tok)] = now + SESSION_DAYS * 86400
+        self._save_sessions()
         return tok
 
+    def end_session(self, tok):
+        if self.sessions.pop(self._key(tok), None):
+            self._save_sessions()
+
+    def clear_sessions(self):
+        self.sessions = {}
+        self._save_sessions()
+
     def session_ok(self, tok):
-        exp = self.sessions.get(tok or "")
+        exp = self.sessions.get(self._key(tok)) if tok else None
         return bool(exp and exp > time.time())
 
 
@@ -628,6 +691,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if host not in APP.allowed_hosts():
             self.fail("Unknown host", 403)
             return False
+        if not self.local and not netaccess.client_allowed(self.client_address[0]):
+            self.fail("Only devices on your home Wi-Fi or your Tailscale network can open ClipPilot.", 403)
+            return False
         return True
 
     def body(self):
@@ -685,7 +751,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 n = int((q.get("n") or ["4000"])[0])
                 return self.send_json(read_logs(max(100, min(n, 20000))))
             if path == "/api/qr":
-                return self.qr()
+                return self.qr((q.get("for") or [""])[0])
             if path.startswith(("/api/editor/", "/editor/")):
                 return self.editor_result(editor_api.get(self, path, q, list_clips))
             if path.startswith("/media/"):
@@ -715,11 +781,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_file(res[1], res[2])
         return self.send_json({"ok": True, **res})
 
-    def qr(self):
-        ip = lan_ip()
-        if not ip:
+    def qr(self, which=""):
+        ph = phone_info(False)
+        url = ph["tailscale"]["url"] if which == "tailscale" else ph["url"]
+        if not url:
             return self.fail("No network address", 404)
-        url = f"http://{ip}:{APP.port}/"
         try:
             import qrcode
             import qrcode.image.svg
@@ -759,7 +825,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/login":
                 return self.login(b)
             if path == "/api/logout":
-                APP.sessions.pop(self._cookie("cp_session") or "", None)
+                APP.end_session(self._cookie("cp_session"))
                 return self.send_json({"ok": True}, headers={
                     "Set-Cookie": "cp_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict"})
             if not self.authed():
@@ -1016,8 +1082,8 @@ def p_phone(h, b):
         if not re.fullmatch(r"\d{4,8}", pin):
             return "The PIN must be 4 to 8 digits."
         salt = secrets.token_hex(16)
-        ws.update(pin_salt=salt, pin_hash=hash_pin(pin, salt))
-        APP.sessions.clear()
+        ws.update(pin_salt=salt, pin_hash=hash_pin(pin, salt), sessions={})
+        APP.sessions = {}  # a new PIN logs every phone out
     if on and not ws.get("pin_hash"):
         return "Set a PIN first (4 to 8 digits)."
     ws["phone_access"] = on
@@ -1027,8 +1093,13 @@ def p_phone(h, b):
             return APP.lan_error
     else:
         APP.stop_lan()
-    ip = lan_ip()
-    return {"url": f"http://{ip}:{APP.port}/" if on and ip else "", "listening": APP.lan is not None}
+    return {"phone": phone_info(True)}
+
+
+def p_firewall(h, b):
+    if not h.local:
+        return "The firewall can only be changed on the PC itself."
+    return netaccess.allow_firewall(APP.port) or {"note": "Click Yes in the Windows prompt on the PC."}
 
 
 def p_open_log(h, b):
@@ -1042,7 +1113,7 @@ POST_ROUTES = {
     "/api/run": p_run, "/api/stop": p_stop, "/api/queue/add": p_queue_add, "/api/queue/remove": p_queue_remove,
     "/api/settings": p_settings, "/api/block": p_block, "/api/clip/publish": p_clip_publish,
     "/api/clip/delete": p_clip_delete, "/api/connect": p_connect, "/api/meta/pages": p_meta_pages,
-    "/api/meta/save": p_meta_save, "/api/phone": p_phone, "/api/open-log": p_open_log,
+    "/api/meta/save": p_meta_save, "/api/phone": p_phone, "/api/firewall": p_firewall, "/api/open-log": p_open_log,
     "/api/create": p_create, "/api/create/draft": p_create_draft,
 }
 
@@ -1129,9 +1200,10 @@ def main():
         print(f"Port {APP.port} is in use by another program. Start with --port 8766 (or another).")
         return 1
     srv.daemon_threads = True
+    APP.load_sessions()
     if ws.get("phone_access") and ws.get("pin_hash"):
         APP.start_lan()
-    print(f"ClipPilot web panel: {url}" + (f"  (phone: http://{APP.lan_host}:{APP.port}/)" if APP.lan else ""))
+    print(f"ClipPilot web panel: {url}" + "".join(f"  (phone: http://{ip}:{APP.port}/)" for ip in APP.lans))
     if not a.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
@@ -1139,7 +1211,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        APP.stop_lan()
+        APP.stop_lan(logout=False)
         srv.server_close()
     return 0
 
