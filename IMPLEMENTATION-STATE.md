@@ -80,7 +80,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 
 - Editor: clip reorder only with the arrow buttons; blur/face modes are approximated in the preview (exact on export); thumbnail is saved but not sent to platforms (YouTube Shorts API can't set it); no "paste a link" inside the editor; a running editor job is marked failed if the panel restarts.
 - Face-cam split: the cam box is the face width x5, so it can take in content beside a small cam; the credit line can overlap text in the gameplay.
-- Thumbnail pick: "expression" is a cheap proxy (mouth-corner width vs that face's usual); no blink check; the cover is a frame of the rendered clip, so the hook and a caption word are in it. Not uploaded to YouTube (Shorts ignore custom thumbnails; needs a verified channel).
+- Thumbnail pick: "expression" is a cheap proxy (mouth-corner width vs that face's usual); no blink check (the 5 YuNet landmarks can't see closed eyes: a talking head can get an eyes-closed cover); head room is checked (the reframe can cut heads at the top); the cover is a frame of the rendered clip, so the hook and a caption word are in it. Not uploaded to YouTube (Shorts ignore custom thumbnails; needs a verified channel).
 - Face framing: one speaker at a time (no two-person split), crops on-screen text beside the face; face-cam must sit at the left/right side. Old Haar cascades are gone in OpenCV 5, hence YuNet.
 
 ## Next ideas

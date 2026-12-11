@@ -5,8 +5,9 @@ Every frame sampled (FPS a second, decoded by ffmpeg) gets a quality score 0..1 
 - light:  well exposed (mid brightness, few blown or crushed pixels, some contrast);
 - color:  colourfulness (Hasler & Suesstrunk), so a grey in-between frame loses;
 - face:   the biggest clear face: size, detector confidence, facing the camera, not cut by the
-          frame edge, sharp itself, and "expression" (mouth corners wider than this face's usual,
-          a cheap smile/shout proxy from the 5 YuNet landmarks).
+          frame edge (head room), sharp itself, and "expression" (mouth corners wider than this face's usual,
+          a cheap smile/shout proxy from the 5 YuNet landmarks). No blink check: the 5 landmarks
+          can't tell open from closed eyes.
 Clips with no face anywhere are judged by sharp/light/color only (no face penalty).
 
 The quality is then weighted by the clip's hype curve (per second, 0..1, from signals.py: most
@@ -54,8 +55,8 @@ def frames(src, w, h, fps=FPS, aw=AW):
             buf = p.stdout.read(size)
             if len(buf) < size:
                 break
-            # fps filter puts frame i at (i + 0.5) / fps in the source
-            yield (i + 0.5) / fps, np.frombuffer(buf, np.uint8).reshape(ah, aw, 3)
+            # the fps filter's frame i is the source frame nearest i / fps (so grab() gets the same one)
+            yield i / fps, np.frombuffer(buf, np.uint8).reshape(ah, aw, 3)
             i += 1
     finally:
         p.stdout.close()
@@ -101,7 +102,9 @@ def measure(img):
         # nose halfway between the eyes = facing us; >0.5 off = profile
         frontal = max(0.0, 1 - abs((nx - (rex + lex) / 2) / eye) * 2)
         roll = abs(math.degrees(math.atan2(ley - rey, lex - rex)))
-        inside = (x >= 0 and y >= 0 and x + fw <= w and y + fh <= h)
+        # room around the head (the box is tight: a top at y=0 means the forehead is cut off)
+        margin = min(y / h, x / w, 1 - (x + fw) / w, 1 - (y + fh) / h)
+        inside = max(0.0, min(1.0, margin / 0.05))
         x0, y0 = max(0, int(x)), max(0, int(y))
         roi = gray[y0:max(y0 + 2, int(y + fh)), x0:max(x0 + 2, int(x + fw))]
         fsharp = float(cv2.Laplacian(roi, cv2.CV_64F).var()) if roi.size > 16 else 0.0
@@ -143,7 +146,7 @@ def score_all(samples, hype=None):
                 fsharp = min(1.0, math.sqrt(f["sharp"] / ref_fsharp))
                 expr = max(0.0, min(1.0, 0.5 + (f["mouth"] / (mouth_med or 1) - 1) * 2.5))
                 fq = (0.25 * size + 0.15 * f["conf"] + 0.2 * f["frontal"] * tilt + 0.25 * fsharp
-                      + 0.15 * expr) * (1.0 if f["inside"] else 0.6)
+                      + 0.15 * expr) * (0.45 + 0.55 * float(f["inside"]))
                 parts.update(face=fq, expr=expr)
             else:
                 fq = 0.0
@@ -205,7 +208,7 @@ def _window(src, w, h, t0, length, fps):
                        capture_output=True, timeout=60, creationflags=NO_WINDOW)
     size = AW * ah * 3
     n = len(r.stdout) // size
-    return [(t0 + (i + 0.5) / fps, np.frombuffer(r.stdout[i * size:(i + 1) * size], np.uint8).reshape(ah, AW, 3))
+    return [(t0 + i / fps, np.frombuffer(r.stdout[i * size:(i + 1) * size], np.uint8).reshape(ah, AW, 3))
             for i in range(n)]
 
 

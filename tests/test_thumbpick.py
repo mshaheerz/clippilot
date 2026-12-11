@@ -12,7 +12,7 @@ def m(sharp=100.0, light=0.8, color=0.5, face=None):
     return {"sharp": sharp, "light": light, "color": color, "face": face}
 
 
-def face(size=0.2, conf=0.9, frontal=1.0, mouth=1.0, sharp=100.0, inside=True):
+def face(size=0.2, conf=0.9, frontal=1.0, mouth=1.0, sharp=100.0, inside=1.0):
     return {"size": size, "conf": conf, "frontal": frontal, "roll": 0.0, "inside": inside,
             "mouth": mouth, "sharp": sharp, "cx": 0.5, "cy": 0.4}
 
@@ -35,7 +35,7 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(tp.score_all(s)[0][0], 4.0)
 
     def test_cut_off_face_loses(self):
-        s = [(1.0, m(face=face(inside=False))), (2.0, m(face=face(size=0.18)))]
+        s = [(1.0, m(face=face(inside=0.0))), (2.0, m(face=face(size=0.18)))]
         self.assertEqual(tp.score_all(s)[0][0], 2.0)
 
     def test_hype_peak_tips_equal_frames(self):
