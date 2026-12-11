@@ -42,6 +42,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | Web panel (dark/orange): dashboard, make clips, create, sources, settings, logs, live progress | working | webpanel.py, web/, panel_core.py |
 | Phone access (opt-in, Settings): home Wi-Fi address + Tailscale address/MagicDNS name (re-checked every 30 s), QR per address, PIN login (sessions hashed in data/web_panel.json, survive restarts), only LAN/Tailscale clients, "Allow in Windows Firewall" button (UAC; rule "ClipPilot panel (phone)": port, LocalSubnet + 100.64.0.0/10); phone layout with wrapped tabs | working on Wi-Fi addr from the PC itself (12-11); not tried from a real phone or with Tailscale yet | netaccess.py, webpanel.py |
 | Create page: Claude script -> free Edge voice -> canvas frames in headless Chrome -> ffmpeg (Illustrated / Motion text / Whiteboard), trending ideas | working | clipper/create/ |
+| Create style kits: 3D Low-Poly (three.js r159 vendored, software WebGL), Flat Glow, Sketchbook + "Auto (AI picks)"; 7 scene types (title/focus/list/compare/stat/journey/outro), 55 props, palettes; AI fills a small spec, Python clamps it (bad fields -> safe defaults); list items/steps appear when spoken; after render 3 stills + 6-frame contact sheet in `output/stills/` and a Claude look at them (`create_ai_check`, claude-code only) saved in the video json `create.quality` | working (new 12-11; 1 test Short per kit: 22-26 s videos drawn in 44 s (Glow), 53 s (Sketch), 270-400 s (Low-Poly, software WebGL)) | clipper/create/stylekit.py, clipper/create/kits/ (common.js, icons.js, lowpoly/, glow/, sketch/, vendor/three.min.js), panel Look row |
 | YouTube upload (private, spacing 6 h) | working | platforms/youtube.py |
 | Instagram Reels, Facebook Reels, TikTok uploaders | written, UNTESTED live, disabled | platforms/*.py, docs/*-SETUP.md |
 | Allow-listed Twitch/Kick/Rumble creators | written, list empty, untested live | creators.py |
@@ -83,11 +84,12 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - Editor: clip reorder only with the arrow buttons; blur/face modes are approximated in the preview (exact on export); thumbnail is saved but not sent to platforms (YouTube Shorts API can't set it); no "paste a link" inside the editor; a running editor job is marked failed if the panel restarts.
 - Face-cam split: the cam box is the face width x5, so it can take in content beside a small cam; the credit line can overlap text in the gameplay.
 - Thumbnail pick: "expression" is a cheap proxy (mouth-corner width vs that face's usual); no blink check (the 5 YuNet landmarks can't see closed eyes: a talking head can get an eyes-closed cover); head room is checked (the reframe can cut heads at the top); the cover is a frame of the rendered clip, so the hook and a caption word are in it. Not uploaded to YouTube (Shorts ignore custom thumbnails; needs a verified channel).
+- Style kits: Malayalam not tried yet (fonts fall back to Nirmala UI); the panel's simple script editor only edits headline/narration/scene type (props, items, numbers via Edit as JSON); 3D renders ~0.35 s/frame on the iGPU (SwiftShader); the AI frame check costs one extra Claude call per video and only reports (no auto re-render); Low-Poly props for abstract words are extruded 2D icons.
 - Face framing: one speaker at a time (no two-person split), crops on-screen text beside the face; face-cam must sit at the left/right side. Old Haar cascades are gone in OpenCV 5, hence YuNet.
 
 ## Next ideas
 - Editor: drag to reorder clips, transitions between parts, stickers/emoji, templates.
-- shaheer wants a more animated Create style (like an Instagram reference reel).
+- shaheer wants a more animated Create style (like an Instagram reference reel): phases 1-2 done (style kits); next: more kits/props, re-render on a failed frame check.
 - Telegram bot for phone control / approve-before-upload.
 - Retry failed platform posts; spread non-YouTube posts over the day; TikTok audit.
 - Feed back view counts to learn what works; thumbnail/title card; more languages.
@@ -103,3 +105,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-11: fix captions out of sync (long-video Whisper times drift up to ~1 s; captions now timed on the cut, +~5 s/clip) and placement on face layouts (hook covered the face-cam; captions kept off the chin).
 - 2026-12-11: better thumbnails: thumbpick.py picks each clip's cover (sharp, well lit, clear expressive face, near the hype peak) instead of the frame at 1.5 s; pipeline, panel, editor export and editor AI thumbnail use it; existing clips backfilled.
 - 2026-12-11: phone access from anywhere: panel also listens on the Tailscale address (MagicDNS name accepted), only LAN/Tailscale clients, logins survive restarts, firewall button, tabs wrap on phones.
+- 2026-12-11: Create style kits (3D Low-Poly, Flat Glow, Sketchbook, Auto) with spec checks, quality gate (stills, contact sheet, Claude frame check) and panel Look row; tests in tests/test_stylekit.py.

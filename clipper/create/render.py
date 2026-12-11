@@ -10,31 +10,42 @@ FPS = 30
 BATCH = 15
 
 
-def _browser(p):
+# WebGL in headless Chrome without a usable GPU (the 3D kit): software GL (SwiftShader)
+GL_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
+           "--enable-webgl"]
+
+
+def _browser(p, args=None):
     """Installed Chrome or Edge first (no download needed), then Playwright's own Chromium."""
     for kw in ({"channel": "chrome"}, {"channel": "msedge"}, {}):
         try:
-            return p.chromium.launch(headless=True, **kw)
+            return p.chromium.launch(headless=True, args=list(args or []), **kw)
         except Exception:  # noqa: BLE001
             continue
     raise RuntimeError("no Chrome/Edge found: install Google Chrome, or run: python -m playwright install chromium")
 
 
-def open_engine(p, spec):
-    b = _browser(p)
+def open_engine(p, spec, engine=None, args=None):
+    """engine: the page that draws (default: the classic engine; style kits pass their own index.html)."""
+    b = _browser(p, args)
     page = b.new_page(viewport={"width": 1080, "height": 1920})
-    page.goto(ENGINE.as_uri())
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(Path(engine or ENGINE).as_uri())
     page.evaluate("s => loadSpec(s)", spec)
+    if errors:
+        b.close()
+        raise RuntimeError(f"the renderer page failed: {errors[0][:300]}")
     return b, page
 
 
-def frames(spec, times, out_dir: Path):
+def frames(spec, times, out_dir: Path, engine=None, args=None):
     """Still JPEGs of a few moments (previews / tests)."""
     from playwright.sync_api import sync_playwright
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     with sync_playwright() as p:
-        b, page = open_engine(p, spec)
+        b, page = open_engine(p, spec, engine, args)
         for t in times:
             d = page.evaluate("([t]) => renderFrames(t, 1, 0, .9)[0]", [t])
             f = out_dir / f"frame_{t:06.2f}.jpg"
@@ -44,11 +55,12 @@ def frames(spec, times, out_dir: Path):
     return paths
 
 
-def render(spec, audio: Path, out: Path, on_progress=None):
-    """spec (scenes with start/end and word times) + narration audio -> out (1080x1920 mp4)."""
+def render(spec, audio: Path, out: Path, on_progress=None, engine=None, args=None, fps=FPS):
+    """spec (scenes with start/end and word times) + narration audio -> out (1080x1920 mp4).
+    fps below 30: frames are drawn at fps and ffmpeg repeats them to make a 30 fps file."""
     from playwright.sync_api import sync_playwright
-    total = max(1, math.ceil(spec["duration"] * FPS))
-    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg",
+    total = max(1, math.ceil(spec["duration"] * fps))
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "mjpeg",
            "-i", "-", "-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast",
            "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-b:a", "160k", "-shortest",
            "-movflags", "+faststart", str(out)]
@@ -56,11 +68,11 @@ def render(spec, audio: Path, out: Path, on_progress=None):
     t0 = time.time()
     try:
         with sync_playwright() as p:
-            b, page = open_engine(p, spec)
+            b, page = open_engine(p, spec, engine, args)
             done = 0
             while done < total:
                 n = min(BATCH, total - done)
-                for d in page.evaluate("([a, n, dt]) => renderFrames(a, n, dt, .92)", [done / FPS, n, 1 / FPS]):
+                for d in page.evaluate("([a, n, dt]) => renderFrames(a, n, dt, .92)", [done / fps, n, 1 / fps]):
                     ff.stdin.write(base64.b64decode(d.split(",", 1)[1]))
                 done += n
                 if on_progress and (done % (BATCH * 4) == 0 or done == total):

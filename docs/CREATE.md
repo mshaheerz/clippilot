@@ -65,6 +65,27 @@ to put one in the Topic box, then **Write script** as usual.
 All looks show the scene title in a card at the top and the spoken words as subtitles. The
 word being spoken is highlighted.
 
+### Style kits (new)
+
+Under **Look** the panel also offers three polished style kits and **Auto (AI picks)**; **Classic**
+keeps the four looks above.
+
+| Kit | What you see | Good for |
+|---|---|---|
+| **3D Low-Poly** | A flat-shaded low-poly island built with three.js: hills, trees, rocks, water, clouds, mountains, a sky gradient with fog and warm light, a little character; props stand on a pedestal and the camera glides between scenes. Palettes: meadow, golden, dusk, night, snow, desert. | nature, places, animals, history, stories |
+| **Flat Glow** | Dark gradient, neon icons that draw themselves on with a glow, cards, rings, a moving grid, bold kinetic captions. Palettes: cyber, sunset, aqua, lime, royal. | tech, money, numbers, space |
+| **Sketchbook** | Paper texture, wobbly ink lines drawn on stroke by stroke, marker highlights, sticky notes, handwritten captions; the camera slides along the page between scenes. Palettes: classic, warm, mint. | explainers, tips, how-to, habits |
+
+The AI only fills a small spec: per scene a **type** (title, focus, list, compare, stat, journey, outro),
+a headline (one `*key*` word is highlighted), the narration, a **prop** from the shared library
+(`clipper/create/kits/icons.js`: drop, bee, honey, salt, brain, bulb, coin, rocket…; 3D models for the
+nature ones) and, for lists / A vs B / steps / numbers, its items or number. ClipPilot checks it and
+replaces anything odd with safe defaults. List items and steps appear when the voice says them.
+
+After a kit video is drawn, 3 stills (start, middle, end) and a 6-frame contact sheet are saved in
+`output/stills/`; when `llm_model` is the Claude Code CLI, Claude looks at the stills and the result is
+kept in the video's `.json` (`create.quality`; turn off with `create_ai_check: false`).
+
 ## What it uses
 
 | Part | Tool | Cost |
@@ -72,7 +93,7 @@ word being spoken is highlighted.
 | Script, scenes, title, hashtags | Claude (the same as for clips: `llm_model` in config.yaml) | your Claude plan |
 | Trending topics | Google Trends daily RSS (India) + Google News RSS | free |
 | Voice + a time for every word | [edge-tts](https://github.com/rany2/edge-tts) (Microsoft Edge read-aloud voices, internet needed) | free |
-| Drawing every frame | `clipper/create/engine/` (a canvas page) in headless Chrome/Edge through Playwright | free |
+| Drawing every frame | `clipper/create/engine/` (classic looks) or `clipper/create/kits/<kit>/` (style kits; three.js r159 vendored for 3D, software WebGL) in headless Chrome/Edge through Playwright | free |
 | Video file | ffmpeg (1080×1920, 30 fps, H.264 + AAC) | free |
 
 On a laptop without a graphics card (Ryzen 7 4800U), a 45-second Short takes about 75 seconds to

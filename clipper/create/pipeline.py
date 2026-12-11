@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .. import tagging
 from ..common import DATA, OUT, WORK, load_config, log, progress
-from . import render, script, trends, voice
+from . import render, script, stylekit, trends, voice
 
 CREATE = DATA / "create"
 DRAFT = CREATE / "draft.json"
@@ -46,8 +46,12 @@ def make_script(cfg, job):
         items = trends.fetch(job.get("lang", "en"))
         progress(f"found {len(items)} trending topics", " · ".join(i["title"] for i in items[:6])[:200], actor="Trends")
         trend_text = trends.as_prompt(items)
-    s = script.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style", "mix"),
-                     job.get("seconds", 45), job.get("notes", ""), trends=trend_text)
+    if job.get("style") in stylekit.CHOICES:  # a style kit (or "auto": the AI picks the kit)
+        s = stylekit.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style"),
+                           job.get("seconds", 30), job.get("notes", ""), trends=trend_text)
+    else:
+        s = script.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style", "mix"),
+                         job.get("seconds", 45), job.get("notes", ""), trends=trend_text)
     draft = {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes", "trending")},
              "script": s, "written": datetime.datetime.now().isoformat(timespec="seconds")}
     _write(DRAFT, draft)
@@ -83,6 +87,8 @@ def build(cfg, s, job, wd: Path):
         raise RuntimeError(f"mixing the narration failed: {r.stderr[-300:]}")
     spec = {"duration": round(t, 3), "scenes": scenes, "brand": s.get("brand") or "", "theme": s.get("theme") or {},
             "subtitles": True, "progress_bar": False, "lang": lang}
+    if stylekit.is_kit_script(s):
+        spec.update(kit=s["kit"], palette=s.get("palette") or "", title=s.get("title") or "")
     return spec, audio
 
 
@@ -105,8 +111,22 @@ def render_video(cfg, s, job):
             progress("drawing the frames", f"frame {done} of {total} | about {int(left)} s left",
                      done / total * 100, actor="Renderer")
 
-        took = render.render(spec, audio, out, tick)
+        kit = spec.get("kit")
+        if kit:
+            engine, args, fps = stylekit.render_args(kit)
+            took = render.render(spec, audio, out, tick, engine=engine, args=args, fps=fps)
+        else:
+            took = render.render(spec, audio, out, tick)
         log.info("created video ready: %s (%.0f s video, rendered in %.0f s)", out, spec["duration"], took)
+        gate = None
+        if kit:  # quality gate: 3 stills + contact sheet, and an AI look when it can see images
+            try:
+                gate = stylekit.stills(out, OUT / "stills")
+                gate["check"] = stylekit.check(cfg, gate["stills"])
+                if gate["check"] and not gate["check"]["ok"]:
+                    log.warning("frame check found problems in %s: %s", out.name, "; ".join(gate["check"]["problems"]))
+            except (OSError, subprocess.SubprocessError) as e:
+                log.warning("could not save the stills: %s", e)
     finally:
         if not job.get("keep"):
             shutil.rmtree(wd, ignore_errors=True)
@@ -120,6 +140,8 @@ def render_video(cfg, s, job):
                        "reason": f"created: {s.get('trend') and 'trending: ' + s['trend'] or job.get('topic') or 'topic picked by AI'}"},
             "create": {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes", "trending")},
                        "script": s, "render_seconds": round(took, 1)}}
+    if s.get("kit"):
+        meta["create"].update(kit=s["kit"], palette=s.get("palette"), quality=gate)
     meta["description"] = f"{s['description']}\n\n{tagging.description_tags(meta)}".strip()
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     progress("video ready", f"{s['title']} | {out.name} | drawn in {int(took)} s", 100, actor="Renderer")
@@ -136,7 +158,8 @@ def run_job(job_file, no_upload=False):
         if action == "script":
             return 0
     if s is None:
-        s = script.clean(job.get("script") or load_draft().get("script") or {}, job.get("style", "mix"))
+        raw = job.get("script") or load_draft().get("script") or {}
+        s = stylekit.clean(raw, raw.get("kit")) if stylekit.is_kit_script(raw) else script.clean(raw, job.get("style", "mix"))
     meta = render_video(cfg, s, job)
     if job.get("upload") and not no_upload:
         from ..common import db

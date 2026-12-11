@@ -76,6 +76,7 @@ select.input { padding-right: 6px; }
 .seg button { min-height: 38px; padding: 0 14px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
 .seg button + button { border-left: 1px solid #2F3541; }
 .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.seg.seg-wrap { flex-wrap: wrap; }
 .seg-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .seg-row > .btn.on { background: var(--chip); }
 

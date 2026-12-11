@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent  # the ClipPilot folder
 sys.path.insert(0, str(ROOT))
 from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdlib + yaml only)
 from clipper.create import trends as ctrends, voice as cvoice  # noqa: E402  (stdlib only)
+from clipper.create import stylekit as cstylekit  # noqa: E402
 from clipper import tagging, cuts as ccuts  # noqa: E402  (cuts: read-only look-ups, stdlib only)
 from clipper.editor import api as editor_api  # noqa: E402  (Editing page; stdlib only)
 from clipper import netaccess  # noqa: E402  (phone access: Wi-Fi + Tailscale; stdlib only)
@@ -911,7 +912,7 @@ def previous_cuts(url):
 CREATE_DIR = DATA / "create"
 CREATE_JOB = CREATE_DIR / "job.json"
 CREATE_DRAFT = CREATE_DIR / "draft.json"
-CREATE_STYLES = ("mix", "illustrated", "motion", "whiteboard")
+CREATE_STYLES = ("mix", "illustrated", "motion", "whiteboard") + cstylekit.CHOICES
 
 
 def create_payload():

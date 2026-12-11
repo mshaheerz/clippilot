@@ -372,9 +372,15 @@ function bindPlayer() {
 }
 
 /* ---------------------------------------------------------------- create */
-const STYLE_NAMES = { mix: "Mix", illustrated: "Illustrated", motion: "Motion text", whiteboard: "Whiteboard" };
+const STYLE_NAMES = { mix: "Mix", illustrated: "Illustrated", motion: "Motion text", whiteboard: "Whiteboard",
+  auto: "Auto (AI picks)", lowpoly: "3D Low-Poly", glow: "Flat Glow", sketch: "Sketchbook" };
 const STYLE_NOTES = { mix: "Claude picks per scene", illustrated: "Flat cartoon scenes: places, people, weather",
-  motion: "Big bold words, emoji, counters, colour", whiteboard: "Line drawings drawn by a pencil" };
+  motion: "Big bold words, emoji, counters, colour", whiteboard: "Line drawings drawn by a pencil",
+  auto: "The AI picks the style kit that suits the topic", lowpoly: "3D island world, trees, water, a little character, slow camera",
+  glow: "Neon glowing icons on a dark background, bold captions", sketch: "Hand-drawn ink doodles on paper, marker highlights" };
+const KIT_KEYS = ["auto", "lowpoly", "glow", "sketch"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
+const KIT_TYPES = ["title", "focus", "list", "compare", "stat", "journey", "outro"];
+const KIT_TYPE_NAMES = { title: "Title / hook", focus: "Focus on a prop", list: "List", compare: "A vs B", stat: "Big number", journey: "Steps / path", outro: "Call to action" };
 const CF_KEY = "clippilot.create.form";
 function cForm() {
   if (!S.cForm) {
@@ -409,7 +415,12 @@ function renderCreate() {
   const vs = $("#cVoice");
   vs.replaceChildren(...voices.map(([id, label]) => h("option", { value: id, text: label })));
   vs.value = f.voice; vs.onchange = () => { f.voice = vs.value; cKeep(); };
-  seg($("#cStyle"), C.styles.map(k => [k, STYLE_NAMES[k] || k]), f.style, v => { f.style = v; re(); });
+  const isKit = KIT_KEYS.includes(f.style);
+  seg($("#cKit"), [...KIT_KEYS.filter(k => C.styles.includes(k)).map(k => [k, STYLE_NAMES[k]]), ["classic", "Classic"]], isKit ? f.style : "classic",
+    v => { f.style = v === "classic" ? (S.cClassic || "mix") : v; re(); });
+  $("#cClassicRow").hidden = isKit;
+  if (!isKit) S.cClassic = f.style;
+  seg($("#cStyle"), CLASSIC_KEYS.filter(k => C.styles.includes(k)).map(k => [k, STYLE_NAMES[k] || k]), f.style, v => { f.style = v; re(); });
   $("#cStyleNote").textContent = STYLE_NOTES[f.style] || "";
   seg($("#cLen"), [[30, "30 s"], [45, "45 s"], [60, "60 s"]], Number(f.seconds), v => { f.seconds = v; re(); });
   seg($("#cRate"), [["-10%", "Slower"], ["+0%", "Normal"], ["+10%", "Faster"]], f.rate, v => { f.rate = v; re(); });
@@ -429,10 +440,14 @@ function renderScript() {
   const dirty = () => { S.cDirty = true; $("#cSaved").textContent = "Unsaved changes"; };
   const inp = (val, ph, on) => { const e = h("input", { class: "input", placeholder: ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
   const area = (val, ph, on, rows = 2) => { const e = h("textarea", { class: "input area", rows, placeholder: ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
+  const kit = !!sc.kit;
   const scenes = sc.scenes.map((s, i) => {
-    const st = h("select", { class: "input", "aria-label": `Scene ${i + 1} look`, onchange: e => { s.style = e.target.value; dirty(); } },
-      ...["illustrated", "motion", "whiteboard"].map(k => h("option", { value: k, text: STYLE_NAMES[k] })));
-    st.value = s.style || "illustrated";
+    const st = kit
+      ? h("select", { class: "input", "aria-label": `Scene ${i + 1} type`, onchange: e => { s.type = e.target.value; dirty(); } },
+        ...KIT_TYPES.map(k => h("option", { value: k, text: KIT_TYPE_NAMES[k] })))
+      : h("select", { class: "input", "aria-label": `Scene ${i + 1} look`, onchange: e => { s.style = e.target.value; dirty(); } },
+        ...["illustrated", "motion", "whiteboard"].map(k => h("option", { value: k, text: STYLE_NAMES[k] })));
+    st.value = kit ? (s.type || "focus") : (s.style || "illustrated");
     return h("div", { class: "scene" },
       h("div", { class: "n", text: i + 1 }),
       h("div", { class: "body" },
@@ -443,13 +458,14 @@ function renderScript() {
   });
   box.replaceChildren(
     sc.trend ? h("div", { class: "trend-pick", text: `🔥 Trending: ${sc.trend}${sc.trend_why ? " | " + sc.trend_why : ""}` }) : null,
+    kit ? h("div", { class: "note", text: `Style kit: ${STYLE_NAMES[sc.kit] || sc.kit} · palette ${sc.palette || "default"}${sc.kit_why ? " · " + sc.kit_why : ""}. Props, list items and numbers: Edit as JSON.` }) : null,
     h("div", { class: "cs-head" },
       inp(sc.title, "Title", v => sc.title = v),
       area(sc.description, "Description", v => sc.description = v, 2),
       inp((sc.hashtags || []).join(" "), "Hashtags (space separated)", v => sc.hashtags = v.split(/[\s,#]+/).filter(Boolean)),
       inp(sc.brand, "Footer text (optional), e.g. your channel name", v => sc.brand = v)),
     h("div", { class: "scenes" }, ...scenes),
-    h("button", { class: "link-btn", text: "+ Add scene", onclick: () => { sc.scenes.push({ style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } }));
+    h("button", { class: "link-btn", text: "+ Add scene", onclick: () => { sc.scenes.push(kit ? { type: "focus", caption: "", narration: "", prop: "star" } : { style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } }));
 }
 
 function cScriptNow() {
