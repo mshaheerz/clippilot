@@ -39,7 +39,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | "Find trending" button (ignores topic settings) | working (new 12-10) | main.py `--trending` |
 | Topic "Find & clip" box (recent videos about any text) | working (new 12-10) | main.py `--topic` |
 | Non-CC sources option | off by default (copyright risk) | `--include-non-cc` |
-| Web panel (dark/orange): dashboard, make clips, create, sources, settings, logs, live progress | working | webpanel.py, web/, panel_core.py |
+| Web panel (dark/orange): dashboard, make clips, create, sources, settings, logs, live progress (status bar sticks to the top while scrolling; on phones below the menu, compact, without the step/run timers) | working | webpanel.py, web/, panel_core.py |
 | Phone access (opt-in, Settings): home Wi-Fi address + Tailscale address/MagicDNS name (re-checked every 30 s), QR per address, PIN login (sessions hashed in data/web_panel.json, survive restarts), only LAN/Tailscale clients, "Allow in Windows Firewall" button (UAC; rule "ClipPilot panel (phone)": port, LocalSubnet + 100.64.0.0/10); phone layout with wrapped tabs | working on Wi-Fi addr from the PC itself (12-11); not tried from a real phone or with Tailscale yet | netaccess.py, webpanel.py |
 | Create page: Claude script -> free Edge voice -> canvas frames in headless Chrome -> ffmpeg (Illustrated / Motion text / Whiteboard), trending ideas | working | clipper/create/ |
 | Create voices: Edge (plain + "livelier" ml, Midhun livelier = ml default), IndicF5 (public HF Space over REST, 3 reference clips), Sarvam (bulbul v3 / v4-flash), ElevenLabs (eleven_v4); ▶ example per voice, key boxes (PC only, saved to .env, never returned), whole-video fallback to Edge (`create.voice_note`) | Edge + IndicF5 working (new 12-12, real runs); Sarvam/ElevenLabs only tried with an invalid key | clipper/create/voice.py, clipper/create/voices/, `/api/voice/key`, `/api/voice/sample`, `/voice-sample` |
@@ -115,3 +115,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-12: Create voices: livelier Malayalam Edge (new default), IndicF5, Sarvam, ElevenLabs, examples with a play button, API key boxes, Edge fallback; Malayalam scripts are asked for in a storyteller's tone.
 - 2026-12-12: Create page: key row links line up with Save key; stray "nullnull" above the script title gone.
 - 2026-12-12: Create page: looping preview clip when hovering (phone: tapping) a Look option; restart the panel once to get it.
+- 2026-12-12: status bar stays visible at the top on every tab while scrolling.

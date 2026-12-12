@@ -984,6 +984,9 @@ function bindLogin() {
 async function start() {
   $$(".tab[data-tab]").forEach(b => b.addEventListener("click", () => go(b.dataset.tab)));
   $$("[data-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.go)));
+  // the status bar sticks below the menu: on narrow screens the menu is a sticky bar of 1-2 rows
+  const nav = $(".nav"), navH = () => document.documentElement.style.setProperty("--nav-h", (innerWidth <= 860 ? nav.offsetHeight : 0) + "px");
+  new ResizeObserver(navH).observe(nav); addEventListener("resize", navH); navH();
   bindMake(); bindPlayer(); bindCreate(); bindSources(); bindSettings(); bindMeta(); bindLogs(); bindLogin();
   try {
     const w = await api("/api/whoami");

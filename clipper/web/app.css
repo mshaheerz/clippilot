@@ -38,7 +38,9 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .label { font-size: 13px; color: var(--dim); margin-bottom: -6px; }
 
 /* run bar */
-.runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px 20px; border-radius: 14px; background: var(--panel2); border: 1px solid var(--line2); }
+.runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px 20px; border-radius: 14px; background: var(--panel2); border: 1px solid var(--line2);
+  position: sticky; top: calc(var(--nav-h, 0px) + 10px); z-index: 3; /* stays in view on every tab; the shadow hides what scrolls past above it */
+  box-shadow: 0 -12px 0 2px var(--bg), 0 10px 24px rgba(0, 0, 0, .45); }
 .spin { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 3px solid #2A303B; }
 .spin.on { border-top-color: var(--accent); animation: spin .9s linear infinite; }
 .spin.ok { border-color: var(--ok); } .spin.bad { border-color: var(--bad); }
@@ -199,6 +201,12 @@ a.chip { text-decoration: none; }
   .brand { padding-top: 9px; }
   .tabs { flex-wrap: wrap; overflow: visible; gap: 4px; }
   .tab { min-height: 38px; padding: 0 9px; font-size: 13.5px; }
+  .runbar { gap: 6px 10px; padding: 8px 12px; }  /* it stays on screen: keep it low */
+  .runbar-text { flex-basis: 150px; }
+  .runbar-line { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .runbar-detail { font-size: 12px; }
+  .runbar-time { display: none; }
+  .runbar .btn { min-height: 36px; padding: 0 10px; }
 }
 
 /* Create */
