@@ -737,7 +737,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/settings":
                 return self.send_json(settings_payload(self.local))
             if path == "/api/create":
-                return self.send_json(create_payload())
+                return self.send_json(create_payload(self.local))
+            if path == "/voice-sample":
+                lang, v = (q.get("lang") or [""])[0], (q.get("voice") or [""])[0]
+                known = v in [x for x, _ in cvoice.VOICES.get(lang, [])]
+                mp3 = cvoice.sample_path(v, lang) if known else None
+                return self.send_file(mp3, "audio/mpeg") if mp3 and mp3.is_file() else self.fail("No such sample", 404)
             if path == "/api/create/trends":
                 lang = (q.get("lang") or ["ml"])[0]
                 try:
@@ -915,8 +920,14 @@ CREATE_DRAFT = CREATE_DIR / "draft.json"
 CREATE_STYLES = ("mix", "illustrated", "motion", "whiteboard") + cstylekit.CHOICES
 
 
-def create_payload():
-    return {"draft": read_json(CREATE_DRAFT), "voices": cvoice.VOICES, "styles": CREATE_STYLES,
+def voice_info():
+    """Voices per language as [id, name, provider], and each provider with whether its key is set (never the key)."""
+    return {"voices": {g: [[v, name, cvoice.provider(v)] for v, name in vs] for g, vs in cvoice.VOICES.items()},
+            "providers": [{**p, "has_key": bool(p.get("key") and cvoice.get_key(p["key"]))} for p in cvoice.PROVIDERS]}
+
+
+def create_payload(local=True):
+    return {"draft": read_json(CREATE_DRAFT), **voice_info(), "local": local, "styles": CREATE_STYLES,
             "llm": str(core.load_config().get("llm_model") or "")}
 
 
@@ -969,6 +980,23 @@ def p_create_draft(h, b):
     d["edited"] = datetime.datetime.now().isoformat(timespec="seconds")
     write_json(CREATE_DRAFT, d)
     return {"draft": d}
+
+
+def p_voice_key(h, b):
+    """Save or remove one voice service key in .env. Only on the PC: phones talk to the panel over plain HTTP."""
+    if not h.local:
+        return "API keys can only be changed on the PC itself."
+    cvoice.save_key(str(b.get("name") or ""), b.get("value"))
+    return voice_info()
+
+
+def p_voice_sample(h, b):
+    lang, v = str(b.get("lang") or ""), str(b.get("voice") or "")
+    try:
+        cvoice.sample(v, lang)
+    except RuntimeError as e:
+        return str(e)
+    return {"url": "/voice-sample?" + urllib.parse.urlencode({"lang": lang, "voice": v})}
 
 
 def p_stop(h, b):
@@ -1116,6 +1144,7 @@ POST_ROUTES = {
     "/api/clip/delete": p_clip_delete, "/api/connect": p_connect, "/api/meta/pages": p_meta_pages,
     "/api/meta/save": p_meta_save, "/api/phone": p_phone, "/api/firewall": p_firewall, "/api/open-log": p_open_log,
     "/api/create": p_create, "/api/create/draft": p_create_draft,
+    "/api/voice/key": p_voice_key, "/api/voice/sample": p_voice_sample,
 }
 
 

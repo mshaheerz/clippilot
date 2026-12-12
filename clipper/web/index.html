@@ -92,7 +92,7 @@
     <section class="page" data-page="create" hidden>
       <div class="row-between">
         <h1>Create</h1>
-        <div class="note">Original animated Shorts, drawn on this PC: no footage, no keys, nothing to pay. Clipping isn't affected.</div>
+        <div class="note">Original animated Shorts, drawn on this PC: no footage, nothing to pay (paid voices are optional). Clipping isn't affected.</div>
       </div>
       <div class="create-cols">
         <section class="card" aria-label="Idea">
@@ -100,7 +100,10 @@
           <label for="cTopic" class="lbl">Topic</label>
           <textarea id="cTopic" class="input area" rows="3" placeholder="e.g. A school day in 90s Kerala · Why octopuses are so smart · 5 money habits… (leave empty and Claude picks one)"></textarea>
           <div class="setrow"><div><div>Language</div><div class="note">Voice, captions and title</div></div><div class="seg" id="cLang" role="radiogroup" aria-label="Language"></div></div>
-          <div class="setrow"><div><div>Voice</div><div class="note">Free Microsoft Edge voices</div></div><label for="cVoice" class="sr">Voice</label><select id="cVoice" class="input"></select></div>
+          <div class="setrow"><div><div>Voice</div><div class="note">Press ▶ to hear an example</div></div><div class="seg seg-wrap" id="cProv" role="radiogroup" aria-label="Voice service"></div></div>
+          <div class="note" id="cProvNote"></div>
+          <div class="voice-key" id="cKey" hidden></div>
+          <div class="voice-list" id="cVoices" role="radiogroup" aria-label="Voice"></div>
           <div class="setrow"><div><div>Look</div><div class="note" id="cStyleNote"></div></div><div class="seg seg-wrap" id="cKit" role="radiogroup" aria-label="Look"></div></div>
           <div class="setrow" id="cClassicRow"><div><div>Classic style</div></div><div class="seg" id="cStyle" role="radiogroup" aria-label="Classic style"></div></div>
           <div class="setrow"><div><div>Length</div><div class="note">Seconds of narration</div></div><div class="seg" id="cLen" role="radiogroup" aria-label="Length"></div></div>

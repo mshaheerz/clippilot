@@ -223,3 +223,14 @@ a.chip { text-decoration: none; }
 .trend-item div { min-width: 0; }
 .trend-pick { font-size: 13px; padding: 8px 10px; border-radius: 10px; background: #3A2418; color: #FFB08F; }
 a.tab { display: flex; align-items: center; text-decoration: none; }
+
+/* Create: voices */
+.voice-key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.voice-key[hidden] { display: none; }
+.voice-key .input { flex: 1 1 200px; min-width: 0; }
+.voice-list { display: flex; flex-direction: column; gap: 6px; }
+.voice-row { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line3); border-radius: 10px; padding: 4px 12px 4px 4px; }
+.voice-row.on { border-color: var(--accent); }
+.voice-play { min-height: 36px; width: 44px; padding: 0; flex: none; }
+.voice-pick { flex: 1; min-height: 36px; text-align: left; background: none; border: 0; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.voice-pick:disabled { opacity: .5; cursor: default; }

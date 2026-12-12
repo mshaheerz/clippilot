@@ -58,10 +58,7 @@ def make_script(cfg, job):
     return s
 
 
-def build(cfg, s, job, wd: Path):
-    """Voice every scene, time the scenes, mix the narration. -> (spec for the engine, narration audio)."""
-    lang = job.get("lang") or "en"
-    v = job.get("voice") or voice.default_voice(lang)
+def _read_scenes(s, job, v, wd):
     scenes, files, t = [], [], 0.0
     for i, sc in enumerate(s["scenes"]):
         progress(f"reading scene {i + 1} of {len(s['scenes'])}", sc["narration"][:90],
@@ -73,6 +70,25 @@ def build(cfg, s, job, wd: Path):
                        "words": [{"t": w["t"], "text": w["text"]} for w in words]})
         files.append((mp3, dur))
         t += dur
+    return scenes, files, t
+
+
+def build(cfg, s, job, wd: Path):
+    """Voice every scene, time the scenes, mix the narration. -> (spec for the engine, narration audio).
+    When the chosen voice fails, the whole video is read again by the free Edge voice (never two voices in one)."""
+    lang = job.get("lang") or "en"
+    v = job.get("voice") or voice.default_voice(lang)
+    job["voice_note"] = ""
+    try:
+        scenes, files, t = _read_scenes(s, job, v, wd)
+    except RuntimeError as e:
+        backup = voice.default_voice(lang)
+        if voice.provider(v) == "edge":
+            raise
+        job["voice_note"] = f"{e}. Read by the free Edge voice instead."
+        log.warning("%s", job["voice_note"])
+        progress("switching to the free Edge voice", str(e)[:160], 0, actor="Voice")
+        scenes, files, t = _read_scenes(s, job, backup, wd)
     t += 0.6  # a short tail for the fade-out
     audio = wd / "narration.m4a"
     ins, chains = [], []
@@ -139,12 +155,13 @@ def render_video(cfg, s, job):
                        "trend_tag": s.get("trend_tag") or "",
                        "reason": f"created: {s.get('trend') and 'trending: ' + s['trend'] or job.get('topic') or 'topic picked by AI'}"},
             "create": {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes", "trending")},
-                       "script": s, "render_seconds": round(took, 1)}}
+                       "script": s, "render_seconds": round(took, 1), "voice_note": job.get("voice_note") or ""}}
     if s.get("kit"):
         meta["create"].update(kit=s["kit"], palette=s.get("palette"), quality=gate)
     meta["description"] = f"{s['description']}\n\n{tagging.description_tags(meta)}".strip()
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
-    progress("video ready", f"{s['title']} | {out.name} | drawn in {int(took)} s", 100, actor="Renderer")
+    progress("video ready", f"{s['title']} | {out.name} | drawn in {int(took)} s"
+             + (f" | {job['voice_note']}" if job.get("voice_note") else ""), 100, actor="Renderer")
     return meta
 
 

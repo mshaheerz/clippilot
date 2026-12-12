@@ -329,7 +329,7 @@ function openPlayer(c) {
         h("div", { class: "tr" }, h("div", { style: { width: Math.max(2, Math.min(100, val)) + "%" } })), h("span", { text: Math.round(val) })));
     }
   } else if (c.score != null) hy.append(h("div", { class: "note", text: `Claude's virality rating: ${c.score}/10 (made before hype scores existed)` }));
-  $("#pWhy").textContent = c.created ? "Original animation: script by Claude, voice by Microsoft Edge, drawn on this PC. Nothing to credit." : (c.signals.length ? `Picked because: ${c.signals.join(", ")}. ` : "") + (c.reason || "") + " Source credited in the description.";
+  $("#pWhy").textContent = c.created ? "Original animation: script by Claude, computer voice, drawn on this PC. Nothing to credit." : (c.signals.length ? `Picked because: ${c.signals.join(", ")}. ` : "") + (c.reason || "") + " Source credited in the description.";
   $("#pTags").replaceChildren(
     c.hashtags && c.hashtags.length ? h("div", {}, h("b", { text: "Hashtags: " }), h("span", { class: "hl", text: c.hashtags.join(" ") })) : "",
     c.yt_tags && c.yt_tags.length ? h("div", {}, h("b", { text: "YouTube search tags: " }), h("span", { class: "note", text: c.yt_tags.join(", ") })) : "",
@@ -392,6 +392,7 @@ function cForm() {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(CF_KEY) || "{}"); } catch (e) { /* none */ }
     S.cForm = Object.assign({ topic: "", lang: "ml", voice: "", style: "mix", seconds: 45, rate: "+0%", notes: "" }, saved);
+    if (!saved.voices2) { if (/^ml-IN-\w+$/.test(S.cForm.voice)) S.cForm.voice = ""; S.cForm.voices2 = true; } // once: move on to the livelier default
   }
   return S.cForm;
 }
@@ -417,9 +418,7 @@ function renderCreate() {
   seg($("#cLang"), [["ml", "Malayalam"], ["en", "English"]], f.lang, v => { f.lang = v; f.voice = ""; re(); });
   const voices = C.voices[f.lang] || [];
   if (!voices.some(v => v[0] === f.voice)) f.voice = voices.length ? voices[0][0] : "";
-  const vs = $("#cVoice");
-  vs.replaceChildren(...voices.map(([id, label]) => h("option", { value: id, text: label })));
-  vs.value = f.voice; vs.onchange = () => { f.voice = vs.value; cKeep(); };
+  renderVoices(voices, re);
   const isKit = KIT_KEYS.includes(f.style);
   seg($("#cKit"), [...KIT_KEYS.filter(k => C.styles.includes(k)).map(k => [k, STYLE_NAMES[k]]), ["classic", "Classic"]], isKit ? f.style : "classic",
     v => { f.style = v === "classic" ? (S.cClassic || "mix") : v; re(); });
@@ -430,6 +429,54 @@ function renderCreate() {
   seg($("#cLen"), [[30, "30 s"], [45, "45 s"], [60, "60 s"]], Number(f.seconds), v => { f.seconds = v; re(); });
   seg($("#cRate"), [["-10%", "Slower"], ["+0%", "Normal"], ["+10%", "Faster"]], f.rate, v => { f.rate = v; re(); });
   renderScript();
+}
+
+/* voice service tabs, its API key box, and its voices with a ▶ example each */
+const player = new Audio();
+let playing = "";
+player.addEventListener("ended", () => { playing = ""; if (S.create) renderCreate(); });
+function renderVoices(voices, re) {
+  const f = S.cForm, C = S.create, chosen = voices.find(v => v[0] === f.voice);
+  const provs = C.providers.filter(p => voices.some(v => v[2] === p.id));
+  if (!provs.some(p => p.id === S.cProv)) S.cProv = chosen ? chosen[2] : "edge";
+  const p = provs.find(x => x.id === S.cProv), locked = p.key && !p.optional && !p.has_key;
+  seg($("#cProv"), provs.map(x => [x.id, x.label]), S.cProv, v => { S.cProv = v; renderCreate(); });
+  $("#cProvNote").textContent = p.note + (chosen && chosen[2] !== p.id ? ` Chosen now: ${provs.find(x => x.id === chosen[2]).label}, ${chosen[1]}.` : "");
+  const kb = $("#cKey");
+  kb.hidden = !p.key;
+  const tag = p.id + p.has_key;
+  if (p.key && kb.dataset.tag !== tag) { // rebuilt only on a change, so a half-typed key survives a redraw
+    kb.dataset.tag = tag;
+    const inp = h("input", { class: "input", type: "password", autocomplete: "off", "aria-label": `${p.label} API key`,
+      placeholder: p.has_key ? "Key saved. Paste a new one to replace it" : p.optional ? "Hugging Face token (optional)" : `${p.label} API key` });
+    const save = value => run(async () => {
+      const v = value === undefined ? inp.value.trim() : value;
+      if (value === undefined && !v) { inp.focus(); return toast("Paste the key first.", true); }
+      Object.assign(C, await api("/api/voice/key", { name: p.key, value: v }));
+      toast(v ? "Key saved on this PC. Press ▶ on a voice to try it." : "Key removed."); renderCreate();
+    });
+    kb.replaceChildren(...(C.local ? [inp, h("button", { class: "btn", text: "Save key", onclick: save() }),
+      p.has_key && h("button", { class: "link-btn", text: "Remove", onclick: save("") }),
+      h("a", { class: "link-btn", href: p.url, target: "_blank", rel: "noopener", text: "Get a key" })].filter(Boolean)
+      : [h("span", { class: "note", text: p.has_key ? "Key saved." : "Add the key on the PC itself." })]));
+  }
+  $("#cVoices").replaceChildren(...voices.filter(v => v[2] === p.id).map(([id, label]) => h("div", { class: "voice-row" + (id === f.voice ? " on" : "") },
+    h("button", { class: "btn voice-play", disabled: locked || playing === "…" + id, "aria-label": `Play ${label}`,
+      text: playing === id ? "■" : playing === "…" + id ? "…" : "▶", onclick: run(() => playVoice(id, f.lang)) }),
+    h("button", { class: "voice-pick", role: "radio", "aria-checked": String(id === f.voice), disabled: locked, text: label,
+      onclick: () => { f.voice = id; re(); } }),
+    id === f.voice && h("span", { class: "note", text: "Chosen" }))));
+}
+async function playVoice(id, lang) {
+  const stop = playing === id;
+  player.pause(); playing = "";
+  if (stop) return renderCreate();
+  playing = "…" + id; renderCreate();
+  try {
+    const r = await api("/api/voice/sample", { voice: id, lang });
+    if (playing !== "…" + id) return; // another one was pressed meanwhile
+    player.src = r.url; await player.play(); playing = id;
+  } catch (e) { if (playing === "…" + id) playing = ""; throw e; } finally { renderCreate(); }
 }
 
 function renderScript() {

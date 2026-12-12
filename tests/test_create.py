@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -66,6 +67,71 @@ class VoiceTests(unittest.TestCase):
         self.assertTrue(voice.RATE_OK.match("+10%") and not voice.RATE_OK.match("fast"))
 
 
+    def test_estimated_word_times(self):
+        ws = voice._spread("ഒന്ന്, രണ്ട്! മൂന്ന്", 0.5, 3.0)
+        self.assertEqual([w["text"] for w in ws], ["ഒന്ന്,", "രണ്ട്!", "മൂന്ന്"])
+        self.assertEqual(ws[0]["t"], 0.5)
+        self.assertAlmostEqual(ws[-1]["t"] + ws[-1]["d"], 3.0, places=2)
+        ws = voice._chars_to_words({"characters": list("Hi you"), "character_start_times_seconds": [0, .1, .2, .3, .4, .5],
+                                    "character_end_times_seconds": [.1, .2, .3, .4, .5, .6]})
+        self.assertEqual([(w["t"], w["text"]) for w in ws], [(0, "Hi"), (.3, "you")])
+
+    def test_livelier_keeps_the_words(self):
+        out = voice.livelier("അറിയാമോ? പക്ഷേ, ഇത് കേൾക്കൂ.")
+        self.assertEqual(out, "അറിയാമോ...? പക്ഷേ... ഇത് കേൾക്കൂ.")
+
+    def test_keys_are_saved_next_to_the_others(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(voice, "ENV", Path(d) / ".env"), \
+                mock.patch.dict(os.environ):
+            os.environ.pop("SARVAM_API_KEY", None)
+            voice.ENV.write_text("# note\nOTHER=1\n", encoding="utf-8")
+            with self.assertRaises(voice.VoiceError):
+                voice.speak("hi", "sarvam:shubh", Path(d) / "a.mp3")
+            voice.save_key("SARVAM_API_KEY", "test-key-123")
+            self.assertEqual(voice.get_key("SARVAM_API_KEY"), "test-key-123")
+            from clipper import webpanel
+            self.assertNotIn("test-key-123", json.dumps(webpanel.voice_info()))
+            for name, bad in (("OTHER", "abcdefghij"), ("SARVAM_API_KEY", "abcdefgh\nOTHER=2")):
+                with self.assertRaises(ValueError):
+                    voice.save_key(name, bad)
+            voice.save_key("SARVAM_API_KEY", "")
+            self.assertEqual(voice.ENV.read_text(encoding="utf-8"), "# note\nOTHER=1\n")
+
+    def test_api_requests(self):
+        import base64
+        sent = []
+
+        def post(url, **kw):
+            sent.append((url, kw["json"]))
+            return mock.Mock(status_code=200, json=lambda: {"audios": [base64.b64encode(b"x").decode()],
+                                                            "audio_base64": base64.b64encode(b"x").decode()})
+        with tempfile.TemporaryDirectory() as d, mock.patch("requests.post", post), \
+                mock.patch.object(voice, "get_key", return_value="k"), mock.patch.object(voice, "duration", return_value=2.0), \
+                mock.patch.object(voice, "_speech_span", return_value=(0, 2)):
+            for v in ("sarvam:shubh", "sarvam:gokul_ta_narration", "eleven:abc"):
+                secs, words = voice.speak("മഴ വന്നു", v, Path(d) / "a.mp3", "+10%")
+                self.assertEqual((secs, len(words)), (2.0, 2))
+        self.assertEqual([j.get("model") or j.get("model_id") for _, j in sent], ["bulbul:v3", "bulbul:v4-flash", "eleven_v4"])
+        self.assertEqual((sent[0][1]["language_code"], sent[0][1]["pace"]), ("ml-IN", 1.1))
+
+    def test_failed_voice_falls_back_for_the_whole_video(self):
+        from clipper.create import pipeline
+        used = []
+
+        def fake(text, v, mp3, rate):
+            used.append(v)
+            if v.startswith("sarvam") and len(used) > 1:
+                raise voice.VoiceError("no credit")
+            return 1.0, [{"t": 0, "d": 1, "text": text}]
+        job = {"lang": "ml", "voice": "sarvam:shubh"}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(pipeline.voice, "speak", fake), \
+                mock.patch.object(pipeline.subprocess, "run", return_value=mock.Mock(returncode=0, stderr="")):
+            spec, _ = pipeline.build({}, script.clean(SCRIPT), job, Path(d))
+        self.assertEqual(used[2:], [voice.default_voice("ml")] * 3)
+        self.assertEqual(len(spec["scenes"]), 3)
+        self.assertIn("no credit", job["voice_note"])
+
+
 class CaptionTests(unittest.TestCase):
     def test_created_video_has_no_credit_line(self):
         meta = {"created": True, "title": "Octopus", "moment": {"description": "Three hearts.", "hashtags": ["shorts"]},
@@ -87,7 +153,7 @@ class PanelJobTests(unittest.TestCase):
         from clipper import webpanel
         j = webpanel._create_job({"lang": "ml", "voice": "en-US-AndrewNeural", "seconds": "999", "style": "3d",
                                   "rate": "rm -rf", "topic": "x" * 900})
-        self.assertEqual(j["voice"], "ml-IN-SobhanaNeural")
+        self.assertEqual(j["voice"], "ml-IN-MidhunNeural+tuned")
         self.assertEqual((j["seconds"], j["style"], j["rate"], len(j["topic"])), (90, "mix", "+0%", 500))
         with self.assertRaises(ValueError):
             webpanel._check_script({"scenes": [{"narration": " "}]})

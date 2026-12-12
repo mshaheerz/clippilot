@@ -5,7 +5,7 @@ and a flat cartoon, big moving words or a whiteboard drawing illustrates it. Eve
 by code on your computer.
 
 - **No footage:** there are no stock videos or downloaded pictures.
-- **No keys and nothing to pay:** Claude writes the script, a free Microsoft Edge voice reads it,
+- **No keys and nothing to pay** (unless you choose a paid voice): Claude writes the script, a free voice reads it,
   and your installed Chrome or Edge draws the frames.
 - **Clipping is not touched:** the daily run, the queue and the clip settings work as before.
 
@@ -16,7 +16,7 @@ by code on your computer.
    - **Topic**: type one, for example *A school day in 90s Kerala* or *Why octopuses are so
      smart*. Leave it empty and Claude picks one.
    - **Language**: Malayalam or English (voice, captions and title).
-   - **Voice**: Sobhana or Midhun for Malayalam; several US, UK and Indian voices for English.
+   - **Voice**: pick a service, press ▶ to hear an example, click a name to choose it. See *Voices* below.
    - **Look**: see the table below.
    - **Length**: 30, 45 or 60 seconds.
    - **Speaking speed**: slower, normal or faster.
@@ -52,6 +52,24 @@ one click:
 **Show trending ideas** lists the trends with their search counts and a headline. Click **Use**
 to put one in the Topic box, then **Write script** as usual.
 **Make video + post (private)** makes the video and posts it right away.
+
+## Voices
+
+| Service | Cost | Key | Good to know |
+|---|---|---|---|
+| **Microsoft Edge** | free | none | *Livelier* Midhun / Sobhana: slightly faster and higher, with storyteller pauses. Midhun, livelier is the Malayalam default. |
+| **IndicF5** (Malayalam only) | free | optional `HF_TOKEN` | Copies the tone of a short sample clip. Your script text goes to AI4Bharat's public Hugging Face demo, which has a daily limit and can be busy. The sample speakers are Tamil, Kannada and Marathi, so the accent can be slightly off. |
+| **Sarvam Bulbul** | ₹20 (v4 Flash) or ₹30 (v3) per 10,000 characters, ₹100 free | `SARVAM_API_KEY` | Made for Indian languages. Audio may be used commercially, the free credit included. |
+| **ElevenLabs** (Eleven v4) | by plan | `ELEVENLABS_API_KEY` | The free plan is not for commercial use and needs "elevenlabs.io" in the title; paid plans include a commercial licence. |
+
+Prices checked 2026-12-12. Paste a key in the box under the service and click **Save key** (only on the PC
+itself); it goes into `.env` and is never shown again. The first ▶ on a Sarvam or ElevenLabs voice makes its
+example with your key (about 170 characters of credit), then it is kept in `data/create/samples/`.
+
+If the chosen voice fails during a video (no credit, daily limit, no internet), the whole video is read by the free
+Edge voice instead, and the finished message says so. IndicF5 and Sarvam send no word times, so there the
+highlighted word is an estimate. The IndicF5 sample clips in `clipper/create/voices/` come from
+[AI4Bharat/IndicF5](https://github.com/AI4Bharat/IndicF5) (MIT).
 
 ## The looks
 
@@ -97,7 +115,7 @@ kept in the video's `.json` (`create.quality`; turn off with `create_ai_check: f
 |---|---|---|
 | Script, scenes, title, hashtags | Claude (the same as for clips: `llm_model` in config.yaml) | your Claude plan |
 | Trending topics | Google Trends daily RSS (India) + Google News RSS | free |
-| Voice + a time for every word | [edge-tts](https://github.com/rany2/edge-tts) (Microsoft Edge read-aloud voices, internet needed) | free |
+| Voice + a time for every word (default) | [edge-tts](https://github.com/rany2/edge-tts) (Microsoft Edge read-aloud voices, internet needed) | free |
 | Drawing every frame | `clipper/create/engine/` (classic looks) or `clipper/create/kits/<kit>/` (style kits; three.js r159 vendored for 3D, software WebGL) in headless Chrome/Edge through Playwright | free |
 | Video file | ffmpeg (1080×1920, 30 fps, H.264 + AAC) | free |
 

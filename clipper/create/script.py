@@ -5,7 +5,9 @@ import re
 from ..ai import ai_name, chat
 from ..common import progress
 
-LANGS = {"ml": "Malayalam (Malayalam script; everyday spoken Malayalam, common English words may stay English)",
+LANGS = {"ml": "Malayalam (Malayalam script; everyday spoken Malayalam, common English words may stay English; write the "
+             "narration the way a lively storyteller talks to a friend: short sentences, a comma where they would "
+             "breathe, ... before a surprise, questions and ! where they feel it, never bookish or news-reader style)",
          "en": "English (simple, punchy, spoken English)"}
 STYLES = {
     "illustrated": "every scene style \"illustrated\"",
