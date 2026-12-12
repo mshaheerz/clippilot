@@ -216,7 +216,7 @@ const DRAW = {
     x.strokeStyle = P.a; x.shadowColor = P.a; x.shadowBlur = 30; x.beginPath(); x.arc(W / 2, cy, r + 70, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(k) * .999); x.stroke();
     const ang = -Math.PI / 2 + Math.PI * 2 * clamp(k); x.fillStyle = "#fff"; x.beginPath(); x.arc(W / 2 + Math.cos(ang) * (r + 70), cy + Math.sin(ang) * (r + 70), 14, 0, Math.PI * 2); x.fill();
     x.restore();
-    const txt = `${st.prefix || ""}${(v * k).toFixed(dec).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${st.suffix || ""}`;
+    const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`;
     const fit = fitText(x, txt, 2 * r - 40, 1, 200, 70, HEAD, "900"), pk = outBack((lt - .1) / .5);
     x.save(); x.translate(W / 2, cy); x.scale(pk, pk); x.fillStyle = "rgba(2,4,20,.35)"; x.beginPath(); x.ellipse(0, 0, fit.px * 2, fit.px * .7, 0, 0, Math.PI * 2); x.fill(); glossText(x, txt, 0, 0, fit.px, P.c); x.restore();
     if (st.label) {

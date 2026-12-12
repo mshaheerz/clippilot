@@ -93,9 +93,11 @@ const MODELS = {
   boat: () => { const hull = new THREE.Shape([V(-1.3, .5), V(1.3, .5), V(.9, 0), V(-.9, 0)].map(v => new THREE.Vector2(v.x, v.y))); const hg = new THREE.ExtrudeGeometry(hull, { depth: .8, bevelEnabled: false }); hg.translate(0, 0, -.4); const sail = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(0, 1.6), new THREE.Vector2(1, 0)]); const sg = new THREE.ExtrudeGeometry(sail, { depth: .05, bevelEnabled: false }); return group(mesh(hg, "#9b5a32", { p: [0, .2, 0] }), mesh(new THREE.CylinderGeometry(.05, .05, 2, 5), "#5a3a22", { p: [0, 1.7, 0] }), mesh(sg, "#ffffff", { p: [.06, .9, 0] })); },
   person: () => makeCharacter(),
 };
-const MODEL_ALIAS = { water: "drop", ocean: "wave", sea: "wave", earth: "globe", world: "globe", idea: "bulb", light: "bulb", money: "coin", gold: "coin", honeybee: "bee", home: "house", people: "person", user: "person", ship: "rocket", snow: "mountain", night: "moon", salt: "salt", river: "wave", rain: "cloud", plant: "flower", leaf: "tree", nature: "tree", energy: "crystal", gem: "crystal" };
+const MODEL_ALIAS = { water: "drop", ocean: "wave", sea: "wave", earth: "globe", world: "globe", idea: "bulb", light: "bulb", money: "coin", gold: "coin", honeybee: "bee", home: "house", user: "person", night: "moon", salt: "salt", river: "wave", nature: "tree", energy: "crystal", gem: "crystal" };
 function makeProp(name, seed = 1) {
   let n = String(name || "").toLowerCase();
+  const own = (S.custom_props || {})[n];
+  if (own && own.solids?.length) return customModel(own.solids);
   if (!MODELS[n] && MODELS[MODEL_ALIAS[n]]) n = MODEL_ALIAS[n];
   if (MODELS[n]) return MODELS[n](seed);
   return iconToken(iconName(name));
@@ -111,7 +113,7 @@ function iconToken(name) {
       info.polys.forEach(poly => {
         if (poly.length < 3) return;
         const geo = new THREE.ExtrudeGeometry(shapeFromPts(poly), { depth: .22, bevelEnabled: false, curveSegments: 1 });
-        g.add(mesh(geo, cols[pt.f] === "#ffffff" ? "#e9eef3" : cols[pt.f], { p: [0, 0, i * .05] }));
+        g.add(mesh(geo, cols[pt.f] === "#ffffff" ? "#e9eef3" : cols[pt.f] || NATURAL[pt.f], { p: [0, 0, i * .05] }));
       });
     }
     if (pt.s !== false && (!pt.f || i === 0)) {
@@ -199,8 +201,8 @@ function buildWorld(seed) {
     const a = R() * Math.PI * 2, d = 12 + Math.pow(R(), 1.6) * 28, x = Math.cos(a) * d, z = Math.sin(a) * d, y = heightAt(x, z, T);
     if (y < .5 || y > 6.5) continue;
     if (z > 8 && Math.abs(x) < 9) continue;  /* keep the view in front of the stage open */
-    const kind = R(), o = kind < .45 ? MODELS.pine() : kind < .75 ? MODELS.tree() : kind < .9 ? MODELS.rock(i) : MODELS.flower();
-    o.position.set(x, y - .1, z); o.rotation.y = R() * 6.28; o.scale.setScalar(.7 + R() * .8);
+    const kind = R(), o = kind < .45 ? MODELS.pine() : kind < .75 ? MODELS.tree() : kind < .9 ? MODELS.rock(i) : MODELS.flower();  /* flowers stay tiny: big ones look like the story's subject */
+    o.position.set(x, y - .1, z); o.rotation.y = R() * 6.28; o.scale.setScalar((.7 + R() * .8) * (kind < .9 ? 1 : .3));
     SCENE.add(o);
   }
   /* distant mountains */
@@ -227,11 +229,15 @@ function buildWorld(seed) {
 let TERR = null;
 function buildScene(sc, i) {
   const g = new THREE.Group(), slots = [];
-  const add = (name, x, z, s = 1, ped = true) => {
+  const add = (name, x, z, s = 1, ped = true, room = 3.1) => {
     const holder = new THREE.Group(); holder.position.set(x, STAGE_Y, z);
     if (ped) holder.add(pedestal());
     holder.add(shadowBlob(ped ? 1.8 : 1.3));
-    const p = makeProp(name, i * 10 + slots.length); p.position.y = ped ? .62 : 0; holder.scale.setScalar(s); holder.add(p);
+    const p = makeProp(name, i * 10 + slots.length); p.position.y = ped ? .62 : 0; 
+    /* wide or tall models (an airport, a pillar) shrink to fit the stage and stay below the headline */
+    const bb = new THREE.Box3().setFromObject(p), wide = bb.max.x - bb.min.x, tall = bb.max.y - p.position.y;
+    p.scale.setScalar(Math.min(1, room / Math.max(.1, wide * Math.max(1, s)), 3.4 / Math.max(.1, tall * Math.max(1, s))));
+    holder.scale.setScalar(s); holder.add(p);
     holder.userData.prop = p; g.add(holder); slots.push(holder);
     return holder;
   };
@@ -243,7 +249,7 @@ function buildScene(sc, i) {
     for (let j = 0; j < n; j++) { const u = j / (n - 1); add((items[j] || {}).prop || sc.prop, (j % 2 ? 2.4 : -2.4), lerp(5, -7, u), .62, false); }
   }
   else if (sc.type === "stat") add(sc.prop, 0, 0, .9);
-  else add(sc.prop, 0, 0, sc.type === "outro" ? 1 : 1.25);
+  else add(sc.prop, 0, 0, sc.type === "outro" ? 1 : 1.25, true, sc.type === "title" ? 2.6 : 3.1);  /* the title shares the stage with the character */
   g.visible = false; SCENE.add(g);
   return { g, slots };
 }
@@ -370,7 +376,7 @@ function overlay(x, sc, lt, dur, t, info) {
   }
   if (sc.type === "stat") {
     const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .2) / 1.3), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
-    const txt = `${st.prefix || ""}${(v * k).toFixed(dec).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${st.suffix || ""}`;
+    const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`;
     const fit = fitText(x, txt, 900, 1, 240, 90, HEAD, "900"), pk = outBack(lt / .5);
     x.save(); x.translate(W / 2, 700); x.scale(pk, pk); setFont(x, fit.px, HEAD, "900"); x.textAlign = "center"; x.textBaseline = "middle";
     x.shadowColor = "rgba(0,0,0,.4)"; x.shadowBlur = 30; x.shadowOffsetY = 10; x.lineJoin = "round"; x.strokeStyle = "#141826"; x.lineWidth = 18; x.strokeText(txt, 0, 0); x.shadowColor = "transparent";

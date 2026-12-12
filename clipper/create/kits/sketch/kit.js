@@ -10,7 +10,7 @@ const HAND = '"Segoe Print","Ink Free","Comic Sans MS","Nirmala UI",' + FONT_UI;
 const HAND2 = '"Ink Free","Segoe Print","Comic Sans MS","Nirmala UI",' + FONT_UI;
 let P = SK_PALETTES.classic, PAPER = null;
 
-function slot(k, i = 0) { return k === "a" ? P.a : k === "b" ? P.b : k === "c" ? P.c : [P.a, P.b, P.c][i % 3]; }
+function slot(k, i = 0) { return k === "a" ? P.a : k === "b" ? P.b : k === "c" ? P.c : NATURAL[k] || [P.a, P.b, P.c][i % 3]; }
 
 /* ------------------------------------------------------------------ paper */
 function makePaper(seed) {
@@ -197,8 +197,8 @@ const DRAW = {
   },
   stat(x, sc, lt, dur, t) {
     const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .2) / 1.2);
-    const dec = Math.abs(v) < 10 && v % 1 ? 1 : 0, shown = (v * k).toFixed(dec).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-    const txt = `${st.prefix || ""}${shown}${st.suffix || ""}`, full = `${st.prefix || ""}${v.toFixed(dec).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${st.suffix || ""}`;
+    const dec = Math.abs(v) < 10 && v % 1 ? 1 : 0, shown = numText(v * k, dec, v);
+    const txt = `${st.prefix || ""}${shown}${st.suffix || ""}`, full = `${st.prefix || ""}${numText(v, dec, v)}${st.suffix || ""}`;
     const fit = fitText(x, full, 760, 1, 250, 100, HAND, "bold");
     setFont(x, fit.px, HAND, "bold"); const tw = x.measureText(full).width;
     swipe(x, W / 2 - tw / 2, 880 - fit.px * .3, tw, fit.px * .6, clamp((lt - .1) / .5), P.a, 5);

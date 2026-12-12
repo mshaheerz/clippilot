@@ -33,7 +33,9 @@ function sprite(name, size) {
   const key = name + ":" + size;
   if (SPR.has(key)) return SPR.get(key);
   const pad = 2, c = cv(size + pad * 2, size + pad * 2), x = c.getContext("2d");
-  flatIcon(x, name, size / 2 + pad, size / 2 + pad, size, { a: P.accent, b: P.light, c: "#ffffff" }, mix(P.light, "#ffffff", .35), Math.max(7, 420 / size), 1);
+  /* dark lines inside coloured shapes keep the drawing readable under the glow; line-only icons stay light */
+  const filled = ICONS[iconName(name)].some(p => p.f);
+  flatIcon(x, name, size / 2 + pad, size / 2 + pad, size, { a: P.accent, b: P.light, c: "#ffffff" }, filled ? "#2a1c30" : mix(P.light, "#ffffff", .35), filled ? Math.max(4.5, 240 / size) : Math.max(7, 420 / size), 1);
   const img = x.getImageData(0, 0, c.width, c.height), d = img.data, w = c.width, h = c.height, solid = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) { solid[i] = d[i * 4 + 3] > 110 ? 1 : 0; d[i * 4 + 3] = solid[i] ? 255 : 0; }
   const ol = rgb("#1a1020");
@@ -161,14 +163,14 @@ const DRAW = {
     const cx = LW / 2, top = GY - 40;
     altar(x, cx + 30, GY); const s = sprite(sc.prop, 110), bob = Math.round(Math.sin(t * 2) * 3);
     if (lt > .2) x.drawImage(s, Math.round(cx + 30 - s.width / 2), top - 130 + bob);
-    glows.push(bloom(cx + 30, top - 74 + bob, 190, P.light, .3 * clamp(lt / .6)));
+    glows.push(bloom(cx + 30, top - 74 + bob, 190, P.light, .13 * clamp(lt / .6)));
     hero(x, cx - 75, GY + 6, t, false, 1);
     sparkle(x, cx + 30, top - 74, 66, t, clamp(lt / .6));
   },
   focus(x, sc, lt, t, ox, glows) {
     const cx = LW / 2 + 30; altar(x, cx, GY);
     const s = sprite(sc.prop, 120), bob = Math.round(Math.sin(t * 1.8) * 4);
-    x.drawImage(s, Math.round(cx - s.width / 2), GY - 190 + bob); glows.push(bloom(cx, GY - 128 + bob, 200, P.light, .3));
+    x.drawImage(s, Math.round(cx - s.width / 2), GY - 190 + bob); glows.push(bloom(cx, GY - 128 + bob, 200, P.light, .13));
     hero(x, cx - 110, GY + 6, t, false, 1); sparkle(x, cx, GY - 128, 76, t, 1);
   },
   list() {},  /* drawn in full-res UI */
@@ -179,21 +181,21 @@ const DRAW = {
       altar(x, cx, GY);
       if (lt < at) return;
       const s = sprite(items[j].prop || sc.prop, 92), bob = Math.round(Math.sin(t * 2 + j) * 3), drop = Math.round((1 - outBack(clamp((lt - at) / .5))) * -40);
-      x.drawImage(s, Math.round(cx - s.width / 2), GY - 140 + bob + drop); glows.push(bloom(cx, GY - 92 + bob, 140, j ? P.bokeh[1] : P.light, .3));
+      x.drawImage(s, Math.round(cx - s.width / 2), GY - 140 + bob + drop); glows.push(bloom(cx, GY - 92 + bob, 140, j ? P.bokeh[1] : P.light, .13));
     });
     hero(x, LW / 2, GY + 6, t, false, (sc._times[1] ?? 1) <= lt ? 1 : -1);
   },
   stat(x, sc, lt, t, ox, glows) {
     const cx = LW / 2; altar(x, cx, GY);
     const s = sprite(sc.prop, 80); x.drawImage(s, Math.round(cx - s.width / 2), GY - 122 + Math.round(Math.sin(t * 2) * 3));
-    glows.push(bloom(cx, GY - 82, 140, P.light, .3)); hero(x, cx - 80, GY + 6, t, false, 1, lt > .8 && lt < 2.2);
+    glows.push(bloom(cx, GY - 82, 140, P.light, .13)); hero(x, cx - 80, GY + 6, t, false, 1, lt > .8 && lt < 2.2);
   },
   journey() {},  /* the hero walks along the street: see drawJourney */
   outro(x, sc, lt, t, ox, glows) {
     const cx = LW / 2 + 40; altar(x, cx, GY);
     const s = sprite(sc.prop || "bell", 100), sw = Math.sin(t * 5) * .15;
     x.save(); x.translate(cx, GY - 180); x.rotate(sw); x.drawImage(s, -s.width / 2, 0); x.restore();
-    glows.push(bloom(cx, GY - 130, 180, P.light, .3)); hero(x, cx - 105, GY + 6, t, false, 1, true);
+    glows.push(bloom(cx, GY - 130, 180, P.light, .13)); hero(x, cx - 105, GY + 6, t, false, 1, true);
   },
 };
 function altar(x, cx, gy) {
@@ -250,7 +252,7 @@ setupKit({
       items.forEach((it, j) => {
         const sx = base + j * STOP_GAP; px(LX, "#1a1020", sx - 1, GY - 40, 3, 40); px(LX, "#7a5a3a", sx, GY - 39, 1, 39);
         px(LX, "#1a1020", sx - 14, GY - 52, 29, 16); px(LX, j <= js.reached ? P.accent : "#8a7a6a", sx - 13, GY - 51, 27, 14);
-        if (j <= js.reached) { const s = sprite(it.prop || sc.prop, 56); LX.drawImage(s, Math.round(sx - s.width / 2), GY - 118 + Math.round(Math.sin(t * 3 + j) * 2)); glows.push(bloom(sx + stageX, GY - 78, 80, P.light, .35)); }
+        if (j <= js.reached) { const s = sprite(it.prop || sc.prop, 56); LX.drawImage(s, Math.round(sx - s.width / 2), GY - 118 + Math.round(Math.sin(t * 3 + j) * 2)); glows.push(bloom(sx + stageX, GY - 78, 80, P.light, .16)); }
       });
       hero(LX, base + js.u * STOP_GAP - 22, GY + 6, t, js.walking, 1, js.reached >= js.n - 1);
     } else (DRAW[sc.type] || DRAW.focus)(LX, sc, l, t, o, glows);
@@ -322,7 +324,7 @@ function ui(x, sc, lt, t) {
   }
   if (sc.type === "stat") {
     const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.3), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
-    const txt = `${st.prefix || ""}${(v * k).toFixed(dec).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${st.suffix || ""}`, pk = outBack(lt / .45);
+    const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`, pk = outBack(lt / .45);
     x.save(); x.translate(W / 2, 680 - Math.max(0, 1 - lt / .45) * 60); x.scale(pk, pk);
     let p0 = 240; setFont(PTX, p0 / 2, UIB, "900"); while (p0 > 100 && PTX.measureText(txt).width > 470) { p0 -= 10; setFont(PTX, p0 / 2, UIB, "900"); }
     pixText(x, [{ w: txt, em: true }], 0, 0, p0, { fill: "#fff", em: P.accent }); x.restore();

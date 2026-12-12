@@ -6,7 +6,10 @@ fills a small spec; this module checks and clamps it, and falls back to safe val
   {"kit": "lowpoly"|"glow"|"sketch"|"map"|"pixel"|"space"|"stick", "palette": "...", "title", "description", "hashtags", "tags", "category",
    "scenes": [{"type": "title"|"focus"|"list"|"compare"|"stat"|"journey"|"outro", "caption": "headline",
                "narration": "what the voice says", "prop": "drop", "items": [{"text", "prop"}],
-               "stat": {"value": 35, "prefix": "", "suffix": " g", "label": "..."}, "camera": "orbit"}]}
+               "stat": {"value": 35, "prefix": "", "suffix": " g", "label": "..."}, "camera": "orbit"}],
+   "custom_props": {"x_snake_boat": {"parts": [SVG paths], "solids": [simple 3D shapes]}}}
+A prop the library does not have is drawn by the AI for that video (draw_missing): plain shape data that is
+checked number by number here and only ever drawn, never run as code.
 Scene lengths come from the voice (pipeline.build). After a render, stills() saves 3 frames and a
 contact sheet, and check() lets the AI look at them when it can see images (Claude Code CLI).
 """
@@ -52,10 +55,12 @@ GL_KITS = ("lowpoly", "map")  # three.js pages: need WebGL (software SwiftShader
 
 def _icon_names():
     """Prop names and aliases straight from the shared icon library (one source of truth)."""
-    src = (KITS_DIR / "icons.js").read_text(encoding="utf-8")
-    body = src[src.index("const ICONS = {"):src.index("const ICON_ALIAS")]
-    names = re.findall(r"^\s{2}(\w+): \[", body, re.M)
-    alias = dict(re.findall(r"(\w+): \"(\w+)\"", src[src.index("const ICON_ALIAS"):].split("};")[0]))
+    names, alias = [], {}
+    for file, icons, words in (("icons.js", "const ICONS = {", "const ICON_ALIAS"),
+                               ("props.js", "const MORE_ICONS = {", "const MORE_ALIAS")):
+        src = (KITS_DIR / file).read_text(encoding="utf-8")
+        names += re.findall(r"^\s{2}(\w+): \[", src[src.index(icons):src.index(words)], re.M)
+        alias.update(re.findall(r"(\w+): \"(\w+)\"", src[src.index(words):].split("};")[0]))
     return names, alias
 
 
@@ -76,18 +81,197 @@ def _known(word):
     return None
 
 
-def prop(name, hint=""):
-    """A prop name from the library. An unknown name (the AI made one up) is matched word by word, then the
-    hint (the item text or the scene's headline) is searched for a word that has a prop, before "star"."""
+def prop(name, hint="", custom=()):
+    """A prop name from the library, or one drawn for this video (custom). Any other name is matched word by word,
+    then the hint (the item text or the scene's headline) is searched for a word that has a prop, before "star"."""
     hit = _known(name)
     if hit:
         return hit
+    if slug(name) in custom:
+        return slug(name)
     for text in (name, hint):
         words = re.findall(r"[a-z]+", str(text or "").lower())
-        for w in sorted(words, key=len, reverse=True):  # longest words first: "volcanoes" beats "old"
+        # a name: its last word says what it is ("snake boat" = a boat); a sentence: longest words first
+        for w in (words[::-1] if text is name else sorted(words, key=len, reverse=True)):
             if len(w) > 2 and (hit := _known(w)):
                 return hit
     return "star"
+
+
+# ------------------------------------------------------------------ props the AI draws for one video
+
+MAX_CUSTOM = 6      # per video
+FILLS = "abcguwryopmkn"  # icon colour slots (props.js): a/b/c = the kit's own colours, the rest natural colours
+SHAPES = ("box", "cyl", "cone", "ball", "pyr", "prism", "ring")
+_ARITY = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "T": 2, "A": 7, "Z": 0}
+
+
+def slug(name):
+    """"Snake boat" -> "x_snake_boat": the name a drawn prop gets (never clashes with the library)."""
+    s = re.sub(r"[^a-z0-9]+", "_", str(name or "").lower()).strip("_")
+    s = s[2:] if s.startswith("x_") else s
+    return "x_" + s[:40] if s else ""
+
+
+def _path(d):
+    """An SVG path in the 100x100 box: only absolute commands with the right count of sane numbers.
+    -> (tidy path, xs, ys) or None."""
+    d = str(d or "").strip()
+    if not d.startswith("M") or len(d) > 900 or re.search(r"[^MLHVCSQTAZ0-9 .,\-]", d):
+        return None
+    out, xs, ys = [], [], []
+    for cmd, args in re.findall(r"([MLHVCSQTAZ])([^MLHVCSQTAZ]*)", d):
+        nums, n = re.findall(r"-?(?:\d+\.?\d*|\.\d+)", args), _ARITY[cmd]
+        if re.sub(r"-?(?:\d+\.?\d*|\.\d+)|[ ,]", "", args) or (nums if n == 0 else not nums or len(nums) % n):
+            return None
+        v = [float(x) for x in nums]
+        if any(not -10 <= x <= 110 for x in v) and cmd != "A":
+            return None
+        if cmd == "A":
+            for i in range(0, len(v), 7):
+                rx, ry, rot, f1, f2, x, y = v[i:i + 7]
+                if not (0 < rx <= 100 and 0 < ry <= 100 and abs(rot) <= 360 and f1 in (0, 1) and f2 in (0, 1)
+                        and -10 <= x <= 110 and -10 <= y <= 110):
+                    return None
+                xs.append(x), ys.append(y)
+        elif cmd in "HV":
+            (xs if cmd == "H" else ys).extend(v)
+        else:
+            xs += v[::2]
+            ys += v[1::2]
+        out.append(cmd + " ".join(f"{x:g}" for x in v))
+    return " ".join(out), xs, ys
+
+
+def _vec(v, lo, hi, default=None):
+    if default is not None and v is None:
+        return default
+    if not isinstance(v, list) or len(v) != 3:
+        raise ValueError("not a vector")
+    return [round(max(lo, min(hi, _num(x))), 3) for x in v]
+
+
+def clean_drawing(raw):
+    """One AI-drawn prop -> {"parts": [...], "solids": [...]} with nothing but checked shapes, or None."""
+    if not isinstance(raw, dict):
+        return None
+    parts, xs, ys = [], [], []
+    for p in (raw.get("parts") if isinstance(raw.get("parts"), list) else [])[:16]:
+        got = _path(p.get("d")) if isinstance(p, dict) else None
+        if not got:
+            continue
+        part = {"d": got[0]}
+        f = p.get("f")
+        if isinstance(f, str) and len(f) == 1 and f in FILLS:
+            part["f"] = f
+        try:
+            part["w"] = round(max(.5, min(2.2, _num(p.get("w", 1)))), 2)
+        except (ValueError, TypeError):
+            pass
+        parts.append(part)
+        xs += got[1]
+        ys += got[2]
+    if not parts or not xs or not ys or max(max(xs) - min(xs), max(ys) - min(ys)) < 40 or not any("f" in p for p in parts):
+        return None  # nothing usable, a speck, or bare lines
+    solids = []
+    for s in (raw.get("solids") if isinstance(raw.get("solids"), list) else [])[:40]:
+        try:
+            col = str(s.get("color") or "a")
+            solids.append({"shape": s["shape"] if s.get("shape") in SHAPES else "box",
+                           "size": _vec(s.get("size"), .04, 3.6), "pos": _vec(s.get("pos"), -2, 3.6),
+                           "rot": _vec(s.get("rot"), -360, 360, [0, 0, 0]),
+                           "color": col if (len(col) == 1 and col in FILLS) or re.fullmatch(r"#[0-9a-fA-F]{6}", col) else "a"})
+        except (ValueError, TypeError, AttributeError, KeyError):
+            continue
+    out = {"parts": parts}
+    if len(solids) >= 3:  # fewer is no model: Low-Poly then shows the flat drawing as a token
+        out["solids"] = solids
+    return out
+
+
+def clean_custom(raw):
+    out = {}
+    for name, d in (raw.items() if isinstance(raw, dict) else ()):
+        key, c = slug(name), clean_drawing(d)
+        if key and c and len(out) < MAX_CUSTOM * 2:
+            out[key] = c
+    return out
+
+
+def missing(data):
+    """Props the script asks for that neither the library nor its own custom_props have: {slug: (name, where used)}."""
+    have, out = clean_custom(data.get("custom_props")), {}
+    for sc in data.get("scenes") or []:
+        if not isinstance(sc, dict):
+            continue
+        use = [(sc.get("prop"), sc.get("caption") or sc.get("narration"))]
+        use += [(i.get("prop"), i.get("text")) for i in (sc.get("items") if isinstance(sc.get("items"), list) else [])
+                if isinstance(i, dict)]
+        for name, where in use:
+            name = re.sub(r"\s+", " ", re.sub(r"[^\w ,'-]|_", " ", str(name or ""))).strip()[:60]
+            key = slug(name)
+            if key and not _known(name) and key not in have and key not in out and len(out) < MAX_CUSTOM:
+                out[key] = (name, re.sub(r"\s+", " ", str(where or "")).replace("*", "")[:80])
+    return out
+
+
+DRAW_PROMPT = """You draw small clean illustrations as SVG path data for an animated video about: {title}
+Draw each of these things so a viewer recognises it in one second, even at the size of a thumbnail:
+{wanted}
+
+FLAT DRAWING ("parts"): 4-12 paths in a 100x100 box (y points down), listed back to front. Style: bold, simple,
+geometric, chunky; filled closed shapes with an outline; no hairline details, no text or letters, no logos.
+Fill most of the box (about 8 to 92). Get the typical silhouette and proportions right first, then add the 2-4
+details that make it unmistakable.
+- "d": absolute commands only (M L H V C S Q T A Z), every number between 0 and 100; end filled shapes with Z.
+- "f": fill colour, one letter: a b c = the video style's main / second / white colour; g leaf green, w wood brown,
+  u blue, r red, y yellow, o orange, p pink, m grey, k dark grey, n cream/skin. Use the thing's natural colours.
+  Leave "f" out for a line.
+- "w": line weight 0.6-1.8 (1 is normal).
+{solids}
+Example: {{"props": {{"traffic light": {{"parts": [{{"d": "M46 70 L54 70 L54 96 L46 96 Z", "f": "m"}},
+ {{"d": "M30 6 L70 6 L70 72 L30 72 Z", "f": "k"}}, {{"d": "M41 18 A9 9 0 1 0 59 18 A9 9 0 1 0 41 18 Z", "f": "r"}},
+ {{"d": "M41 39 A9 9 0 1 0 59 39 A9 9 0 1 0 41 39 Z", "f": "y"}}, {{"d": "M41 60 A9 9 0 1 0 59 60 A9 9 0 1 0 41 60 Z", "f": "g"}}]{example}}}}}}}
+Answer ONLY with that JSON, the names spelled exactly as in the list."""
+SOLIDS_RULE = """3D MODEL ("solids"): the same thing again built from 6-30 simple low-poly solids, as in a toy diorama. Ground is
+y 0 (y points up), it stands centred on x 0 / z 0, about 3 wide, 3 high and 1.5 deep; the camera looks from +z.
+- "shape": box | cyl (upright cylinder) | cone (point up) | ball | pyr (4-sided pyramid) | prism (roof, ridge along z)
+  | ring (faces the camera); "size": [width, height, depth] = its bounding box before turning; "pos": [x, y, z] = its
+  CENTRE (a box of height 1 on the ground has y 0.5); "rot": [x, y, z] degrees (optional); "color": a letter as above
+  or "#rrggbb". Parts must touch each other: nothing floats.
+"""
+SOLIDS_EXAMPLE = """,
+ "solids": [{"shape": "cyl", "size": [0.2, 1.4, 0.2], "pos": [0, 0.7, 0], "color": "m"}, {"shape": "box", "size": [0.8, 1.7, 0.5], "pos": [0, 2.2, 0], "color": "k"}, {"shape": "ball", "size": [0.4, 0.4, 0.2], "pos": [0, 2.7, 0.25], "color": "r"}]"""
+
+
+def draw_missing(cfg, data, kit=None):
+    """Let the AI draw the props the library does not have. -> the script with them in "custom_props".
+    Never raises: a prop that could not be drawn falls back to the nearest library prop in clean()."""
+    if not isinstance(data, dict):
+        return data
+    want = missing(data)
+    if not want or not cfg.get("create_custom_props", True):
+        return data
+    from ..ai import ai_name, chat
+    from ..common import log, progress
+    kit = kit if kit in KITS else data.get("kit")
+    names = ", ".join(n for n, _ in want.values())
+    progress(f"drawing {len(want)} new prop{'s' if len(want) > 1 else ''}", names, actor=ai_name(cfg["llm_model"]))
+    solid = kit == "lowpoly"
+    prompt = DRAW_PROMPT.format(title=str(data.get("title") or "")[:120],
+                                wanted="\n".join(f'- "{n}"' + (f" (shown with: {w})" if w else "") for n, w in want.values()),
+                                solids=SOLIDS_RULE if solid else "", example=SOLIDS_EXAMPLE if solid else "")
+    try:
+        m = re.search(r"\{.*\}", chat(cfg["llm_model"], prompt) or "", re.S)
+        got = json.loads(m.group(0)) if m else {}
+        new = {k: v for k, v in clean_custom(got.get("props") if isinstance(got.get("props"), dict) else got).items() if k in want}
+    except Exception as e:  # noqa: BLE001  (no AI, no net, bad JSON: the video is still made)
+        log.warning("could not draw the new props (%s): %s", names, e)
+        new = {}
+    left = [n for k, (n, _) in want.items() if k not in new]
+    if left:
+        log.warning("no usable drawing for: %s (the nearest library prop is used)", ", ".join(left))
+    return {**data, "custom_props": {**clean_custom(data.get("custom_props")), **new}}
 
 
 # ------------------------------------------------------------------ AI prompt
@@ -114,8 +298,14 @@ SCENE TYPES (pick per scene):
           (value is a plain number; the narration says the number).
 - "journey": 3-4 "items" = steps of a process/path in order (max 5 words each + a prop), said in order.
 - "outro": call to action, prop "bell" or "heart".
-PROPS (use only these names; pick the one that literally shows the thing, e.g. money -> coin, school -> graduate,
-a city -> city, a festival -> lantern; if nothing fits, the closest idea): {props}
+PROPS: every "prop" must literally SHOW what that scene or item talks about. Use a name from this library when one
+is exactly the thing: {props}
+When none is exactly the thing, do NOT take something loosely similar (a flower is not bamboo, a plane is not an
+airport roof): write what to draw instead as a short English noun phrase for one concrete object, e.g. "snake boat",
+"clay oven", "stilt house". It is then drawn specially, small and flat, so it must be a whole thing with an outline
+anyone knows: never a surface, a texture, an inside view or a part of a building (no "ceiling", "wall", "pillar"; for a
+bamboo ceiling take the library's bamboo). The opening scene shows the story's main subject itself. At most {max_custom} such names per video, only for things
+the story is really about; no real people, brands or logos. Always in English, whatever the narration language.
 "caption" is the on-screen headline, max 6 words; put *stars* around the ONE key word, e.g. "Why is the *ocean* salty?".
 {camera_rule}
 Answer ONLY with JSON:
@@ -158,7 +348,7 @@ def build_prompt(topic, lang, kit, seconds, notes="", trends_prompt=None, trend_
                    if kit in ("lowpoly", "auto", None, "") else 'Leave "camera" out.')
     extra = f"EXTRA WISHES from the creator: {notes.strip()}\n" if notes and notes.strip() else ""
     return PROMPT.format(topic=trends_prompt or topic, lang=LANGS.get(lang, LANGS["en"]), seconds=seconds,
-                         scenes=scenes, words=words, kit_rule=kit_rule, extra=extra, props=", ".join(PROPS),
+                         scenes=scenes, words=words, kit_rule=kit_rule, extra=extra, props=", ".join(PROPS), max_custom=MAX_CUSTOM,
                          camera_rule=camera_rule, kit_field=kit_field, trend_fields=trend_fields, palette_hint=pal, categories=CATEGORY_HINT)
 
 
@@ -187,7 +377,8 @@ def write(cfg, topic, lang="en", kit="auto", seconds=30, notes="", trends=None):
             if not m:
                 raise ValueError("no JSON in the answer")
             raw = json.loads(m.group(0))
-            data = clean(raw, kit)
+            clean(raw, kit)  # unusable script: ask again before drawing anything
+            data = clean(draw_missing(cfg, raw, kit), kit)
             if trends and raw.get("trend"):
                 data.update(trend=str(raw["trend"])[:200], trend_why=str(raw.get("trend_why") or "")[:200],
                             trend_tag=str(raw.get("trend_tag") or "")[:40])
@@ -216,7 +407,7 @@ def _hint_hit(text):
     return prop("", text) != "star"
 
 
-def _items(raw, lo, hi, default_prop):
+def _items(raw, lo, hi, default_prop, custom=()):
     out = []
     for it in raw if isinstance(raw, list) else []:
         if isinstance(it, str):
@@ -225,12 +416,12 @@ def _items(raw, lo, hi, default_prop):
             continue
         text = re.sub(r"\s+", " ", str(it.get("text") or it.get("label") or "")).replace("*", "").strip()[:60]
         if text:
-            out.append({"text": text, "prop": prop(it.get("prop"), text) if it.get("prop") or _hint_hit(text)
+            out.append({"text": text, "prop": prop(it.get("prop"), text, custom) if it.get("prop") or _hint_hit(text)
                         else default_prop})
     return out[:hi] if len(out) >= lo else None
 
 
-def clean_scene(sc, i, n, kit):
+def clean_scene(sc, i, n, kit, custom=()):
     """One scene -> safe scene, or None when it has nothing to say. Odd fields fall back to defaults."""
     if not isinstance(sc, dict):
         return None
@@ -240,10 +431,10 @@ def clean_scene(sc, i, n, kit):
     typ = sc.get("type") if sc.get("type") in TYPES else ("title" if i == 0 else "outro" if i == n - 1 else "focus")
     out = {"type": typ, "caption": re.sub(r"\s+", " ", str(sc.get("caption") or "")).strip()[:70],
            "narration": nar[:500],
-           "prop": prop(sc.get("prop") or ("bell" if typ == "outro" else ""), f'{sc.get("caption") or ""} {nar}')}
+           "prop": prop(sc.get("prop") or ("bell" if typ == "outro" else ""), f'{sc.get("caption") or ""} {nar}', custom)}
     if typ in ("list", "compare", "journey"):
         lo, hi = {"list": (2, 4), "compare": (2, 2), "journey": (2, 4)}[typ]
-        items = _items(sc.get("items"), lo, hi, out["prop"])
+        items = _items(sc.get("items"), lo, hi, out["prop"], custom)
         if items:
             out["items"] = items
         else:
@@ -271,7 +462,8 @@ def clean(data, kit="auto"):
     if not isinstance(data, dict):
         raise ValueError("the script must be a JSON object")
     raw = [s for s in (data.get("scenes") or []) if isinstance(s, dict)][:12]
-    scenes = [c for c in (clean_scene(s, i, len(raw), kit) for i, s in enumerate(raw)) if c]
+    custom = clean_custom(data.get("custom_props"))
+    scenes = [c for c in (clean_scene(s, i, len(raw), kit, custom) for i, s in enumerate(raw)) if c]
     if not scenes:
         raise ValueError("the script has no scenes with narration")
     k = kit if kit in KITS else (data.get("kit") if data.get("kit") in KITS else "glow")
@@ -284,6 +476,9 @@ def clean(data, kit="auto"):
     search = [str(t).strip()[:60] for t in (data.get("tags") or []) if str(t).strip()][:15]
     if search:
         keep["tags"] = search
+    used = {p for s in scenes for p in [s["prop"], *(i["prop"] for i in s.get("items", []))]}
+    if used & set(custom):
+        keep["custom_props"] = {k: v for k, v in custom.items() if k in used}
     title = str(data.get("title") or scenes[0]["caption"].replace("*", "") or "Short").strip()[:100]
     return {**keep, "kit": k, "palette": pal, "title": title,
             "description": str(data.get("description") or "").strip()[:1500],
@@ -343,12 +538,24 @@ def stills(video, out_dir: Path, sheet_n=6):
 CHECK_PROMPT = """You are the quality check for an automatically rendered YouTube Short (9:16, animated).
 Look at these frames from it (start, middle, end) with your Read tool:
 {files}
-Report real visual problems only: empty or black frames, text cut off at the edges, text overlapping other
-text, unreadable captions, broken or missing graphics. Answer ONLY with JSON:
+{expect}Report real visual problems only: empty or black frames, text cut off at the edges, text overlapping other
+text, unreadable captions, broken or missing graphics, a picture that clearly shows a different thing than the
+scene is about. Answer ONLY with JSON:
 {{"ok": true, "problems": ["...max 12 words each..."]}}"""
 
 
-def check(cfg, paths):
+def expected(spec, video_seconds=0):
+    """What the start / middle / end still should show (for the AI check), from the timed spec."""
+    out, dur = [], video_seconds or spec.get("duration") or 0
+    for name, t in zip(("start", "middle", "end"), (min(1.2, dur * .1), dur * .5, max(0, dur - 1.6))):
+        sc = next((s for s in spec["scenes"] if s["start"] <= t < s["end"]), spec["scenes"][-1])
+        props = [i["prop"] for i in sc.get("items", [])] or [sc.get("prop") or ""]
+        out.append(f'{name}: "{sc.get("caption", "").replace("*", "")}", pictures: '
+                   + ", ".join(re.sub("^x_", "", p).replace("_", " ") for p in props) + " (list items appear one by one)")
+    return out
+
+
+def check(cfg, paths, expect=None):
     """Let the AI look at the stills when it can see images (Claude Code CLI with its Read tool).
     -> {"ok": bool, "problems": [...], "by": name} or None (no image-capable AI / it failed). Never raises."""
     from ..ai import ai_name
@@ -364,7 +571,8 @@ def check(cfg, paths):
     try:
         r = subprocess.run([exe, "-p", "--output-format", "text", "--allowedTools", "Read",
                             "--add-dir", str(Path(paths[0]).parent)],
-                           input=CHECK_PROMPT.format(files="\n".join(paths)), capture_output=True, text=True,
+                           input=CHECK_PROMPT.format(files="\n".join(paths), expect="They should show:\n" + "\n".join(expect)
+                                                     + "\n" if expect else ""), capture_output=True, text=True,
                            encoding="utf-8", timeout=300)
         m = re.search(r"\{.*\}", r.stdout or "", re.S)
         if r.returncode != 0 or not m:

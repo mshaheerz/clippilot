@@ -42,7 +42,7 @@ class SpecTests(unittest.TestCase):
         self.assertIn("*ocean*", s["scenes"][0]["caption"])  # the headline keeps its emphasis
         items = s["scenes"][1]["items"]
         self.assertEqual(len(items), 4)                      # list capped at 4
-        self.assertEqual(items[2]["prop"], "mountain")      # made-up prop -> a prop from the item's words
+        self.assertEqual(items[2]["prop"], "volcano")       # made-up prop -> a prop from the item's words
         self.assertEqual(items[3]["prop"], s["scenes"][1]["prop"])  # no prop -> the scene's prop
         self.assertEqual(s["scenes"][3]["stat"]["value"], 35000)
         self.assertNotIn("camera", s["scenes"][-1])         # camera only for the 3D kit
@@ -81,10 +81,64 @@ class SpecTests(unittest.TestCase):
         self.assertIn('{"trend": "x", "palette"', p)
 
     def test_write_retries_then_cleans(self):
-        answers = iter(["no json here", json.dumps(RAW)])
+        answers = iter(["no json here", json.dumps(RAW), "no drawing"])
         with mock.patch("clipper.ai.chat", side_effect=lambda m, p: next(answers)):
             s = stylekit.write({"llm_model": "claude-code"}, "ocean", "en", "glow", 25)
         self.assertEqual(s["kit"], "glow")
+
+    def test_library_shows_the_thing_itself(self):
+        for word, want in (("bamboo", "bamboo"), ("Airport", "airport"), ("airports", "airport"), ("bus", "bus"),
+                           ("elephants", "elephant"), ("control tower", "controltower"), ("farm", "tractor")):
+            self.assertEqual(stylekit.prop(word), want)
+        self.assertGreater(len(stylekit.PROPS), 250)
+        self.assertEqual(len(stylekit.PROPS), len(set(stylekit.PROPS)))
+        self.assertFalse([a for a, b in stylekit.PROP_ALIAS.items() if b not in stylekit.PROPS])
+
+
+class DrawnPropTests(unittest.TestCase):
+    GOOD = {"parts": [{"d": "M10 80 Q50 95 90 80 L80 60 L20 60 Z", "f": "w"}, {"d": "M50 60 L50 10", "w": 9}]}
+    SCRIPT = {"kit": "lowpoly", "title": "Race", "scenes": [
+        {"type": "title", "caption": "Race", "narration": "A boat race.", "prop": "Snake boat"},
+        {"type": "list", "narration": "Rowers and drums.", "items": [{"text": "Rowers", "prop": "paddle"},
+                                                                     {"text": "Drums", "prop": "drum"}]}]}
+
+    def test_only_checked_shapes_pass(self):
+        ok = stylekit.clean_drawing({**self.GOOD, "evil": "x", "solids": [
+            {"shape": "box", "size": [1, 99, 1], "pos": [0, .5, 0], "color": "w", "onload": "x"},
+            {"shape": "exec", "size": [1, 1, 1], "pos": [0, 1, 0], "color": "url(http://x)"},
+            {"shape": "ball", "size": [1, 1, 1], "pos": [0, 2, 0], "color": "#ff0000"}, {"shape": "box", "size": "big"}]})
+        self.assertEqual(set(ok), {"parts", "solids"})
+        self.assertEqual(ok["parts"][1]["w"], 2.2)                 # clamped
+        self.assertEqual(ok["solids"][0]["size"][1], 3.6)
+        self.assertEqual((ok["solids"][1]["shape"], ok["solids"][1]["color"]), ("box", "a"))
+        self.assertEqual(len(ok["solids"]), 3)                     # the broken one is gone
+        self.assertEqual(set(ok["solids"][0]), {"shape", "size", "pos", "rot", "color"})
+        for d in ("alert(1)", "M0 0 L50", "M0 0 L9999 5 Z", "m0 0 l5 5", "M0 0 L1e9 4", '"><script>', "", None, 5, "M5 5 Z9"):
+            self.assertIsNone(stylekit._path(d), d)
+        self.assertIsNone(stylekit.clean_drawing({"parts": [{"d": "M50 50 L52 52 L50 52 Z", "f": "a"}]}))  # a speck
+        self.assertIsNone(stylekit.clean_drawing("nope"))
+
+    def test_missing_props_are_drawn_and_kept(self):
+        self.assertEqual(set(stylekit.missing(self.SCRIPT)), {"x_snake_boat", "x_paddle"})
+        answer = json.dumps({"props": {"Snake boat": self.GOOD, "paddle": {"parts": []}, "extra": self.GOOD}})
+        with mock.patch("clipper.ai.chat", return_value=answer) as chat:
+            raw = stylekit.draw_missing({"llm_model": "claude-code"}, self.SCRIPT)
+            self.assertIn("solids", chat.call_args[0][1])          # the 3D kit also asks for a model
+            s = stylekit.clean(raw, "lowpoly")
+            again = stylekit.clean(stylekit.draw_missing({"llm_model": "claude-code"}, s), "lowpoly")
+            self.assertEqual(chat.call_count, 1)                   # nothing left to draw the second time
+        self.assertEqual(s["scenes"][0]["prop"], "x_snake_boat")
+        self.assertEqual(list(s["custom_props"]), ["x_snake_boat"])
+        self.assertEqual(again["custom_props"], s["custom_props"])
+
+    def test_failed_drawing_falls_back(self):
+        with mock.patch("clipper.ai.chat", side_effect=RuntimeError("no net")):
+            s = stylekit.clean(stylekit.draw_missing({"llm_model": "claude-code"}, self.SCRIPT), "lowpoly")
+        self.assertEqual(s["scenes"][0]["prop"], "boat")
+        self.assertNotIn("custom_props", s)
+        with mock.patch("clipper.ai.chat") as chat:
+            stylekit.draw_missing({"llm_model": "claude-code", "create_custom_props": False}, self.SCRIPT)
+            chat.assert_not_called()
 
 
 class PipelineTests(unittest.TestCase):
@@ -122,7 +176,7 @@ class KitPageTests(unittest.TestCase):
             self.skipTest("playwright not installed")
         s = stylekit.clean(RAW, "glow")
         scenes = s["scenes"] + [{"type": "journey", "caption": "Steps", "narration": "Rain falls then rivers flow.",
-                                 "prop": "rain", "items": [{"text": "Rain falls", "prop": "rain"},
+                                 "prop": "rain", "items": [{"text": "Rain falls", "prop": "x_snake_boat"},
                                                            {"text": "Rivers flow", "prop": "river"}]}]
         t, timed = 0.0, []
         for sc in scenes:
@@ -131,7 +185,9 @@ class KitPageTests(unittest.TestCase):
             t += 2.5
         times = [sc["start"] + 2 for sc in timed]
         for kit in stylekit.KITS:
-            spec = {"kit": kit, "palette": "", "duration": t, "scenes": timed, "lang": "en", "title": "test"}
+            spec = {"kit": kit, "palette": "", "duration": t, "scenes": timed, "lang": "en", "title": "test",
+                    "custom_props": {"x_snake_boat": {**DrawnPropTests.GOOD, "solids": [
+                        {"shape": "ball", "size": [3, 1, 1], "pos": [0, .5, 0], "rot": [0, 0, 0], "color": "w"}]}}}
             engine, args, _ = stylekit.render_args(kit)
             with tempfile.TemporaryDirectory() as d:
                 try:

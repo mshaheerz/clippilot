@@ -51,7 +51,7 @@ function icon(x, name, cx, cy, size, k = 1, id = 1, rot = 0) {
     const kk = clamp(k * parts.length * 1.1 - i);
     if (kk <= 0) return;
     const info = pathInfo(pt.d);
-    if (pt.f) { x.save(); x.translate(3.5, 4); x.globalAlpha *= clamp(kk * 2 - 1); x.fillStyle = pt.f === "a" ? P.a : pt.f === "b" ? P.b : P.c; x.fill(info.p2d); x.restore(); }
+    if (pt.f) { x.save(); x.translate(3.5, 4); x.globalAlpha *= clamp(kk * 2 - 1); x.fillStyle = pt.f === "a" ? P.a : pt.f === "b" ? P.b : NATURAL[pt.f] || P.c; x.fill(info.p2d); x.restore(); }
     if (pt.s !== false) info.polys.forEach((poly, pi) => line(x, poly.filter((_, q) => q % 3 === 0 || q === poly.length - 1), clamp(size / 32, 5, 10) * (pt.w || 1) / s, id * 13 + i * 5 + pi, kk, P.ink, 1.8 / s));
   });
   x.restore();
@@ -220,7 +220,7 @@ const DRAW = {
   stat(x, sc, lt, dur, t) {
     ground(x);
     const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.4), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
-    const txt = `${st.prefix || ""}${(v * k).toFixed(dec).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${st.suffix || ""}`;
+    const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`;
     const pk = outBack(lt / .5);
     figure(x, 540, GROUND, 1.1, "hold", t, { mouth: "grin", id: 7, hold: (l, r) => {
       const cx = (l[0] + r[0]) / 2, top = Math.min(l[1], r[1]) - 300 * pk, w = 760, h = 300;

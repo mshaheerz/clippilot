@@ -105,6 +105,8 @@ def build(cfg, s, job, wd: Path):
             "subtitles": True, "progress_bar": False, "lang": lang}
     if stylekit.is_kit_script(s):
         spec.update(kit=s["kit"], palette=s.get("palette") or "", title=s.get("title") or "")
+        if s.get("custom_props"):
+            spec["custom_props"] = s["custom_props"]
     return spec, audio
 
 
@@ -138,7 +140,7 @@ def render_video(cfg, s, job):
         if kit:  # quality gate: 3 stills + contact sheet, and an AI look when it can see images
             try:
                 gate = stylekit.stills(out, OUT / "stills")
-                gate["check"] = stylekit.check(cfg, gate["stills"])
+                gate["check"] = stylekit.check(cfg, gate["stills"], stylekit.expected(spec))
                 if gate["check"] and not gate["check"]["ok"]:
                     log.warning("frame check found problems in %s: %s", out.name, "; ".join(gate["check"]["problems"]))
             except (OSError, subprocess.SubprocessError) as e:
@@ -176,7 +178,10 @@ def run_job(job_file, no_upload=False):
             return 0
     if s is None:
         raw = job.get("script") or load_draft().get("script") or {}
-        s = stylekit.clean(raw, raw.get("kit")) if stylekit.is_kit_script(raw) else script.clean(raw, job.get("style", "mix"))
+        if stylekit.is_kit_script(raw):  # a prop name typed in "Edit as JSON" may need drawing too
+            s = stylekit.clean(stylekit.draw_missing(cfg, raw, raw["kit"]), raw["kit"])
+        else:
+            s = script.clean(raw, job.get("style", "mix"))
     meta = render_video(cfg, s, job)
     if job.get("upload") and not no_upload:
         from ..common import db

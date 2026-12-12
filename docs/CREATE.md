@@ -100,10 +100,14 @@ keeps the four looks above.
 
 The AI only fills a small spec: per scene a **type** (title, focus, list, compare, stat, journey, outro),
 a headline (one `*key*` word is highlighted), the narration, a **prop** from the shared library
-(`clipper/create/kits/icons.js`: 67 props such as drop, bee, salt, brain, coin, rocket, pin, planet, city,
-lantern, trophy, dog…, about 190 word aliases; a made-up name is matched from its words or the item text;
-3D models for the nature ones in Low-Poly) and, for lists / A vs B / steps / numbers, its items or number. ClipPilot checks it and
+(`clipper/create/kits/icons.js` + `props.js`: 265 props such as bamboo, airport, plane, train, elephant, temple,
+coconut, phone, trophy…, about 450 word aliases; about 110 of them have a real 3D model in Low-Poly, `lowpoly/models.js`) and, for lists / A vs B / steps / numbers, its items or number. ClipPilot checks it and
 replaces anything odd with safe defaults. List items and steps appear when the voice says them.
+
+**Pictures the library does not have.** When the story needs something else (a pangolin, a snake boat), Claude draws
+it: one more AI call per video, up to 6 pictures, in the same style and colours as the library. The drawing is
+plain data (shapes and colours), checked number by number, never run as code; if it does not work out, the closest
+library picture is used. Turn it off with `create_custom_props: false` in `config.yaml`.
 
 After a kit video is drawn, 3 stills (start, middle, end) and a 6-frame contact sheet are saved in
 `output/stills/`; when `llm_model` is the Claude Code CLI, Claude looks at the stills and the result is

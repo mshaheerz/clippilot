@@ -112,6 +112,7 @@ platforms:
 #   or an AI Gateway model id like anthropic/claude-sonnet-5.5 (key in .env)
 llm_model: claude-code
 create_ai_check: true          # Create style kits: Claude (claude-code only) looks at 3 stills of each new video
+create_custom_props: true      # Create style kits: the AI draws a picture when the library has none that fits
 whisper_model: base            # tiny | base | small | medium (bigger = better, slower)
 reframe: auto                  # auto = follow the speaker's face in 9:16 (face-cam over gameplay for streams);
                                # no reliable face (gameplay, screen, text) keeps the blurred frame | blur = always blurred frame

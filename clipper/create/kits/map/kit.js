@@ -279,7 +279,7 @@ function overlay(x, sc, i, lt, dur, t) {
     for (let q = 0; q < 3; q++) ring(x, scr[0][0], scr[0][1], big(pts[0], 140 + q * 120) * ease(area), P.route, .8 - q * .22, 6 - q);
     x.save(); x.globalAlpha = .18 * area; x.fillStyle = P.route; x.beginPath(); x.ellipse(scr[0][0], scr[0][1], big(pts[0], 380) * ease(area), big(pts[0], 380) * ease(area) * Math.sin(CAM.EL), 0, 0, Math.PI * 2); x.fill(); x.restore();
     pin(x, scr[0][0], scr[0][1], big(pts[0], 130), (lt - .1) / .5, sc.prop, t);
-    const txt = `${st.prefix || ""}${(v * k).toFixed(dec).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${st.suffix || ""}`;
+    const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`;
     const fit = fitText(x, txt, 900, 1, 220, 90, BOLD, "900"), pk = outBack(lt / .5);
     x.save(); x.translate(W / 2, 640); x.scale(pk, pk); setFont(x, fit.px, BOLD, "900"); x.textAlign = "center"; x.textBaseline = "middle";
     x.shadowColor = "rgba(0,0,0,.4)"; x.shadowBlur = 30; x.shadowOffsetY = 10; x.lineJoin = "round"; x.strokeStyle = "#141826"; x.lineWidth = 18; x.strokeText(txt, 0, 0); x.shadowColor = "transparent";

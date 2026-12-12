@@ -12,7 +12,8 @@ const HEAD_FONT = '"Arial Black","Segoe UI Black","Nirmala UI",' + FONT_UI;
 const BODY_FONT = '"Bahnschrift","Segoe UI","Nirmala UI",' + FONT_UI;
 let P = GLOW_PALETTES.cyber, PARTS = [];
 
-function slot(k, i = 0) { return k === "a" ? P.a : k === "b" ? P.b : k === "c" ? P.c : [P.a, P.b, P.c][i % 3]; }
+const NEON = { g: "#4dff88", w: "#ffb066", u: "#4fc3ff", r: "#ff5a5a", y: "#ffe14a", o: "#ff9d3a", p: "#ff86c0", m: "#b8c8e8", k: "#8fa2d8", n: "#ffd9ae" };  /* the natural slots, bright enough to glow */
+function slot(k, i = 0) { return k === "a" ? P.a : k === "b" ? P.b : k === "c" ? P.c : NEON[k] || [P.a, P.b, P.c][i % 3]; }
 
 /* ------------------------------------------------------------------ background */
 function background(x, t) {
@@ -45,7 +46,7 @@ function glowIcon(x, name, cx, cy, size, k = 1, tint = null, glow = 1) {
   const parts = ICONS[iconName(name)], s = size / 100;
   x.save(); x.translate(cx - size / 2, cy - size / 2); x.scale(s, s); x.lineCap = "round"; x.lineJoin = "round";
   parts.forEach((pt, i) => {
-    const info = pathInfo(pt.d), c = tint || slot(pt.f || "a", i), kk = clamp(k * 1.25 - i * .25 / parts.length);
+    const info = pathInfo(pt.d), c = NEON[pt.f] || tint || slot(pt.f || "a", i), kk = clamp(k * 1.25 - i * .25 / parts.length);
     if (kk <= 0) return;
     if (pt.f && kk > .5) {
       const fk = clamp((kk - .5) * 2);
@@ -170,7 +171,7 @@ const DRAW = {
   },
   stat(x, sc, lt, dur, t) {
     const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.3);
-    const dec = Math.abs(v) < 10 && v % 1 ? 1 : 0, shown = (v * k).toFixed(dec).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    const dec = Math.abs(v) < 10 && v % 1 ? 1 : 0, shown = numText(v * k, dec, v);
     const cy = 880, r = 330;
     x.save(); x.lineCap = "round";
     x.strokeStyle = rgba(P.a, .15); x.lineWidth = 26; x.beginPath(); x.arc(W / 2, cy, r, 0, Math.PI * 2); x.stroke();

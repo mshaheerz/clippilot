@@ -3,7 +3,8 @@
    Python injects the scene spec with loadSpec(spec), then asks for frames with renderFrames(t0, n, dt, q)
    (JPEG data URLs) or seek(t) (draw only). The kit supplies KIT = {load(spec), draw(ctx, t)}.
    Spec: {kit, palette, duration, lang, scenes: [{type, caption, narration, start, end, speech_end,
-          words: [{t, text}], prop, items: [{text, prop}], stat: {value, prefix, suffix, label}, camera, mood}]} */
+          words: [{t, text}], prop, items: [{text, prop}], stat: {value, prefix, suffix, label}, camera, mood}],
+          custom_props: {x_name: {parts, solids}} (props the AI drew for this video, see props.js)} */
 "use strict";
 const W = 1080, H = 1920;
 const FONT_UI = '"Segoe UI","Nirmala UI","Noto Sans Malayalam","Noto Sans","DejaVu Sans",Arial,sans-serif';
@@ -53,6 +54,9 @@ function itemTimes(sc) {
   });
   return out;
 }
+
+/* a counting number; commas only from 10,000 up, so that a year reads 2023 and not 2,023 */
+function numText(x, dec, v) { const s = x.toFixed(dec); return Math.abs(v) < 10000 ? s : s.replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
 
 /* phrases of up to 3 words (or to a comma / full stop) for the kinetic captions */
 function captionGroups(ws, max = 3) {
@@ -184,7 +188,7 @@ let OUT = null, OX = null;
 function setupKit(kit) {
   OUT = document.getElementById("c"); OX = OUT.getContext("2d");
   window.loadSpec = async spec => {
-    S = spec;
+    S = spec; registerCustom(spec);
     S.scenes.forEach(sc => { sc.words = sc.words || []; sc.items = sc.items || []; sc._groups = captionGroups(sc.words); sc._times = itemTimes(sc); });
     try { await document.fonts.ready; } catch (e) { /* no fonts api */ }
     if (kit.load) await kit.load(spec);
