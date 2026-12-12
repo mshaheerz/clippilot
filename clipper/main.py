@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, re, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging, cuts, reframe, thumbpick
+from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging, cuts, reframe, thumbpick, ytfetch
 
 # Load every module of the run now (uploaders included), not hours later when posting: a long
 # run must use one consistent version of the code even if files are updated meanwhile.
@@ -31,15 +31,20 @@ class Skip(Exception):
     """A link that can't be clipped (blocked channel, already used, ...): the message says why."""
 
 
+class Later(Skip):
+    """The link is fine but can't be read right now (YouTube refused, no network): a queued link stays."""
+
+
 def video_from_url(url, cfg, used=()):
     """A pasted / queued link -> the candidate dict the run works on. Raises Skip with the reason
     when the channel is blocked, or a clip was already made from it and `used` lists it (the run
     passes nothing here: a video clipped before is cut again at a DIFFERENT moment, see cuts.py)."""
     import yt_dlp
     try:
-        info = yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}).extract_info(url, download=False)
+        y = yt_dlp.YoutubeDL({**ytfetch.PAUSE, "quiet": True, "no_warnings": True})
+        info = ytfetch.call(lambda: y.extract_info(url, download=False))
     except Exception as e:  # noqa: BLE001
-        raise Skip(f"couldn't read the link ({str(e).splitlines()[0][:160]})") from None
+        raise (Later if ytfetch.is_temporary(e) else Skip)(f"couldn't read the link ({str(e).splitlines()[0][:160]})") from None
     if info.get("_type") == "playlist" or not info.get("id"):
         raise Skip("that link is a playlist or channel, not one video")
     hit = blocklist.match(info, cfg.get("blocked_channels"))
@@ -69,6 +74,9 @@ def _queued(cfg, used):
             v = video_from_url(item["url"], cfg, used)
             v["queue_id"] = item["id"]
             yield item, v, None
+        except Later as e:
+            log.info("queued link stays in the queue for the next run (%s): %s", e, item["url"])
+            progress("queued link kept for the next run: " + str(e), item["url"])
         except Skip as e:
             yield item, None, str(e)
 
@@ -131,13 +139,17 @@ def _run(args, con):
         single = len(vids) == 1
         yield from vids
 
-    made, tried = [], 0
+    made, tried, refused = [], 0, 0
     if sources is None:
         sources = from_queue_then_search()
     max_tries = 1 if args.video else max(1, int(cfg.get("max_videos_per_run", 6)))
     today = datetime.date.today().isoformat()
     for v in sources:
         if len(made) >= target:
+            break
+        if refused >= 2:  # two videos in a row, each after the waits: more tries only make it worse
+            log.error("YouTube keeps refusing downloads (bot check), stopping this run; try again in a few hours")
+            progress("stopped: YouTube keeps refusing downloads", "try again in a few hours")
             break
         queued = bool(v.get("queue_id"))
         if tried >= max_tries and not queued:  # your queued links never count against the limit
@@ -165,6 +177,7 @@ def _run(args, con):
         wd.mkdir(exist_ok=True)
         lang, used_sig = None, []
         found = -1  # moments Claude found (-1: never got that far)
+        later = None  # a failure that is not the video's fault: it stays usable for another run
         try:
             words, lang, windows, used_sig, notes, hype = _listen(cfg, v, wd)
             moments = ai.pick_moments(cfg, v, media.transcript_lines(words),
@@ -185,16 +198,15 @@ def _run(args, con):
             log.info("skip (spoken language is %s, allowed: %s)", e, cfg["languages"])
             moments = []
         except Exception as e:
-            log.exception("failed on %s: %s", v["id"], e)
+            if ytfetch.is_temporary(e):
+                later = e
+                log.error("failed on %s: %s", v["id"], e)
+            else:
+                log.exception("failed on %s: %s", v["id"], e)
             moments = []
-        if queued:  # tried once: it leaves the queue whatever happened (the log says why)
-            linkqueue.remove(item_id=v["queue_id"])
-        con.execute("insert or replace into sources values(?,?,?,?,?,?,?)",
-                    (key, v["title"], v["channel"], v["url"], v["license"], v["views"], now_iso()))
-        con.commit()
-        history.remember(key, v["channel"])  # second, append-only record of used videos
         if prev and not moments and found >= 0:
             _all_done(v, prev, False, found)
+        n_before = len(made)
         # one clip per source video keeps channel variety (and lowers reuse per creator)
         for m in moments[:target if (args.video or single) else 1]:
             if len(made) >= target:
@@ -222,7 +234,13 @@ def _run(args, con):
                 media.render_vertical(raw, ass, out, f"rendering clip {n} of {target} (9:16 + captions)",
                                       m["end"] - m["start"] + 2 * pad, cfg.get("reframe", "auto"), plan)
             except Exception as e:
-                log.exception("render failed: %s", e)
+                if ytfetch.is_temporary(e):
+                    later = e
+                    log.error("clip download failed: %s", e)
+                    if ytfetch.is_refusal(e):
+                        break
+                else:
+                    log.exception("render failed: %s", e)
                 continue
             desc = build_description(m, v)
             src = {k: val for k, val in v.items() if k != "previous_cuts"}
@@ -245,6 +263,19 @@ def _run(args, con):
             progress(f"clip {n} ready", f"{m['title']} | signals: {', '.join(m.get('signals') or [])}")
         if not args.keep:
             shutil.rmtree(wd, ignore_errors=True)
+        refused = refused + 1 if later and ytfetch.is_refusal(later) and len(made) == n_before else 0
+        if later and len(made) == n_before:
+            log.info("not marked as used, a later run can try it again: %s", v["title"])
+            progress("download failed: video kept for a later run", v["title"])
+            if refused and not queued:
+                tried -= 1  # a refused video doesn't use up one of the tries
+            continue
+        if queued:  # tried once: it leaves the queue whatever happened (the log says why)
+            linkqueue.remove(item_id=v["queue_id"])
+        con.execute("insert or replace into sources values(?,?,?,?,?,?,?)",
+                    (key, v["title"], v["channel"], v["url"], v["license"], v["views"], now_iso()))
+        con.commit()
+        history.remember(key, v["channel"])  # second, append-only record of used videos
 
     if not made:
         log.error("no clips produced")

@@ -80,9 +80,10 @@ def _kick_api_clips(ch, limit):
 def find(cfg, used_ids):
     """Candidates from allow-listed creators (same shape as discover's)."""
     import yt_dlp
+    from . import ytfetch
     per = int(cfg.get("creator_items", 8))
-    flat = yt_dlp.YoutubeDL({"quiet": True, "extract_flat": True, "playlistend": per})
-    full = yt_dlp.YoutubeDL({"quiet": True, "skip_download": True})
+    flat = yt_dlp.YoutubeDL({**ytfetch.PAUSE, "quiet": True, "extract_flat": True, "playlistend": per})
+    full = yt_dlp.YoutubeDL({**ytfetch.PAUSE, "quiet": True, "skip_download": True})
     max_s = cfg["max_video_minutes"] * 60
     out = []
     for c in entries(cfg):

@@ -9,7 +9,7 @@ Candidates are ranked by velocity: views per hour, boosted by like and comment r
 import datetime, re, sys, urllib.parse
 import yt_dlp
 from .common import log, progress
-from . import blocklist
+from . import blocklist, ytfetch
 
 # Ad / product-promotion signals. Title or tags: one hit skips the video. Description: sales
 # words are counted (a phone number / WhatsApp counts too, but only next to a sales word, since
@@ -185,7 +185,7 @@ def _skip(why, info, verdict, log_it=True):
 
 def _search(cfg, qs, seen, used_ids, blocked, label="searching YouTube"):
     """Run the searches; cheap filters on the result lists. Returns candidates (not yet checked)."""
-    flat = yt_dlp.YoutubeDL({"quiet": True, "extract_flat": True,
+    flat = yt_dlp.YoutubeDL({**ytfetch.PAUSE, "quiet": True, "extract_flat": True,
                              "playlistend": cfg.get("candidates_per_topic", 15)})
     cands = []
     for qi, (query, topic, kind, sp) in enumerate(qs, 1):
@@ -225,7 +225,7 @@ def _check(cfg, cands, scored, want, channel_counts, excludes, blocked):
     cc = bool(cfg.get("creative_commons_only", True))
     skip_ads = cfg.get("skip_promotional", True)
     max_ch, days = channel_limit(cfg)
-    full = yt_dlp.YoutubeDL({"quiet": True, "skip_download": True})
+    full = yt_dlp.YoutubeDL({**ytfetch.PAUSE, "quiet": True, "skip_download": True})
     cands = sorted(cands, key=lambda c: c["views"], reverse=True)
     top = cands[: int(cfg.get("max_details", 40))]
     for ci, c in enumerate(top, 1):
@@ -234,7 +234,11 @@ def _check(cfg, cands, scored, want, channel_counts, excludes, blocked):
         progress("checking the most viewed videos (license, language, keywords)",
                  f"{ci} of up to {len(top)}, {len(scored)} usable so far", ci / len(top) * 100, actor="yt-dlp")
         try:
-            info = full.extract_info(f"https://www.youtube.com/watch?v={c['id']}", download=False)
+            info = ytfetch.call(lambda: full.extract_info(f"https://www.youtube.com/watch?v={c['id']}",
+                                                          download=False))
+        except ytfetch.Refused as e:  # the next ones would be refused too: go on with what we have
+            log.warning("stopped checking videos: %s", e)
+            break
         except Exception as e:
             log.warning("details failed for %s: %s", c["id"], e)
             _skip("unavailable", {"id": c["id"]}, f"details failed ({str(e).splitlines()[0][:80]})", log_it=False)

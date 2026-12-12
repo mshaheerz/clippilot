@@ -97,7 +97,9 @@ videos (at your own risk)" for that one run: reposting someone else's video can 
 copyright strike.
 
 **YouTube download errors (`Sign in to confirm you're not a bot`, `HTTP Error 403`, `nsig`)**
-YouTube changes often. Each run updates yt-dlp automatically; also make sure Deno is installed
+The bot check usually means too many requests in a short time: ClipPilot waits and tries again (up to
+about 4 minutes), keeps the video for a later run, and stops after two refused videos. Leave a few hours
+before the next run. Otherwise: YouTube changes often. Each run updates yt-dlp automatically; also make sure Deno is installed
 (`deno --version`). If it keeps happening from a server or VPN, YouTube is blocking that address:
 run it from home.
 

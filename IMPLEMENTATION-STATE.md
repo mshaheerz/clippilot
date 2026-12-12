@@ -32,6 +32,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | Caption timing from the cut itself (Whisper re-run on the 30-60 s clip, falls back to the long transcript) + face-aware caption/hook placement (split: hook under the face-cam; track: captions below the chin, hook higher for tall heads) | working (new 12-11) | media.py `clip_words`, `caption_layout` |
 | Face framing 9:16 (`reframe: auto`): follows the speaker's face; stream face-cam -> split face-cam/gameplay; no-face clips and no-face stretches (>1.5 s) keep the blurred frame | working (new 12-10) | reframe.py (OpenCV YuNet, model in clipper/models, CPU ~2.5 s/clip) |
 | Clip cover/thumbnail: best frame of each clip (sharpness, exposure, colour, the clearest and most expressive face via YuNet, weighted toward the clip's hype peak) -> `output/<clip>.jpg` + `thumbnail` {t, score, parts, hype} in its json; panel cards use it (older clips: frame at 1.5 s); editor exports get the AI thumbnail or a picked frame; backfill `python -m clipper.thumbpick --all [--force]` | working (new 12-11; ~6-8 s/clip on CPU; all current clips backfilled) | thumbpick.py |
+| YouTube bot check / 429: 1 s between requests, 2 s between yt-dlp calls; needed downloads wait 60 s and 180 s and retry; after 2 refused videos in a row the run stops. A video whose download failed for a temporary reason (refused, 403, network) is not marked as used and a queued link stays queued | retry covered by tests (12-12); not yet seen against a real refusal | ytfetch.py, main.py |
 | Tags, hashtags, category | working | tagging.py |
 | Never reuse a video; max 2 clips/channel per 7 days; blocked channels; ad/promo skip | working | history.py, blocklist.py |
 | Per-video cut history: same link again -> next best moment, skip only when exhausted | working (new 12-10) | cuts.py, table `cuts` |
@@ -78,6 +79,8 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - PC has an AMD iGPU, no NVIDIA: no local AI video generation. Pexels paused new keys; HF inference not free.
 - Malayalam CC pool is small; Malayalam captions off (Whisper unreliable).
 - YouTube uploads stay private until the Google API audit.
+- YouTube bot check: if it lasts longer than the ~4 min of waits the run stops early; no cookies support (it can put the account at risk). Comments and the 144p copy are skipped, not retried. Searches take about a minute longer.
+- Find trending has no minimum views for allow-listed Kick clips (12-12: 6 tries spent on tiny ones).
 - Twitch VOD chat mostly unavailable; Kick clip listing often blocked by Cloudflare.
 - Instagram/Facebook/TikTok never run against live APIs.
 - Phone access: plain HTTP (fine at home; Tailscale encrypts the rest). Tailscale needs the app on PC + phone and the same login; the PC must be on.
@@ -117,3 +120,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-12: Create page: looping preview clip when hovering (phone: tapping) a Look option; restart the panel once to get it.
 - 2026-12-12: status bar stays visible at the top on every tab while scrolling.
 - 2026-12-12: Look row redesigned as picture cards that play in place; fix previews blinking on a panel that was not restarted after the update (its clips answered 404 and every hover retried).
+- 2026-12-12: YouTube bot check: slower requests, wait and retry (ytfetch.py), refused videos are no longer marked as used (3 of today put back); tests/test_ytfetch.py.

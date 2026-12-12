@@ -111,10 +111,12 @@ def from_chat(messages, duration, bucket=10):
 def fetch_comments(url, limit=200):
     """Top comments (by likes) with text + like_count, via yt-dlp. [] when unavailable."""
     import yt_dlp
-    opts = {"quiet": True, "skip_download": True, "getcomments": True,
+    from . import ytfetch
+    opts = {**ytfetch.PAUSE, "quiet": True, "skip_download": True, "getcomments": True,
             "extractor_args": {"youtube": {"max_comments": [str(limit), str(limit), "0", "0"],
                                            "comment_sort": ["top"]}}}
     try:
+        ytfetch.pace()
         with yt_dlp.YoutubeDL(opts) as y:
             info = y.extract_info(url, download=False)
         return [{"text": c.get("text"), "like_count": c.get("like_count")} for c in info.get("comments") or []]
@@ -126,9 +128,11 @@ def fetch_comments(url, limit=200):
 def fetch_chat(url, workdir: Path):
     """Live-chat replay (YouTube live_chat, Twitch rechat) -> [(seconds, text)]. [] when not available."""
     import yt_dlp
-    opts = {"quiet": True, "skip_download": True, "writesubtitles": True,
+    from . import ytfetch
+    opts = {**ytfetch.PAUSE, "quiet": True, "skip_download": True, "writesubtitles": True,
             "subtitleslangs": ["live_chat", "rechat"], "outtmpl": str(workdir / "chat.%(ext)s")}
     try:
+        ytfetch.pace()
         with yt_dlp.YoutubeDL(opts) as y:
             y.download([url])
     except Exception as e:  # noqa: BLE001

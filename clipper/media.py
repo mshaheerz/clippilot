@@ -2,6 +2,7 @@
 import os, subprocess
 from pathlib import Path
 import yt_dlp
+from . import ytfetch
 from .common import log, progress, ytdlp_hook
 
 _whisper = None
@@ -12,31 +13,37 @@ def _url(src):
     return src if "://" in str(src) else f"https://www.youtube.com/watch?v={src}"
 
 
+def _download(opts, src):
+    """A download the clip needs: waits and tries again when YouTube refuses (raises ytfetch.Refused)."""
+    def once():
+        with yt_dlp.YoutubeDL(opts) as y:
+            y.download([_url(src)])
+    ytfetch.call(once)
+
+
 def download_audio(src, workdir: Path, section=None, name="audio"):
     """Audio of a video (or only `section` = (start, end) seconds of it, for long streams)."""
     label = "downloading the audio" + (f" {_mmss(section[0])}-{_mmss(section[1])}" if section else "")
     # no separate audio stream (Kick, Twitch VODs): the smallest video WITH sound, not the 1080p one
-    opts = {"quiet": True, "format": "bestaudio/worst[acodec!=none][height>=144]/worst[acodec!=none]/best",
+    opts = {**ytfetch.PAUSE, "quiet": True, "format": "bestaudio/worst[acodec!=none][height>=144]/worst[acodec!=none]/best",
             "outtmpl": str(workdir / f"{name}.%(ext)s"),
             "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}],
             "progress_hooks": [ytdlp_hook(label)]}
     if section:
         progress(label, "only the part around the hype", actor="yt-dlp")
         opts["download_ranges"] = yt_dlp.utils.download_range_func(None, [section])
-    with yt_dlp.YoutubeDL(opts) as y:
-        y.download([_url(src)])
+    _download(opts, src)
     return workdir / f"{name}.m4a"
 
 
 def download_section(src, start, end, out: Path, label="downloading the clip"):
     # cut downloads go through ffmpeg, which reports no byte progress: announce the step here
     progress(label, f"{_mmss(start)}-{_mmss(end)} of the video", actor="yt-dlp")
-    opts = {"progress_hooks": [ytdlp_hook(label)],"quiet": True, "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
+    opts = {**ytfetch.PAUSE, "progress_hooks": [ytdlp_hook(label)], "quiet": True, "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
             "merge_output_format": "mp4", "outtmpl": str(out),
             "download_ranges": yt_dlp.utils.download_range_func(None, [(start, end)]),
             "force_keyframes_at_cuts": True}
-    with yt_dlp.YoutubeDL(opts) as y:
-        y.download([_url(src)])
+    _download(opts, src)
     if not out.exists():  # yt-dlp may add an extension
         for p in out.parent.glob(out.stem + "*"):
             if p.suffix in (".mp4", ".mkv", ".webm"):
@@ -47,10 +54,11 @@ def download_section(src, start, end, out: Path, label="downloading the clip"):
 def download_lowres(src, workdir: Path):
     """The smallest video-only stream (about 144p, a few MB) for counting scene cuts, or None."""
     label = "downloading a tiny 144p copy (scene cuts)"
-    opts = {"quiet": True, "no_warnings": True,
+    opts = {**ytfetch.PAUSE, "quiet": True, "no_warnings": True,
             "format": "worstvideo[height>=144][vcodec!=none]/worst[height>=144]/worstvideo/worst",
             "outtmpl": str(workdir / "lowres.%(ext)s"), "progress_hooks": [ytdlp_hook(label)]}
     try:
+        ytfetch.pace()
         with yt_dlp.YoutubeDL(opts) as y:
             y.download([_url(src)])
     except Exception as e:  # noqa: BLE001 - a bonus signal: never stop the clip for it
@@ -64,11 +72,10 @@ def download_small(src, workdir: Path):
     moments and cut the audio around them locally. Raises if it can't be downloaded."""
     label = "downloading a small copy of the stream (to find its best moments)"
     progress(label, "lowest quality with sound, analysed on this PC", actor="yt-dlp")
-    opts = {"quiet": True, "no_warnings": True,
+    opts = {**ytfetch.PAUSE, "quiet": True, "no_warnings": True,
             "format": "worst[acodec!=none][vcodec!=none][height>=144]/worst[acodec!=none]",
             "outtmpl": str(workdir / "small.%(ext)s"), "progress_hooks": [ytdlp_hook(label)]}
-    with yt_dlp.YoutubeDL(opts) as y:
-        y.download([_url(src)])
+    _download(opts, src)
     f = next((p for p in workdir.glob("small.*") if p.suffix in (".mp4", ".webm", ".mkv", ".ts")), None)
     if not f:
         raise RuntimeError("small copy not found after download")
