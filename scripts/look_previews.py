@@ -1,8 +1,9 @@
-"""Cut the short silent loops the Create page shows when you hover (or tap) a Look -> clipper/web/looks/<look>.mp4
+"""Cut the stills on the Create page's Look cards and the short silent loops they play -> clipper/web/looks/<look>.jpg, .mp4
 
     python scripts/look_previews.py [look ...]      (default: all; needs ffmpeg and the source Shorts in output/)
 
-New style kit: render one test Short, add a line to CUTS and run this with its name.
+New style kit: render one test Short, add a line to CUTS and run this with its name
+(and a time in STILLS when the first second is not the best picture).
 """
 import subprocess
 import sys
@@ -27,6 +28,21 @@ CUTS = {  # look: [(source video, start s, length s), ...] joined in this order
 CUTS["auto"] = [(KT + k + ".mp4", CUTS[k][-1][1] + 1.4, 0.9) for k in ("lowpoly", "glow", "sketch", "map", "pixel", "space", "stick")]
 CUTS["mix"] = [(PENCIL, 34.3, 1.8), (OCTOPUS, 26.5, 1.8), (PENCIL, 16.9, 1.8)]
 
+STILLS = {"lowpoly": 1.0, "glow": 5.3, "sketch": 5.4, "map": 5.2, "stick": 5.2, "motion": 4.6, "whiteboard": 4.6}  # s into the loop (others: 1.0)
+COLLAGE = {"auto": ("lowpoly", "glow", "map", "space"), "mix": ("illustrated", "motion", "whiteboard", "illustrated")}  # 2x2 of other stills
+
+
+def still(look):
+    out = OUT / f"{look}.jpg"
+    names = COLLAGE.get(look, (look,))
+    cmd = ["ffmpeg", "-v", "error", "-y"]
+    for i, n in enumerate(names):
+        cmd += ["-ss", str(4.0 if i and n == names[0] else STILLS.get(n, 1.0)), "-i", str(OUT / f"{n}.mp4")]
+    if len(names) > 1:
+        cmd += ["-filter_complex", "".join(f"[{i}:v]scale=136:240,setsar=1[s{i}];" for i in range(4)) +
+                "[s0][s1]hstack[a];[s2][s3]hstack[b];[a][b]vstack"]
+    subprocess.run(cmd + ["-frames:v", "1", "-q:v", "4", "-update", "1", str(out)], check=True)
+
 
 def make(look):
     cuts = CUTS[look]
@@ -45,3 +61,4 @@ if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     for name in sys.argv[1:] or CUTS:
         make(name)
+        still(name)

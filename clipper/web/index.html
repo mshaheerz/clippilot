@@ -104,8 +104,16 @@
           <div class="note" id="cProvNote"></div>
           <div class="voice-key" id="cKey" hidden></div>
           <div class="voice-list" id="cVoices" role="radiogroup" aria-label="Voice"></div>
-          <div class="setrow"><div><div>Look</div><div class="note" id="cStyleNote"></div></div><div class="seg seg-wrap" id="cKit" role="radiogroup" aria-label="Look"></div></div>
-          <div class="setrow" id="cClassicRow"><div><div>Classic style</div></div><div class="seg" id="cStyle" role="radiogroup" aria-label="Classic style"></div></div>
+          <div class="looks">
+            <div>Look</div>
+            <div class="note" id="cStyleNote"></div>
+            <div class="note warn" id="cLookWarn"></div>
+            <div class="look-grid" id="cKit" role="radiogroup" aria-label="Look"></div>
+            <div class="looks-classic" id="cClassicRow">
+              <div class="note">Classic style</div>
+              <div class="look-grid four" id="cStyle" role="radiogroup" aria-label="Classic style"></div>
+            </div>
+          </div>
           <div class="setrow"><div><div>Length</div><div class="note">Seconds of narration</div></div><div class="seg" id="cLen" role="radiogroup" aria-label="Length"></div></div>
           <div class="setrow"><div><div>Speaking speed</div></div><div class="seg" id="cRate" role="radiogroup" aria-label="Speaking speed"></div></div>
           <label for="cNotes" class="lbl">Extra wishes <span class="note">(optional)</span></label>

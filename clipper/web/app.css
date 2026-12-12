@@ -245,11 +245,28 @@ a.tab { display: flex; align-items: center; text-decoration: none; }
 .voice-pick { flex: 1; min-height: 36px; text-align: left; background: none; border: 0; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
 .voice-pick:disabled { opacity: .5; cursor: default; }
 
-/* Create: Look preview */
-.look-pop { position: fixed; z-index: 20; padding: 8px; border-radius: 14px; background: var(--panel2); border: 1px solid var(--line3);
+/* Create: Look cards and the bigger preview beside the form */
+.looks { display: flex; flex-direction: column; gap: 4px; container-type: inline-size; }
+.looks-classic { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+#cStyleNote { min-height: 1.45em; }
+.look-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.look-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0; }
+@container (min-width: 500px) { .look-grid, .look-grid.four { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.look-card { position: relative; aspect-ratio: 4 / 5; padding: 0; border: 0; border-radius: 12px; overflow: hidden; cursor: pointer; font: inherit; color: #fff;
+  background: linear-gradient(160deg, #2B313B, #171A21); box-shadow: inset 0 0 0 1px var(--line3); }
+.look-card img, .look-card video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }
+.look-card video { opacity: 0; z-index: 1; } .look-card video.ready { opacity: 1; }
+.look-label { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; padding: 26px 8px 8px; text-align: left; font-size: 13px; font-weight: 600; line-height: 1.2;
+  background: linear-gradient(transparent, rgba(8, 10, 14, .88) 62%); }
+.look-card::after { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: 12px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); pointer-events: none; }
+.look-card:hover::after { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .5); }
+.look-card.on::after { box-shadow: inset 0 0 0 3px var(--accent); }
+.look-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.look-card.on::before { content: "✓"; position: absolute; z-index: 4; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent);
+  color: var(--accent-ink); font-size: 13px; font-weight: 700; line-height: 22px; text-align: center; }
+.look-grid.four .look-label { font-size: 12px; padding: 22px 6px 6px; }
+.look-pop { position: fixed; z-index: 20; width: 226px; padding: 8px; border-radius: 14px; background: var(--panel2); border: 1px solid var(--line3);
   box-shadow: 0 14px 40px rgba(0, 0, 0, .55); display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
-.look-pop.touch { pointer-events: auto; }
-.look-pop video { display: block; aspect-ratio: 9 / 16; align-self: center; border-radius: 9px; background: #000; object-fit: cover; }
+.look-pop video { display: block; width: 100%; aspect-ratio: 9 / 16; border-radius: 9px; background: #000; object-fit: cover; }
 .look-name { font-size: 14px; font-weight: 600; }
 .look-pop .note { font-size: 12px; line-height: 1.35; }
-#cStyleNote { cursor: help; min-height: 2.9em; }

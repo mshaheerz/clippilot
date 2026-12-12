@@ -23,6 +23,7 @@ class LookPreviewTests(unittest.TestCase):
             f = webpanel.WEB / "looks" / f"{k}.mp4"
             self.assertTrue(f.is_file(), f"no preview for {k}: see scripts/look_previews.py")
             self.assertLess(f.stat().st_size, 400_000, k)
+            self.assertTrue(f.with_suffix(".jpg").is_file(), f"no still for {k}")
 
     def test_served(self):
         srv = webpanel.Server(("127.0.0.1", 0), webpanel.Handler)
@@ -43,6 +44,7 @@ class LookPreviewTests(unittest.TestCase):
             self.assertEqual((code, ctype), (200, "video/mp4"))
             self.assertEqual(body[4:8], b"ftyp")
             self.assertEqual(get("/looks/lowpoly.mp4", Range="bytes=0-9")[0], 206)  # phones ask for ranges
+            self.assertEqual(get("/looks/auto.jpg")[:2], (200, "image/jpeg"))
             self.assertEqual(get("/looks/nope.mp4")[0], 404)
             self.assertEqual(get("/looks/../app.mp4")[0], 404)
 

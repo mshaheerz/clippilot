@@ -738,10 +738,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(settings_payload(self.local))
             if path == "/api/create":
                 return self.send_json(create_payload(self.local))
-            m = re.fullmatch(r"/looks/([a-z]+)\.mp4", path)
-            if m:  # Create page: the short loop shown when hovering a Look
-                clip = WEB / "looks" / f"{m.group(1)}.mp4"
-                return self.send_file(clip, "video/mp4", cache=True) if clip.is_file() else self.fail("No preview", 404)
+            m = re.fullmatch(r"/looks/([a-z]+)\.(mp4|jpg)", path)
+            if m:  # Create page: the still on a Look card and the loop it plays
+                f = WEB / "looks" / f"{m.group(1)}.{m.group(2)}"
+                return self.send_file(f, "video/mp4" if m.group(2) == "mp4" else "image/jpeg", cache=True) if f.is_file() else self.fail("No preview", 404)
             if path == "/voice-sample":
                 lang, v = (q.get("lang") or [""])[0], (q.get("voice") or [""])[0]
                 known = v in [x for x, _ in cvoice.VOICES.get(lang, [])]

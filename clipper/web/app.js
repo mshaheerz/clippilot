@@ -420,73 +420,69 @@ function renderCreate() {
   if (!voices.some(v => v[0] === f.voice)) f.voice = voices.length ? voices[0][0] : "";
   renderVoices(voices, re);
   const isKit = KIT_KEYS.includes(f.style);
-  seg($("#cKit"), [...KIT_KEYS.filter(k => C.styles.includes(k)).map(k => [k, STYLE_NAMES[k]]), ["classic", "Classic"]], isKit ? f.style : "classic",
+  lookCards($("#cKit"), [...KIT_KEYS.filter(k => C.styles.includes(k)).map(k => [k, STYLE_NAMES[k]]), ["classic", "Classic"]], isKit ? f.style : "classic",
     v => { f.style = v === "classic" ? (S.cClassic || "mix") : v; re(); });
   $("#cClassicRow").hidden = isKit;
   if (!isKit) S.cClassic = f.style;
-  seg($("#cStyle"), CLASSIC_KEYS.filter(k => C.styles.includes(k)).map(k => [k, STYLE_NAMES[k] || k]), f.style, v => { f.style = v; re(); });
+  lookCards($("#cStyle"), CLASSIC_KEYS.filter(k => C.styles.includes(k)).map(k => [k, STYLE_NAMES[k] || k]), f.style, v => { f.style = v; re(); });
   $("#cStyleNote").textContent = STYLE_NOTES[f.style] || "";
   seg($("#cLen"), [[30, "30 s"], [45, "45 s"], [60, "60 s"]], Number(f.seconds), v => { f.seconds = v; re(); });
   seg($("#cRate"), [["-10%", "Slower"], ["+0%", "Normal"], ["+10%", "Faster"]], f.rate, v => { f.rate = v; re(); });
   renderScript();
 }
 
-/* Look preview: a short silent loop (/looks/<look>.mp4, made by scripts/look_previews.py) beside the Look options.
-   Mouse: while hovering an option or the description. Touch: after a tap, until the next tap elsewhere or a scroll. */
-const look = { box: null, key: "", touch: false, at: 0 };
-function lookShow(key, group, at) {
-  if (!look.box) {
-    const v = h("video", { loop: true, playsinline: true, preload: "auto", "aria-hidden": "true" });
-    v.muted = true;
-    v.onerror = () => lookHide(); // e.g. the panel still runs older code: no preview, nothing broken
-    look.box = h("div", { class: "look-pop", hidden: true }, v, h("div", { class: "look-name" }), h("div", { class: "note" }));
-    document.body.append(look.box);
+/* Look cards: a still of each style (/looks/<look>.jpg) that plays a short silent loop (/looks/<look>.mp4) while the mouse
+   is on it or after a tap; with room beside the form a mouse also gets a bigger copy there. Made by scripts/look_previews.py.
+   The cards are built once and only restyled after that, so a redraw never restarts a playing clip. */
+const look = { pop: null, card: null, broken: false };
+const lookFile = key => key === "classic" ? "mix" : key;
+const lookVideo = key => { const v = h("video", { loop: true, playsinline: true, preload: "auto", tabindex: "-1", "aria-hidden": "true", src: `/looks/${lookFile(key)}.mp4` }); v.muted = true; return v; };
+function lookCards(el, options, value, onpick) {
+  const tag = options.map(o => o[0]).join();
+  if (el.dataset.tag !== tag) {
+    el.dataset.tag = tag;
+    el.replaceChildren(...options.map(([key, label]) => {
+      const img = h("img", { src: `/looks/${lookFile(key)}.jpg`, alt: "", draggable: "false" });
+      img.onerror = () => { img.remove(); lookBroken(); };
+      const b = h("button", { type: "button", class: "look-card", role: "radio", "data-v": key, title: "" }, img, h("span", { class: "look-label", text: label }));
+      b.onpointerenter = e => { if (e.pointerType === "mouse") lookPlay(b, true); };
+      b.onpointerleave = e => { if (e.pointerType === "mouse") lookStop(); };
+      b.onfocus = () => { if (b.matches(":focus-visible")) lookPlay(b, true); };
+      b.onblur = lookStop;
+      b.onclick = () => { el.onpick(key); lookPlay(b, look.pop && !look.pop.hidden); };
+      return b;
+    }));
   }
-  const [v, name, note] = look.box.children, file = key === "classic" ? "mix" : key;
-  name.textContent = key === "classic" ? "Classic" : STYLE_NAMES[key] || key;
-  note.textContent = key === "classic" ? "The original four: Mix, Illustrated, Motion text, Whiteboard" : STYLE_NOTES[key] || "";
-  if (look.key !== key || look.box.hidden) { v.src = `/looks/${file}.mp4`; v.play().catch(() => {}); }
-  Object.assign(look, { key, at: Date.now() });
-  look.box.hidden = false;
-  look.box.classList.toggle("touch", look.touch);
-  // beside the card when there is room, else above or below the options, so it never covers them
-  const g = group.getBoundingClientRect(), card = group.closest(".card").getBoundingClientRect(), W = innerWidth, H = innerHeight, gap = 10;
-  const size = room => { const vh = Math.max(140, Math.min(356, room - 96)); v.style.height = vh + "px"; look.box.style.width = Math.max(170, vh * 9 / 16 + 18) + "px"; };
-  let x, y;
-  if (W - card.right > 250) {
-    size(H - 2 * gap);
-    x = card.right + gap;
-    y = (at.top + at.bottom) / 2 - look.box.offsetHeight / 2;
-  } else {
-    const above = g.top - 2 * gap, below = H - g.bottom - 2 * gap, up = above >= 300 || above >= below;
-    size(up ? above : below);
-    x = (at.left + at.right) / 2 - look.box.offsetWidth / 2;
-    y = up ? g.top - gap - look.box.offsetHeight : g.bottom + gap;
-  }
-  look.box.style.left = Math.max(gap, Math.min(x, W - look.box.offsetWidth - gap)) + "px";
-  look.box.style.top = Math.max(gap, Math.min(y, H - look.box.offsetHeight - gap)) + "px";
+  el.onpick = onpick;
+  for (const b of el.children) { b.classList.toggle("on", b.dataset.v === value); b.setAttribute("aria-checked", String(b.dataset.v === value)); }
 }
-function lookHide() {
-  if (!look.box || look.box.hidden) return;
-  look.box.hidden = true;
-  look.box.firstChild.pause();
+function lookBroken() { // a panel started before an update cannot serve the pictures: say so instead of blinking
+  look.broken = true; lookStop();
+  $("#cLookWarn").textContent = "The example videos need a restart: when no run is going, double-click the ClipPilot icon, then reload this page.";
 }
-for (const id of ["cKit", "cStyle", "cStyleNote"]) {
-  const el = document.getElementById(id), group = id === "cStyleNote" ? document.getElementById("cKit") : el;
-  const show = e => {
-    const b = e.target.closest("button[data-v]"), key = b ? b.dataset.v : id === "cStyleNote" ? S.cForm && S.cForm.style : "";
-    if (key) lookShow(key, group, (b && b.isConnected ? b : group).getBoundingClientRect());
-  };
-  el.addEventListener("pointerover", e => { if (e.pointerType === "mouse" && look.still !== e.clientX + "," + e.clientY) { look.touch = false; show(e); } });
-  el.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") lookHide(); });
-  el.addEventListener("pointerdown", e => { look.touch = e.pointerType !== "mouse"; });
-  // picking an option can shift the rows under a mouse that did not move: keep showing the picked one
-  el.addEventListener("click", e => { look.still = e.clientX + "," + e.clientY; if (look.touch) show(e); }); // the option was just redrawn: placed by its group
-  el.addEventListener("focusin", e => { if (e.target.matches(":focus-visible")) { look.touch = false; show(e); } });
-  el.addEventListener("focusout", () => { if (!look.touch) lookHide(); });
+function lookPlay(card, big) {
+  if (look.broken || look.card === card) return;
+  lookStop();
+  look.card = card;
+  const key = card.dataset.v, v = lookVideo(key);
+  v.onerror = lookBroken;
+  v.onplaying = () => v.classList.add("ready"); // the still stays visible until the clip really plays
+  card.prepend(v); v.play().catch(() => {});
+  const r = card.closest(".card").getBoundingClientRect(), c = card.getBoundingClientRect();
+  if (!big || innerWidth - r.right < 250) return;
+  if (!look.pop) document.body.append(look.pop = h("div", { class: "look-pop", "aria-hidden": "true" }));
+  const poster = `/looks/${lookFile(key)}.jpg`, bv = lookVideo(key);
+  bv.poster = poster;
+  look.pop.replaceChildren(bv, h("div", { class: "look-name", text: key === "classic" ? "Classic" : STYLE_NAMES[key] }),
+    h("div", { class: "note", text: key === "classic" ? "The original four: Mix, Illustrated, Motion text, Whiteboard" : STYLE_NOTES[key] }));
+  look.pop.hidden = false; bv.play().catch(() => {});
+  look.pop.style.left = r.right + 10 + "px";
+  look.pop.style.top = Math.max(10, Math.min((c.top + c.bottom) / 2 - look.pop.offsetHeight / 2, innerHeight - look.pop.offsetHeight - 10)) + "px";
 }
-document.addEventListener("pointerdown", e => { if (!e.target.closest("#cKit, #cStyle, #cStyleNote")) lookHide(); });
-addEventListener("scroll", () => { if (Date.now() - look.at > 300) lookHide(); }, { passive: true, capture: true });
+function lookStop() {
+  if (look.card) { const v = look.card.querySelector("video"); if (v) { v.onerror = null; v.pause(); v.remove(); } look.card = null; }
+  if (look.pop) { look.pop.hidden = true; look.pop.replaceChildren(); }
+}
 
 /* voice service tabs, its API key box, and its voices with a ▶ example each */
 const player = new Audio();
@@ -676,7 +672,7 @@ function renderSettingsPages() { renderSources(); renderSettings(); markDirty();
 
 function seg(el, options, value, onpick) {
   el.replaceChildren(...options.map(([v, label]) => h("button", { type: "button", class: v === value ? "on" : "", role: "radio",
-    "aria-checked": String(v === value), "data-v": v, text: label, onclick: () => onpick(v) })));
+    "aria-checked": String(v === value), text: label, onclick: () => onpick(v) })));
 }
 function toggle(el, on, onflip) { el.setAttribute("aria-pressed", String(!!on)); el.onclick = () => onflip(!on); }
 
