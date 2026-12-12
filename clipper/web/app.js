@@ -431,6 +431,63 @@ function renderCreate() {
   renderScript();
 }
 
+/* Look preview: a short silent loop (/looks/<look>.mp4, made by scripts/look_previews.py) beside the Look options.
+   Mouse: while hovering an option or the description. Touch: after a tap, until the next tap elsewhere or a scroll. */
+const look = { box: null, key: "", touch: false, at: 0 };
+function lookShow(key, group, at) {
+  if (!look.box) {
+    const v = h("video", { loop: true, playsinline: true, preload: "auto", "aria-hidden": "true" });
+    v.muted = true;
+    v.onerror = () => lookHide(); // e.g. the panel still runs older code: no preview, nothing broken
+    look.box = h("div", { class: "look-pop", hidden: true }, v, h("div", { class: "look-name" }), h("div", { class: "note" }));
+    document.body.append(look.box);
+  }
+  const [v, name, note] = look.box.children, file = key === "classic" ? "mix" : key;
+  name.textContent = key === "classic" ? "Classic" : STYLE_NAMES[key] || key;
+  note.textContent = key === "classic" ? "The original four: Mix, Illustrated, Motion text, Whiteboard" : STYLE_NOTES[key] || "";
+  if (look.key !== key || look.box.hidden) { v.src = `/looks/${file}.mp4`; v.play().catch(() => {}); }
+  Object.assign(look, { key, at: Date.now() });
+  look.box.hidden = false;
+  look.box.classList.toggle("touch", look.touch);
+  // beside the card when there is room, else above or below the options, so it never covers them
+  const g = group.getBoundingClientRect(), card = group.closest(".card").getBoundingClientRect(), W = innerWidth, H = innerHeight, gap = 10;
+  const size = room => { const vh = Math.max(140, Math.min(356, room - 96)); v.style.height = vh + "px"; look.box.style.width = Math.max(170, vh * 9 / 16 + 18) + "px"; };
+  let x, y;
+  if (W - card.right > 250) {
+    size(H - 2 * gap);
+    x = card.right + gap;
+    y = (at.top + at.bottom) / 2 - look.box.offsetHeight / 2;
+  } else {
+    const above = g.top - 2 * gap, below = H - g.bottom - 2 * gap, up = above >= 300 || above >= below;
+    size(up ? above : below);
+    x = (at.left + at.right) / 2 - look.box.offsetWidth / 2;
+    y = up ? g.top - gap - look.box.offsetHeight : g.bottom + gap;
+  }
+  look.box.style.left = Math.max(gap, Math.min(x, W - look.box.offsetWidth - gap)) + "px";
+  look.box.style.top = Math.max(gap, Math.min(y, H - look.box.offsetHeight - gap)) + "px";
+}
+function lookHide() {
+  if (!look.box || look.box.hidden) return;
+  look.box.hidden = true;
+  look.box.firstChild.pause();
+}
+for (const id of ["cKit", "cStyle", "cStyleNote"]) {
+  const el = document.getElementById(id), group = id === "cStyleNote" ? document.getElementById("cKit") : el;
+  const show = e => {
+    const b = e.target.closest("button[data-v]"), key = b ? b.dataset.v : id === "cStyleNote" ? S.cForm && S.cForm.style : "";
+    if (key) lookShow(key, group, (b && b.isConnected ? b : group).getBoundingClientRect());
+  };
+  el.addEventListener("pointerover", e => { if (e.pointerType === "mouse" && look.still !== e.clientX + "," + e.clientY) { look.touch = false; show(e); } });
+  el.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") lookHide(); });
+  el.addEventListener("pointerdown", e => { look.touch = e.pointerType !== "mouse"; });
+  // picking an option can shift the rows under a mouse that did not move: keep showing the picked one
+  el.addEventListener("click", e => { look.still = e.clientX + "," + e.clientY; if (look.touch) show(e); }); // the option was just redrawn: placed by its group
+  el.addEventListener("focusin", e => { if (e.target.matches(":focus-visible")) { look.touch = false; show(e); } });
+  el.addEventListener("focusout", () => { if (!look.touch) lookHide(); });
+}
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#cKit, #cStyle, #cStyleNote")) lookHide(); });
+addEventListener("scroll", () => { if (Date.now() - look.at > 300) lookHide(); }, { passive: true, capture: true });
+
 /* voice service tabs, its API key box, and its voices with a ▶ example each */
 const player = new Audio();
 let playing = "";
@@ -619,7 +676,7 @@ function renderSettingsPages() { renderSources(); renderSettings(); markDirty();
 
 function seg(el, options, value, onpick) {
   el.replaceChildren(...options.map(([v, label]) => h("button", { type: "button", class: v === value ? "on" : "", role: "radio",
-    "aria-checked": String(v === value), text: label, onclick: () => onpick(v) })));
+    "aria-checked": String(v === value), "data-v": v, text: label, onclick: () => onpick(v) })));
 }
 function toggle(el, on, onflip) { el.setAttribute("aria-pressed", String(!!on)); el.onclick = () => onflip(!on); }
 

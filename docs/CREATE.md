@@ -17,7 +17,7 @@ by code on your computer.
      smart*. Leave it empty and Claude picks one.
    - **Language**: Malayalam or English (voice, captions and title).
    - **Voice**: pick a service, press ▶ to hear an example, click a name to choose it. See *Voices* below.
-   - **Look**: see the table below.
+   - **Look**: hover an option (on a phone: tap it) to see a short looping example. See the table below.
    - **Length**: 30, 45 or 60 seconds.
    - **Speaking speed**: slower, normal or faster.
    - **Extra wishes** (optional), for example *funny tone* or *footer text KERALA KAALAM*.
