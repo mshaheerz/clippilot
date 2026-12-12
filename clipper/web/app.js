@@ -508,7 +508,7 @@ function renderScript() {
       h("div", { class: "tools" }, st,
         h("button", { class: "btn", text: "Remove", "aria-label": `Remove scene ${i + 1}`, onclick: () => { sc.scenes.splice(i, 1); dirty(); renderScript(); } })));
   });
-  box.replaceChildren(
+  box.replaceChildren(...[
     sc.trend ? h("div", { class: "trend-pick", text: `🔥 Trending: ${sc.trend}${sc.trend_why ? " | " + sc.trend_why : ""}` }) : null,
     kit ? h("div", { class: "note", text: `Style kit: ${STYLE_NAMES[sc.kit] || sc.kit} · palette ${sc.palette || "default"}${sc.kit_why ? " · " + sc.kit_why : ""}. Props, list items and numbers: Edit as JSON.` }) : null,
     h("div", { class: "cs-head" },
@@ -517,7 +517,7 @@ function renderScript() {
       inp((sc.hashtags || []).join(" "), "Hashtags (space separated)", v => sc.hashtags = v.split(/[\s,#]+/).filter(Boolean)),
       inp(sc.brand, "Footer text (optional), e.g. your channel name", v => sc.brand = v)),
     h("div", { class: "scenes" }, ...scenes),
-    h("button", { class: "link-btn", text: "+ Add scene", onclick: () => { sc.scenes.push(kit ? { type: "focus", caption: "", narration: "", prop: "star" } : { style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } }));
+    h("button", { class: "link-btn", text: "+ Add scene", onclick: () => { sc.scenes.push(kit ? { type: "focus", caption: "", narration: "", prop: "star" } : { style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } })].filter(Boolean)); // replaceChildren would print null
 }
 
 function cScriptNow() {

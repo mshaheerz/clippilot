@@ -111,3 +111,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-11: 4 more Create style kits (3D Map, HD-2D Pixel, Glossy Space, Stick Figures), 12 new props + ~150 aliases, prop names matched from words/item text, shared flatIcon(); fixes from the AI frame check on the test Shorts.
 - 2026-12-11: ClipPilot.bat now also replaces a panel whose clipper/create or clipper/editor code changed (it only looked at clipper/*.py).
 - 2026-12-12: Create voices: livelier Malayalam Edge (new default), IndicF5, Sarvam, ElevenLabs, examples with a play button, API key boxes, Edge fallback; Malayalam scripts are asked for in a storyteller's tone.
+- 2026-12-12: Create page: key row links line up with Save key; stray "nullnull" above the script title gone.
