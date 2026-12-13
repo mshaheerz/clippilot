@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .. import tagging
 from ..common import DATA, OUT, WORK, load_config, log, progress
-from . import render, script, stylekit, trends, voice
+from . import render, script, stylekit, trends, vault, voice
 
 CREATE = DATA / "create"
 DRAFT = CREATE / "draft.json"
@@ -46,7 +46,9 @@ def make_script(cfg, job):
         items = trends.fetch(job.get("lang", "en"))
         progress(f"found {len(items)} trending topics", " · ".join(i["title"] for i in items[:6])[:200], actor="Trends")
         trend_text = trends.as_prompt(items)
-    if job.get("style") in stylekit.CHOICES:  # a style kit (or "auto": the AI picks the kit)
+    if job.get("style") == "vault":
+        s = vault.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("seconds", 30), job.get("notes", ""), trends=trend_text)
+    elif job.get("style") in stylekit.CHOICES:  # a style kit (or "auto": the AI picks the kit)
         s = stylekit.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style"),
                            job.get("seconds", 30), job.get("notes", ""), trends=trend_text)
     else:
@@ -65,7 +67,9 @@ def _read_scenes(s, job, v, wd):
                  i / len(s["scenes"]) * 100, actor="Voice")
         mp3 = wd / f"s{i:02d}.mp3"
         secs, words = voice.speak(sc["narration"], v, mp3, job.get("rate") or "+0%")
-        dur = max(MIN_SCENE, secs + GAP)
+        if s.get("kit") == "vault":
+            secs = vault.spoken(secs, words)
+        dur = vault.scene_len(sc, secs) if s.get("kit") == "vault" else max(MIN_SCENE, secs + GAP)
         scenes.append({**sc, "start": round(t, 3), "end": round(t + dur, 3), "speech_end": round(secs, 3),
                        "words": [{"t": w["t"], "text": w["text"]} for w in words]})
         files.append((mp3, dur))
@@ -94,7 +98,7 @@ def build(cfg, s, job, wd: Path):
     ins, chains = [], []
     for i, (f, d) in enumerate(files):
         ins += ["-i", str(f)]
-        chains.append(f"[{i}:a]aresample=44100,aformat=channel_layouts=mono,apad=whole_dur={d:.3f}[a{i}]")
+        chains.append(f"[{i}:a]aresample=44100,aformat=channel_layouts=mono,apad=whole_dur={d:.3f},atrim=0:{d:.3f}[a{i}]")
     graph = ";".join(chains) + ";" + "".join(f"[a{i}]" for i in range(len(files))) + \
         f"concat=n={len(files)}:v=0:a=1,apad=whole_dur={t:.3f}[out]"
     r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *ins, "-filter_complex", graph, "-map", "[out]",
@@ -107,6 +111,11 @@ def build(cfg, s, job, wd: Path):
         spec.update(kit=s["kit"], palette=s.get("palette") or "", title=s.get("title") or "")
         if s.get("custom_props"):
             spec["custom_props"] = s["custom_props"]
+    if s.get("kit") == "vault":  # the plan for dial, camera and door; then sound effects and music from the same plan
+        from . import vaultsound
+        progress("making the sound", "dial ticks, lock, door, music", actor="Renderer")
+        vault.prepare(spec, s)
+        audio = vaultsound.mix(spec, audio, wd / "vault_mix.m4a")
     return spec, audio
 
 
@@ -139,8 +148,9 @@ def render_video(cfg, s, job):
         gate = None
         if kit:  # quality gate: 3 stills + contact sheet, and an AI look when it can see images
             try:
-                gate = stylekit.stills(out, OUT / "stills")
-                gate["check"] = stylekit.check(cfg, gate["stills"], stylekit.expected(spec))
+                game = kit == "vault"
+                gate = stylekit.stills(out, OUT / "stills", times=vault.check_times(spec) if game else None)
+                gate["check"] = stylekit.check(cfg, gate["stills"], (vault if game else stylekit).expected(spec))
                 if gate["check"] and not gate["check"]["ok"]:
                     log.warning("frame check found problems in %s: %s", out.name, "; ".join(gate["check"]["problems"]))
             except (OSError, subprocess.SubprocessError) as e:
@@ -160,9 +170,12 @@ def render_video(cfg, s, job):
                        "script": s, "render_seconds": round(took, 1), "voice_note": job.get("voice_note") or ""}}
     if s.get("kit"):
         meta["create"].update(kit=s["kit"], palette=s.get("palette"), quality=gate)
+    if s.get("code"):
+        meta["create"]["answer"] = " ".join(map(str, s["code"]))
     meta["description"] = f"{s['description']}\n\n{tagging.description_tags(meta)}".strip()
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     progress("video ready", f"{s['title']} | {out.name} | drawn in {int(took)} s"
+             + (f" | the answer is {meta['create']['answer']}" if s.get("code") else "")
              + (f" | {job['voice_note']}" if job.get("voice_note") else ""), 100, actor="Renderer")
     return meta
 
@@ -179,7 +192,7 @@ def run_job(job_file, no_upload=False):
     if s is None:
         raw = job.get("script") or load_draft().get("script") or {}
         if stylekit.is_kit_script(raw):  # a prop name typed in "Edit as JSON" may need drawing too
-            s = stylekit.clean(stylekit.draw_missing(cfg, raw, raw["kit"]), raw["kit"])
+            s = stylekit.tidy(stylekit.draw_missing(cfg, raw, raw["kit"]))
         else:
             s = script.clean(raw, job.get("style", "mix"))
     meta = render_video(cfg, s, job)

@@ -374,7 +374,7 @@ function bindPlayer() {
 /* ---------------------------------------------------------------- create */
 const STYLE_NAMES = { mix: "Mix", illustrated: "Illustrated", motion: "Motion text", whiteboard: "Whiteboard",
   auto: "Auto (AI picks)", lowpoly: "3D Low-Poly", glow: "Flat Glow", sketch: "Sketchbook",
-  map: "3D Map", pixel: "HD-2D Pixel", space: "Glossy Space", stick: "Stick Figures" };
+  map: "3D Map", pixel: "HD-2D Pixel", space: "Glossy Space", stick: "Stick Figures", vault: "Vault Game" };
 const STYLE_NOTES = { mix: "Claude picks per scene", illustrated: "Flat cartoon scenes: places, people, weather",
   motion: "Big bold words, emoji, counters, colour", whiteboard: "Line drawings drawn by a pencil",
   auto: "The AI picks the style kit that suits the topic", lowpoly: "3D island world, trees, water, a little character, slow camera",
@@ -382,10 +382,13 @@ const STYLE_NOTES = { mix: "Claude picks per scene", illustrated: "Flat cartoon 
   map: "Tilted 3D relief map: pins drop, routes draw, the camera flies between places",
   pixel: "Pixel-art lantern town with bloom and depth blur, a pixel hero, RPG text windows",
   space: "Glossy rim-lit planets, glass orbs, warp jumps between scenes",
-  stick: "A stick figure on a white page: points, shrugs, cheers, walks; wobbly hand-drawn lines" };
-const KIT_KEYS = ["auto", "lowpoly", "glow", "sketch", "map", "pixel", "space", "stick"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
+  stick: "A stick figure on a white page: points, shrugs, cheers, walks; wobbly hand-drawn lines",
+  vault: "A 3D bank vault hides your topic's secret. The dial stops on three numbers the voice never says; viewers comment them" };
+const KIT_KEYS = ["auto", "lowpoly", "glow", "sketch", "map", "pixel", "space", "stick", "vault"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
 const KIT_TYPES = ["title", "focus", "list", "compare", "stat", "journey", "outro"];
 const KIT_TYPE_NAMES = { title: "Title / hook", focus: "Focus on a prop", list: "List", compare: "A vs B", stat: "Big number", journey: "Steps / path", outro: "Call to action" };
+/* Vault Game: these scenes are always there, in this order; only the reveals can be added, removed or left out */
+const VAULT_TYPE_NAMES = { hook: "Hook (plate on the door)", count: "Three numbers", watch: "Watch the dial", stop: "The dial stops", crack: "Inside the lock", reveal: "What is in the vault", cta: "Comment request" };
 const CF_KEY = "clippilot.create.form";
 function cForm() {
   if (!S.cForm) {
@@ -545,32 +548,35 @@ function renderScript() {
   const dirty = () => { S.cDirty = true; $("#cSaved").textContent = "Unsaved changes"; };
   const inp = (val, ph, on) => { const e = h("input", { class: "input", placeholder: ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
   const area = (val, ph, on, rows = 2) => { const e = h("textarea", { class: "input area", rows, placeholder: ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
-  const kit = !!sc.kit;
+  const kit = !!sc.kit, vault = sc.kit === "vault";
   const scenes = sc.scenes.map((s, i) => {
-    const st = kit
+    const st = vault ? h("div", { class: "note", text: VAULT_TYPE_NAMES[s.type] || VAULT_TYPE_NAMES.reveal }) : kit
       ? h("select", { class: "input", "aria-label": `Scene ${i + 1} type`, onchange: e => { s.type = e.target.value; dirty(); } },
         ...KIT_TYPES.map(k => h("option", { value: k, text: KIT_TYPE_NAMES[k] })))
       : h("select", { class: "input", "aria-label": `Scene ${i + 1} look`, onchange: e => { s.style = e.target.value; dirty(); } },
         ...["illustrated", "motion", "whiteboard"].map(k => h("option", { value: k, text: STYLE_NAMES[k] })));
-    st.value = kit ? (s.type || "focus") : (s.style || "illustrated");
+    if (!vault) st.value = kit ? (s.type || "focus") : (s.style || "illustrated");
     return h("div", { class: "scene" },
       h("div", { class: "n", text: i + 1 }),
       h("div", { class: "body" },
-        inp(s.caption, "On-screen title", v => s.caption = v),
+        vault && s.type === "stop" ? null : inp(s.caption, "On-screen title", v => s.caption = v),
         area(s.narration, "What the voice says", v => s.narration = v)),
       h("div", { class: "tools" }, st,
-        h("button", { class: "btn", text: "Remove", "aria-label": `Remove scene ${i + 1}`, onclick: () => { sc.scenes.splice(i, 1); dirty(); renderScript(); } })));
+        vault && s.type !== "reveal" ? null : h("button", { class: "btn", text: "Remove", "aria-label": `Remove scene ${i + 1}`, onclick: () => { sc.scenes.splice(i, 1); dirty(); renderScript(); } })));
   });
   box.replaceChildren(...[
     sc.trend ? h("div", { class: "trend-pick", text: `🔥 Trending: ${sc.trend}${sc.trend_why ? " | " + sc.trend_why : ""}` }) : null,
     kit ? h("div", { class: "note", text: `Style kit: ${STYLE_NAMES[sc.kit] || sc.kit} · palette ${sc.palette || "default"}${sc.kit_why ? " · " + sc.kit_why : ""}. Props, list items and numbers: Edit as JSON.` }) : null,
+    vault ? h("div", { class: "setrow" },
+      h("div", {}, h("div", { text: "Secret numbers" }), h("div", { class: "note", text: "The answer. Three different digits, not 6 and 9 together; anything else gets new ones." })),
+      h("div", {}, inp((sc.code || []).join(" "), "4 0 7", v => sc.code = (v.match(/\d/g) || []).map(Number)))) : null,
     h("div", { class: "cs-head" },
       inp(sc.title, "Title", v => sc.title = v),
       area(sc.description, "Description", v => sc.description = v, 2),
       inp((sc.hashtags || []).join(" "), "Hashtags (space separated)", v => sc.hashtags = v.split(/[\s,#]+/).filter(Boolean)),
       inp(sc.brand, "Footer text (optional), e.g. your channel name", v => sc.brand = v)),
     h("div", { class: "scenes" }, ...scenes),
-    h("button", { class: "link-btn", text: "+ Add scene", onclick: () => { sc.scenes.push(kit ? { type: "focus", caption: "", narration: "", prop: "star" } : { style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } })].filter(Boolean)); // replaceChildren would print null
+    h("button", { class: "link-btn", text: "+ Add scene", onclick: () => { if (vault) sc.scenes.splice(Math.max(0, sc.scenes.findIndex(s => s.type === "cta")), 0, { type: "reveal", caption: "", narration: "", prop: "" }); else sc.scenes.push(kit ? { type: "focus", caption: "", narration: "", prop: "star" } : { style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } })].filter(Boolean)); // replaceChildren would print null
 }
 
 function cScriptNow() {

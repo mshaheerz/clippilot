@@ -49,7 +49,8 @@ KITS = {
 }
 TYPES = ("title", "focus", "list", "compare", "stat", "journey", "outro")
 CAMERAS = ("orbit", "dolly", "pan", "rise", "static")
-CHOICES = ("auto",) + tuple(KITS)
+FORMATS = ("vault",)  # whole video formats with their own script shape, plan and sound (vault.py); never picked by Auto
+CHOICES = ("auto",) + tuple(KITS) + FORMATS
 GL_KITS = ("lowpoly", "map")  # three.js pages: need WebGL (software SwiftShader without a GPU)
 
 
@@ -486,7 +487,15 @@ def clean(data, kit="auto"):
 
 
 def is_kit_script(s):
-    return isinstance(s, dict) and s.get("kit") in KITS
+    return isinstance(s, dict) and (s.get("kit") in KITS or s.get("kit") in FORMATS)
+
+
+def tidy(s):
+    """clean() for whatever this script is: a style kit's scenes or a format of its own."""
+    if s.get("kit") in FORMATS:
+        from . import vault
+        return vault.clean(s)
+    return clean(s, s.get("kit"))
 
 
 # ------------------------------------------------------------------ rendering + quality gate
@@ -494,6 +503,8 @@ def is_kit_script(s):
 def render_args(kit):
     """-> (page, browser args, fps) for render.render."""
     from . import render
+    if kit in FORMATS:
+        return page(kit), render.GPU_ARGS, render.FPS
     return page(kit), (render.GL_ARGS if kit in GL_KITS else None), render.FPS
 
 
@@ -510,8 +521,8 @@ def _grab(video, t, out, width=None):
     return out
 
 
-def stills(video, out_dir: Path, sheet_n=6):
-    """3 stills (start / middle / end) + a contact sheet of sheet_n frames in a row.
+def stills(video, out_dir: Path, sheet_n=6, times=None):
+    """3 stills (start / middle / end), or the given (name, time) moments, + a contact sheet of sheet_n frames in a row.
     -> {"stills": [paths], "sheet": path}"""
     video = Path(video)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -519,8 +530,8 @@ def stills(video, out_dir: Path, sheet_n=6):
     if dur <= 0:
         return {"stills": [], "sheet": None}
     stem = video.stem
-    picks = [min(1.2, dur * .1), dur * .5, max(0, dur - 1.6)]
-    paths = [str(_grab(video, t, out_dir / f"{stem}_{n}.jpg")) for n, t in zip(("start", "middle", "end"), picks)]
+    picks = times or list(zip(("start", "middle", "end"), (min(1.2, dur * .1), dur * .5, max(0, dur - 1.6))))
+    paths = [str(_grab(video, t, out_dir / f"{stem}_{n}.jpg")) for n, t in picks]
     tmp = out_dir / f"_{stem}_tiles"
     tmp.mkdir(exist_ok=True)
     try:
@@ -536,7 +547,7 @@ def stills(video, out_dir: Path, sheet_n=6):
 
 
 CHECK_PROMPT = """You are the quality check for an automatically rendered YouTube Short (9:16, animated).
-Look at these frames from it (start, middle, end) with your Read tool:
+Look at these frames from it, in order, with your Read tool:
 {files}
 {expect}Report real visual problems only: empty or black frames, text cut off at the edges, text overlapping other
 text, unreadable captions, broken or missing graphics, a picture that clearly shows a different thing than the

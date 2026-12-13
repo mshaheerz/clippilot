@@ -21,6 +21,7 @@ CUTS = {  # look: [(source video, start s, length s), ...] joined in this order
     "pixel": [(KT + "pixel.mp4", 0.6, 2.2), (KT + "pixel.mp4", 7.0, 3.6)],
     "space": [(KT + "space.mp4", 0.6, 2.2), (KT + "space.mp4", 6.4, 4.0)],
     "stick": [(KT + "stick.mp4", 0.6, 2.0), (KT + "stick.mp4", 12.0, 3.8)],
+    "vault": [(KT + "vault.mp4", 0.0, 2.2), (KT + "vault.mp4", 7.0, 1.6), (KT + "vault.mp4", 11.6, 3.2)],
     "motion": [(OCTOPUS, 1.0, 2.6), (PENCIL, 16.8, 2.6)],
     "whiteboard": [(OCTOPUS, 24.5, 5.5)],
     "illustrated": [(PENCIL, 34.3, 2.8), (OCTOPUS, 34.0, 2.8)],

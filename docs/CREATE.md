@@ -113,6 +113,26 @@ After a kit video is drawn, 3 stills (start, middle, end) and a 6-frame contact 
 `output/stills/`; when `llm_model` is the Claude Code CLI, Claude looks at the stills and the result is
 kept in the video's `.json` (`create.quality`; turn off with `create_ai_check: false`).
 
+### Vault Game (a video people play)
+
+**Vault Game** is a whole video format, not only a look: one 3D camera flight over a bank vault door.
+
+1. The voice says what is locked inside (your topic) and "watch the dial".
+2. The dial stops three times, each time on one number the voice **never says**.
+3. The camera dives into the lock, the door swings open, and the facts about your topic appear in a gold frame.
+4. The last plates ask viewers to comment the three numbers. Whoever missed one has to watch again.
+
+Choose it under **Look**, type a topic and write the script as usual. In the script you can edit every line and
+picture, add or remove what is in the vault (at least one reveal), and set the **Secret numbers** yourself. They are three different digits, never 6 and 9
+together; left empty, ClipPilot picks them. The finished message and the video's `.json` (`create.answer`) tell you the answer.
+
+- The dial stops exactly on the voice's words, and it spins too fast to read at every other moment.
+- No other digit is shown anywhere (a digit on a plate becomes a word or is left out), so write numbers as words.
+- Sound effects (dial ticks, lock, door) and a quiet music pulse are made by code for each video.
+- Only promise viewers something ("I'll send you the guide") if you will really do it: say so under **Extra wishes**.
+- Palettes: steel, gold, emerald. **Auto** never picks this format. It is drawn with the PC's own graphics chip.
+- After rendering, Claude checks a frame of each of the three stops (`output/stills/`).
+
 ## What it uses
 
 | Part | Tool | Cost |

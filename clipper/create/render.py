@@ -13,6 +13,8 @@ BATCH = 15
 # WebGL in headless Chrome without a usable GPU (the 3D kit): software GL (SwiftShader)
 GL_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
            "--enable-webgl"]
+# the PC's own graphics chip when Chrome can use it, else Chrome falls back to software GL by itself
+GPU_ARGS = ["--enable-gpu", "--ignore-gpu-blocklist", "--enable-webgl", "--enable-unsafe-swiftshader"]
 
 
 def _browser(p, args=None):
