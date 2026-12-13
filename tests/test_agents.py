@@ -1,0 +1,158 @@
+"""AI agents: Claude Code, Codex, Antigravity CLIs, backup agent, Settings validation (no real CLI is run)."""
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from clipper import ai, agents
+
+
+def done(code=0, out="", err=""):
+    return subprocess.CompletedProcess([], code, out, err)
+
+
+class AgentKeyTests(unittest.TestCase):
+    def test_keys_and_names(self):
+        self.assertEqual(agents.agent_key("claude"), "claude-code")
+        self.assertEqual(agents.agent_key("AGY"), "antigravity")
+        self.assertEqual(agents.agent_key("codex"), "codex")
+        self.assertIsNone(agents.agent_key("anthropic/claude-sonnet-5.5"))
+        self.assertEqual(ai.ai_name("codex"), "Codex")
+        self.assertEqual(ai.ai_name("antigravity"), "Antigravity")
+        self.assertEqual(ai.ai_name("claude-code"), "Claude")
+        self.assertEqual(ai.ai_name("openai/gpt-5"), "gpt-5")
+
+
+class CodexTests(unittest.TestCase):
+    def test_prompt_on_stdin_answer_from_file(self):
+        def fake(cmd, **kw):
+            self.assertEqual(cmd[:2], ["/bin/codex", "exec"])
+            self.assertIn("read-only", cmd)
+            self.assertEqual(kw["input"], "PROMPT")
+            Path(cmd[cmd.index("-o") + 1]).write_text('{"a": 1}', encoding="utf-8")
+            self.assertEqual(cmd[cmd.index("-o") + 2], "-")
+            self.assertEqual(cmd[-2:], ["-i", "x.jpg"])
+            return done(out="progress lines")
+        with mock.patch.object(ai, "find_exe", return_value="/bin/codex"), \
+                mock.patch.object(ai.subprocess, "run", side_effect=fake):
+            self.assertEqual(ai.chat_codex("PROMPT", images=["x.jpg"]), '{"a": 1}')
+
+    def test_failure_raises(self):
+        with mock.patch.object(ai, "find_exe", return_value="/bin/codex"), \
+                mock.patch.object(ai.subprocess, "run", return_value=done(1, err="Not logged in")):
+            with self.assertRaisesRegex(RuntimeError, "Not logged in"):
+                ai.chat_codex("x")
+
+    def test_missing_cli_says_how_to_install(self):
+        with mock.patch.object(ai, "find_exe", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "npm i -g @openai/codex"):
+                ai.chat_codex("x")
+
+
+class AntigravityTests(unittest.TestCase):
+    def run_agy(self, prompt, result, exe="/bin/agy"):
+        seen = {}
+        def fake(cmd, **kw):
+            seen["cmd"], seen["cwd"] = cmd, kw["cwd"]
+            seen["file"] = (Path(kw["cwd"]) / "prompt.md").read_text(encoding="utf-8") \
+                if (Path(kw["cwd"]) / "prompt.md").exists() else None
+            self.assertIs(kw["stdin"], subprocess.DEVNULL)
+            return result
+        with mock.patch.object(ai, "find_exe", return_value=exe), \
+                mock.patch.object(ai.subprocess, "run", side_effect=fake):
+            return ai.chat_antigravity(prompt), seen
+
+    def test_json_envelope(self):
+        text, seen = self.run_agy("short", done(out=json.dumps({"status": "SUCCESS", "response": "hello"})))
+        self.assertEqual(text, "hello")
+        self.assertEqual(seen["cmd"][1:3], ["-p", "short"])
+        self.assertIsNone(seen["file"])
+
+    def test_long_prompt_or_cmd_shim_goes_to_a_file(self):
+        _, seen = self.run_agy("x" * (ai.AGY_INLINE_MAX + 1), done(out='{"response": "ok"}'))
+        self.assertEqual(len(seen["file"]), ai.AGY_INLINE_MAX + 1)
+        self.assertIn("prompt.md", seen["cmd"][2])
+        _, seen = self.run_agy("a & b", done(out='{"response": "ok"}'), exe="C:/npm/agy.cmd")
+        self.assertEqual(seen["file"], "a & b")
+
+    def test_error_status_raises(self):
+        with self.assertRaisesRegex(RuntimeError, "quota"):
+            self.run_agy("x", done(out=json.dumps({"status": "ERROR", "response": "", "error": {"message": "quota"}})))
+
+    def test_silent_stdout_reads_saved_answer(self):
+        with tempfile.TemporaryDirectory() as home:
+            base = Path(home) / ".gemini" / "antigravity-cli"
+            def fake(cmd, **kw):
+                (base / "cache").mkdir(parents=True)
+                (base / "cache" / "last_conversations.json").write_text(json.dumps({kw["cwd"]: "c1"}))
+                logs = base / "brain" / "c1" / ".system_generated" / "logs"
+                logs.mkdir(parents=True)
+                (logs / "transcript.jsonl").write_text(json.dumps({"type": "PLANNER_RESPONSE", "content": "saved"}) + "\n")
+                return done(out="")
+            with mock.patch.object(ai, "find_exe", return_value="/bin/agy"), \
+                    mock.patch.object(ai.subprocess, "run", side_effect=fake), \
+                    mock.patch.object(ai.Path, "home", return_value=Path(home)):
+                self.assertEqual(ai.chat_antigravity("x"), "saved")
+
+
+class FallbackTests(unittest.TestCase):
+    def test_backup_agent_gets_the_prompt(self):
+        calls = []
+        def one(model, prompt, timeout=ai.TIMEOUT):
+            calls.append(model)
+            if model == "claude-code":
+                raise RuntimeError("usage limit")
+            return "from " + model
+        with mock.patch.object(ai, "_chat_one", side_effect=one), \
+                mock.patch("clipper.common.load_config", return_value={"llm_fallback": "codex"}), \
+                mock.patch.object(ai, "progress"):
+            self.assertEqual(ai.chat("claude-code", "p"), "from codex")
+        self.assertEqual(calls, ["claude-code", "codex"])
+
+    def test_no_backup_or_same_agent_raises(self):
+        for fb in ("", "claude-code"):
+            with mock.patch.object(ai, "_chat_one", side_effect=RuntimeError("down")), \
+                    mock.patch("clipper.common.load_config", return_value={"llm_fallback": fb}):
+                with self.assertRaises(RuntimeError):
+                    ai.chat("claude-code", "p")
+
+
+class SettingsTests(unittest.TestCase):
+    def test_validation(self):
+        from clipper import webpanel
+        self.assertEqual(webpanel.VALIDATE["llm_model"]("codex"), "codex")
+        self.assertEqual(webpanel.VALIDATE["llm_model"]("agy"), "antigravity")
+        self.assertEqual(webpanel.VALIDATE["llm_model"]("anthropic/claude-sonnet-5.5"), "anthropic/claude-sonnet-5.5")
+        self.assertEqual(webpanel.VALIDATE["llm_fallback"]("none"), "")
+        with self.assertRaises(ValueError):
+            webpanel.VALIDATE["llm_model"]("rm -rf /")
+        with self.assertRaises(ValueError):
+            webpanel.VALIDATE["llm_fallback"]("gpt")
+
+    def test_agents_info_lists_all_three(self):
+        with mock.patch.object(agents.shutil, "which", return_value=None):
+            info = agents.agents_info()
+        self.assertEqual([a["key"] for a in info], ["claude-code", "codex", "antigravity"])
+        self.assertFalse(any(a["installed"] for a in info))
+
+
+class FrameCheckTests(unittest.TestCase):
+    def test_codex_sees_the_stills(self):
+        from clipper.create import stylekit
+        with mock.patch.object(ai, "find_exe", return_value="/bin/codex"), \
+                mock.patch.object(ai, "chat_codex", return_value='{"ok": false, "problems": ["text cut off"]}') as cx, \
+                mock.patch("clipper.common.progress"):
+            r = stylekit.check({"llm_model": "codex"}, ["a.jpg", "b.jpg"])
+        self.assertEqual(r, {"ok": False, "problems": ["text cut off"], "by": "Codex"})
+        self.assertEqual(cx.call_args.kwargs["images"], ["a.jpg", "b.jpg"])
+
+    def test_antigravity_skips_it(self):
+        from clipper.create import stylekit
+        with mock.patch.object(ai, "find_exe", return_value="/bin/agy"):
+            self.assertIsNone(stylekit.check({"llm_model": "antigravity"}, ["a.jpg"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

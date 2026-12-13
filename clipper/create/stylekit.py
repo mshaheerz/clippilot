@@ -567,30 +567,38 @@ def expected(spec, video_seconds=0):
 
 
 def check(cfg, paths, expect=None):
-    """Let the AI look at the stills when it can see images (Claude Code CLI with its Read tool).
+    """Let the AI look at the stills when it can see images (Claude Code CLI with its Read tool, or Codex
+    with the images attached; Antigravity and API models skip it).
     -> {"ok": bool, "problems": [...], "by": name} or None (no image-capable AI / it failed). Never raises."""
-    from ..ai import ai_name
+    from .. import ai
     from ..common import log, progress
     if not paths or not cfg.get("create_ai_check", True):
         return None
-    if str(cfg.get("llm_model")) not in ("claude-code", "claude_cli", "claude"):
+    key = ai.agent_key(cfg.get("llm_model"))
+    if key not in ("claude-code", "codex") or not ai.find_exe(ai.AGENTS[key]["exe"]):
         return None
-    exe = shutil.which("claude") or shutil.which("claude.cmd") or shutil.which("claude.exe")
-    if not exe:
-        return None
-    progress("checking the frames", "AI looks at start / middle / end", actor="Claude")
+    who = ai.AGENTS[key]["name"]
+    progress("checking the frames", "AI looks at start / middle / end", actor=who)
+    exp = "They should show:\n" + "\n".join(expect) + "\n" if expect else ""
     try:
-        r = subprocess.run([exe, "-p", "--output-format", "text", "--allowedTools", "Read",
-                            "--add-dir", str(Path(paths[0]).parent)],
-                           input=CHECK_PROMPT.format(files="\n".join(paths), expect="They should show:\n" + "\n".join(expect)
-                                                     + "\n" if expect else ""), capture_output=True, text=True,
-                           encoding="utf-8", timeout=300)
-        m = re.search(r"\{.*\}", r.stdout or "", re.S)
-        if r.returncode != 0 or not m:
+        if key == "codex":
+            out = ai.chat_codex(CHECK_PROMPT.format(files="\n".join(paths), expect=exp).replace(
+                "with your Read tool", "(attached as images, in this order)"), images=paths, timeout=300)
+        else:
+            exe = ai.find_exe("claude")
+            r = subprocess.run([exe, "-p", "--output-format", "text", "--allowedTools", "Read",
+                                "--add-dir", str(Path(paths[0]).parent)],
+                               input=CHECK_PROMPT.format(files="\n".join(paths), expect=exp), capture_output=True,
+                               text=True, encoding="utf-8", timeout=300)
+            if r.returncode != 0:
+                return None
+            out = r.stdout
+        m = re.search(r"\{.*\}", out or "", re.S)
+        if not m:
             return None
         d = json.loads(m.group(0))
         return {"ok": bool(d.get("ok")), "problems": [str(p)[:120] for p in (d.get("problems") or [])][:8],
-                "by": ai_name(cfg["llm_model"])}
-    except (OSError, subprocess.SubprocessError, ValueError) as e:
+                "by": who}
+    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as e:
         log.info("frame check skipped: %s", e)
         return None

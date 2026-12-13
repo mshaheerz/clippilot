@@ -107,11 +107,13 @@ platforms:
     privacy: SELF_ONLY           # unaudited TikTok apps can only post private (SELF_ONLY)
     extra_hashtags: [fyp]
 
-# AI that picks moments and writes titles.
-#   claude-code = uses the Claude Code app on this PC with your Claude plan (no API key)
+# AI that picks moments and writes titles (panel: Settings > AI agent). All run on this PC with your own plan:
+#   claude-code = Claude Code app (Claude plan)    codex = OpenAI Codex CLI (ChatGPT plan)
+#   antigravity = Google Antigravity CLI (agy, Google sign-in)
 #   or an AI Gateway model id like anthropic/claude-sonnet-5.5 (key in .env)
 llm_model: claude-code
-create_ai_check: true          # Create style kits: Claude (claude-code only) looks at 3 stills of each new video
+llm_fallback: ""               # backup agent when the main one fails or hits its limit: "" (none), claude-code, codex, antigravity
+create_ai_check: true          # Create style kits: the AI looks at 3 stills of each new video (Claude or Codex; skipped otherwise)
 create_custom_props: true      # Create style kits: the AI draws a picture when the library has none that fits
 whisper_model: base            # tiny | base | small | medium (bigger = better, slower)
 reframe: auto                  # auto = follow the speaker's face in 9:16 (face-cam over gameplay for streams);

@@ -222,11 +222,18 @@
         </section>
         <section class="card">
           <h2>Quality filters</h2>
-          <div class="setrow"><div><div>Skip ads and promotions</div><div class="note">Sales words, phone numbers, Claude's ad check</div></div><button class="toggle" id="skipAds" aria-label="Skip ads"></button></div>
-          <div class="setrow"><div><div>Minimum video quality</div><div class="note">Claude's rating out of 10 (0 = off)</div></div><div class="range"><input id="minQ" type="range" min="0" max="10" aria-label="Minimum video quality"><output id="minQv"></output></div></div>
+          <div class="setrow"><div><div>Skip ads and promotions</div><div class="note">Sales words, phone numbers, the AI's ad check</div></div><button class="toggle" id="skipAds" aria-label="Skip ads"></button></div>
+          <div class="setrow"><div><div>Minimum video quality</div><div class="note">The AI's rating out of 10 (0 = off)</div></div><div class="range"><input id="minQ" type="range" min="0" max="10" aria-label="Minimum video quality"><output id="minQv"></output></div></div>
           <div class="setrow"><div><div>Minimum clip virality</div><div class="note">Clips below this are dropped (0 = off)</div></div><div class="range"><input id="minC" type="range" min="0" max="10" aria-label="Minimum clip virality"><output id="minCv"></output></div></div>
           <div class="setrow"><div><div>Clips per channel</div><div class="note">At most this many clips from one channel in <input id="chanDays" class="input tiny" type="number" min="1" max="60" aria-label="Days"> days (0 = no limit)</div></div><label for="chanMax" class="sr">Clips per channel</label><input id="chanMax" class="input small" type="number" min="0" max="50"></div>
           <div class="setrow"><div><div>Creative Commons only</div><div class="note">Turning off raises copyright-strike risk</div></div><button class="toggle" id="ccOn" aria-label="Creative Commons only"></button></div>
+        </section>
+        <section class="card">
+          <h2>AI agent</h2>
+          <div class="note">The AI that screens videos, picks moments, writes titles and Create scripts. It runs on this PC with your own plan, no API key.</div>
+          <div class="setrow"><div><div>Main AI</div><div class="note" id="agentNote"></div></div><div class="seg" id="agentSeg" role="radiogroup" aria-label="Main AI"></div></div>
+          <div class="setrow"><div><div>Backup AI</div><div class="note">Used when the main one fails or hits its limit</div></div><div class="seg" id="fallbackSeg" role="radiogroup" aria-label="Backup AI"></div></div>
+          <div id="agentRows"></div>
         </section>
         <section class="card">
           <h2>Phone access</h2>

@@ -1,5 +1,6 @@
 """Ask the AI to pick the best moments and write titles/descriptions."""
-import json, os, re, shutil, subprocess
+import json, os, re, shutil, subprocess, tempfile
+from pathlib import Path
 import requests
 from .common import log, progress
 
@@ -49,37 +50,207 @@ TRANSCRIPT:
 """
 
 
-def chat_claude_cli(prompt):
-    """Use the Claude Code app on this PC (your Claude plan), no API key needed."""
-    exe = shutil.which("claude") or shutil.which("claude.cmd") or shutil.which("claude.exe")
+from .agents import AGENTS, agent_key, find_exe, agents_info  # noqa: F401  (stdlib-only table)
+
+TIMEOUT = 900
+AGY_INLINE_MAX = 24000   # longer prompts go to agy as a file (Windows command lines stop near 32k chars)
+
+
+def _need_exe(key):
+    a = AGENTS[key]
+    exe = find_exe(a["exe"])
     if not exe:
-        raise RuntimeError("Claude Code CLI not found. Install it: npm i -g @anthropic-ai/claude-code, then run 'claude' once to sign in")
+        raise RuntimeError(f"{a['name']} CLI not found. Install it: {a['install']}, then {a['login']}")
+    return exe
+
+
+def _fail(name, r):
+    err = ((r.stderr or "") + "\n" + (r.stdout or "")).strip()
+    return RuntimeError(f"{name} failed (exit {r.returncode}): {err[-500:] or 'no output'}")
+
+
+def chat_claude_cli(prompt, timeout=TIMEOUT):
+    """Use the Claude Code app on this PC (your Claude plan), no API key needed."""
+    exe = _need_exe("claude-code")
     r = subprocess.run([exe, "-p", "--output-format", "text"], input=prompt, capture_output=True,
-                       text=True, encoding="utf-8", timeout=900)
+                       text=True, encoding="utf-8", timeout=timeout)
     if r.returncode != 0:
-        raise RuntimeError(f"claude failed: {r.stderr[-500:]}")
+        raise _fail("claude", r)
     return r.stdout
 
 
+def chat_codex(prompt, images=(), timeout=TIMEOUT):
+    """OpenAI Codex CLI with your ChatGPT plan: prompt on stdin, read-only sandbox, nothing saved,
+    the final answer read from the file -o writes (stdout also carries progress lines)."""
+    exe = _need_exe("codex")
+    with tempfile.TemporaryDirectory(prefix="clippilot-codex-") as d:
+        out = Path(d) / "answer.txt"
+        cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral",
+               "--color", "never", "-C", d, "-o", str(out), "-"]
+        for img in images:
+            cmd += ["-i", str(img)]
+        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout)
+        text = out.read_text(encoding="utf-8", errors="replace") if out.exists() else ""
+        if r.returncode != 0 or not text.strip():
+            raise _fail("codex", r)
+        return text
+
+
+def _agy_saved_answer(workdir):
+    """agy -p sometimes prints nothing when another program runs it (antigravity-cli issue #76):
+    read its last answer from its own saved conversation for our (unique) working folder."""
+    base = Path.home() / ".gemini" / "antigravity-cli"
+    try:
+        convs = json.loads((base / "cache" / "last_conversations.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    want = os.path.normcase(os.path.realpath(workdir))
+    items = convs.items() if isinstance(convs, dict) else enumerate(convs if isinstance(convs, list) else [])
+    cid = ""
+    for k, v in items:
+        path = k if isinstance(k, str) else ""
+        if isinstance(v, dict):
+            path = v.get("cwd") or v.get("workspace") or v.get("path") or path
+            v = v.get("conversation_id") or v.get("id") or v.get("cid") or ""
+        if path and os.path.normcase(os.path.realpath(str(path))) == want and v:
+            cid = str(v)
+    if not cid:
+        return ""
+    answer = ""
+    try:
+        with open(base / "brain" / cid / ".system_generated" / "logs" / "transcript.jsonl", encoding="utf-8") as f:
+            for line in f:
+                if "PLANNER_RESPONSE" not in line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                found = []
+                def walk(x):
+                    if isinstance(x, dict):
+                        for kk, vv in x.items():
+                            if kk in ("content", "text", "response") and isinstance(vv, str) and vv.strip():
+                                found.append(vv)
+                            else:
+                                walk(vv)
+                    elif isinstance(x, list):
+                        for vv in x:
+                            walk(vv)
+                walk(ev)
+                if found:
+                    answer = found[-1]
+    except OSError:
+        return ""
+    return answer
+
+
+def chat_antigravity(prompt, timeout=TIMEOUT):
+    """Google Antigravity CLI with your Google sign-in. Short prompts go inline; long ones (and any prompt
+    when agy is a .cmd/.bat shim, where cmd.exe would mangle newlines and & | < >) are saved to a file
+    in a fresh working folder that agy is asked to read."""
+    exe = _need_exe("antigravity")
+    with tempfile.TemporaryDirectory(prefix="clippilot-agy-") as d:
+        shim = exe.lower().endswith((".cmd", ".bat"))
+        if len(prompt) <= AGY_INLINE_MAX and not shim:
+            ask = prompt
+        else:
+            (Path(d) / "prompt.md").write_text(prompt, encoding="utf-8")
+            ask = ("Read the file prompt.md in the current folder and do exactly what it asks. "
+                   "Reply with only the answer it asks for, nothing else.")
+        r = subprocess.run([exe, "-p", ask, "--output-format", "json"], cwd=d, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        out = (r.stdout or "").strip()
+        text, err = "", ""
+        m = re.search(r"\{.*\}", out, re.S)
+        if m:
+            try:
+                env = json.loads(m.group(0))
+                if isinstance(env, dict) and ("response" in env or "status" in env):
+                    text = str(env.get("response") or "")
+                    e = env.get("error")
+                    err = (e.get("message") if isinstance(e, dict) else str(e or "")) or ""
+                    if str(env.get("status") or "").upper() in ("ERROR", "FAILED") and not err:
+                        err = "status " + str(env.get("status"))
+            except ValueError:
+                pass
+        if not text and out and not m:
+            text = out                      # plain text answer
+        if not text and not err:
+            text = _agy_saved_answer(d)    # silent stdout bug
+        if r.returncode != 0 or err or not text.strip():
+            if err:
+                r = subprocess.CompletedProcess(r.args, r.returncode, r.stdout, (r.stderr or "") + "\n" + err)
+            raise _fail("agy", r)
+        return text
+
+
 def ai_name(model):
+    key = agent_key(model)
+    if key:
+        return AGENTS[key]["name"]
     m = str(model).lower()
-    if m in ("claude-code", "claude_cli", "claude") or "claude" in m or "anthropic" in m:
+    if "claude" in m or "anthropic" in m:
         return "Claude"
     return str(model).split("/")[-1]
 
 
-def chat(model, prompt):
-    if model in ("claude-code", "claude_cli", "claude"):
-        return chat_claude_cli(prompt)
-    key = os.environ.get("AI_GATEWAY_API_KEY")
-    if not key:
+def _chat_one(model, prompt, timeout=TIMEOUT):
+    key = agent_key(model)
+    if key == "claude-code":
+        return chat_claude_cli(prompt, timeout=timeout)
+    if key == "codex":
+        return chat_codex(prompt, timeout=timeout)
+    if key == "antigravity":
+        return chat_antigravity(prompt, timeout=timeout)
+    api_key = os.environ.get("AI_GATEWAY_API_KEY")
+    if not api_key:
         raise RuntimeError("AI_GATEWAY_API_KEY missing in .env")
-    r = requests.post(f"{GATEWAY}/chat/completions", timeout=300,
-                      headers={"Authorization": f"Bearer {key}"},
+    r = requests.post(f"{GATEWAY}/chat/completions", timeout=min(timeout, 300),
+                      headers={"Authorization": f"Bearer {api_key}"},
                       json={"model": model, "messages": [{"role": "user", "content": prompt}],
                             "temperature": 0.4})
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
+
+
+def fallback_for(model):
+    """The backup agent from config (llm_fallback), or None (off, same as the main one, or unreadable)."""
+    try:
+        from .common import load_config
+        fb = agent_key(load_config().get("llm_fallback"))
+    except Exception:  # config missing/broken: no fallback, never a crash here
+        return None
+    return fb if fb and fb != agent_key(model) else None
+
+
+def chat(model, prompt):
+    """Ask the chosen AI. If it fails (not installed, signed out, limit reached) and a backup agent is
+    set in Settings (llm_fallback), the same prompt goes to the backup."""
+    try:
+        return _chat_one(model, prompt)
+    except Exception as e:
+        fb = fallback_for(model)
+        if not fb:
+            raise
+        log.warning("%s failed (%s); asking %s instead", ai_name(model), str(e)[:300], AGENTS[fb]["name"])
+        progress(f"{ai_name(model)} failed, asking {AGENTS[fb]['name']} instead", str(e)[:120],
+                 actor=AGENTS[fb]["name"])
+        return _chat_one(fb, prompt)
+
+
+def test_agent(model, timeout=180):
+    """Send a tiny prompt -> {"ok", "reply", "seconds", "error"} (never raises)."""
+    import time
+    t = time.time()
+    try:
+        reply = _chat_one(model, "Reply with only the word OK.", timeout=timeout).strip()
+        return {"ok": bool(reply), "reply": reply[:200], "seconds": round(time.time() - t, 1), "error": ""}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "reply": "", "seconds": round(time.time() - t, 1), "error": f"no answer in {timeout} s"}
+    except Exception as e:
+        return {"ok": False, "reply": "", "seconds": round(time.time() - t, 1), "error": str(e)[-400:]}
 
 
 SCREEN_PROMPT = """You screen videos before we cut YouTube Shorts from them (credited). We want VIEWS:
@@ -358,3 +529,9 @@ def relevance(cfg, topic, cands):
     data = parse_json(chat(cfg["llm_model"], RELEVANCE_PROMPT.format(topic=topic, videos="\n".join(items))))
     return {str(v.get("id")): (bool(v.get("relevant")), str(v.get("reason") or "")[:120])
             for v in data.get("videos", []) if v.get("id")}
+
+
+if __name__ == "__main__":   # python -m clipper.ai --test codex  (the panel's Test button)
+    import sys
+    if len(sys.argv) == 3 and sys.argv[1] == "--test":
+        print(json.dumps(test_agent(sys.argv[2])))

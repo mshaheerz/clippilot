@@ -1,7 +1,10 @@
 # AI setup (picks the moments and writes titles)
 
-ClipPilot sends the video's transcript to Claude, which picks the best moments and writes
-the hook, title, description and hashtags. There are two ways to connect it. Choose one.
+ClipPilot sends the video's transcript to an AI, which picks the best moments and writes
+the hook, title, description and hashtags. Pick it in the panel under **Settings > AI agent**
+(or `llm_model` in `config.yaml`). Claude is the default. You can also set a **Backup AI**
+(`llm_fallback`): when the main one fails or hits its limit, the same request goes to the backup.
+Each agent row has a **Test** button that sends a tiny prompt.
 
 ## Option A: Claude Code with your Claude plan (default, no API key)
 
@@ -14,6 +17,30 @@ Uses your existing Claude subscription (Pro or Max). In `config.yaml`: `llm_mode
 3. Check: `claude -p "say hi"` prints a reply.
 
 The daily run calls `claude -p` for you in the background. Each clip uses one short request.
+
+## Option C: OpenAI Codex CLI with your ChatGPT plan
+
+`llm_model: codex`
+
+1. Install: `npm i -g @openai/codex` (needs Node.js).
+2. Run `codex` once in a terminal, choose **Sign in with ChatGPT**, then exit.
+3. Check: `codex exec --skip-git-repo-check "say hi"` prints a reply.
+
+ClipPilot runs `codex exec` with a read-only sandbox and saves no sessions. It can also do the
+Create frame check (the stills are attached as images).
+
+## Option D: Google Antigravity CLI (agy)
+
+`llm_model: antigravity`
+
+1. Install the Antigravity CLI from https://antigravity.google (the command is `agy`).
+2. Run `agy` once in a terminal and sign in with Google.
+3. Check: `agy -p "say hi"` prints a reply.
+
+ClipPilot runs `agy -p --output-format json`; long prompts are saved to a temp file that agy is asked
+to read. Known issue: agy sometimes prints nothing when another program runs it; ClipPilot then reads
+agy's saved answer from `~/.gemini/antigravity-cli`. If it still fails, set a Backup AI. The Create
+frame check is skipped with Antigravity.
 
 ## Option B: an API key
 

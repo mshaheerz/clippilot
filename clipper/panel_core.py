@@ -18,7 +18,8 @@ LOG = ROOT / "data" / "clipper.log"
 RUN_OUT = ROOT / "data" / "panel_run.log"  # console output of runs started from the panel
 PROGRESS = ROOT / "data" / "progress.json"
 EVENTS = ROOT / "data" / "progress.jsonl"
-ACTOR_COLORS = {"yt-dlp": "#dc2626", "Whisper": "#0d9488", "Claude": "#d97706", "ffmpeg": "#16a34a",
+ACTOR_COLORS = {"yt-dlp": "#dc2626", "Whisper": "#0d9488", "Claude": "#d97706", "Codex": "#0f766e",
+                "Antigravity": "#ca8a04", "ffmpeg": "#16a34a",
                 "YouTube API": "#b91c1c", "Instagram API": "#c026d3", "Facebook API": "#2563eb",
                 "TikTok API": "#111827", "ClipPilot": "#6b7280"}
 

@@ -19,7 +19,7 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 
-const ACTORS = { "yt-dlp": "#FF7A4D", "Whisper": "#8FB8FF", "Claude": "#E0A3FF", "ffmpeg": "#7FD8A4",
+const ACTORS = { "yt-dlp": "#FF7A4D", "Whisper": "#8FB8FF", "Claude": "#E0A3FF", "Codex": "#7DE3D3", "Antigravity": "#F2D16B", "ffmpeg": "#7FD8A4",
   "YouTube API": "#FF6B6B", "Instagram API": "#F59AD8", "Facebook API": "#7FA8FF", "TikTok API": "#9DE5E5",
   "ClipPilot": "#A9B0BD", "Voice": "#F5C46B", "Renderer": "#7FD8A4", "Trends": "#FF9F43" };
 const actorColor = a => ACTORS[a] || (/chat/i.test(a || "") ? "#F5C46B" : "#C3A6FF");
@@ -216,7 +216,7 @@ function bindMake() {
     ev.preventDefault();
     const topic = $("#topicInput").value.trim(), nonCc = $("#nonCc").checked;
     if (topic.length < 3) { $("#topicInput").focus(); return toast("Type a subject first, e.g. a news story or trend.", true); }
-    if (!await confirmBox(`Find a video about "${topic}" and clip it?`, "Searches recent videos about it (English + Malayalam, most viewed this week and newest), Claude keeps only the ones really about it, then 1 clip is made and posted per your Settings." + (nonCc ? "\n\nNon-Creative-Commons videos are allowed for this run: reposting them can get your channel a copyright strike." : ""), "Find & clip")) return;
+    if (!await confirmBox(`Find a video about "${topic}" and clip it?`, "Searches recent videos about it (English + Malayalam, most viewed this week and newest), the AI keeps only the ones really about it, then 1 clip is made and posted per your Settings." + (nonCc ? "\n\nNon-Creative-Commons videos are allowed for this run: reposting them can get your channel a copyright strike." : ""), "Find & clip")) return;
     toast(`Starting Find & clip for "${topic}"…`);
     await api("/api/run", { kind: "topic", topic, include_non_cc: nonCc });
     $("#nonCc").checked = false; toast("Started: watch Live activity."); poll1();
@@ -651,7 +651,7 @@ async function ensureSettings() { if (!S.settings) await loadSettings(true); ret
 
 const SRC_KEYS = ["discovery_mode", "languages", "search_topics", "exclude_keywords", "allowed_creators", ...WEIGHT_ROWS.map(r => r[0])];
 const SET_KEYS = ["clips_per_day", "max_videos_per_run", "upload", "auto_upload", "privacy", "skip_promotional", "min_quality", "min_clip_score",
-  "max_clips_per_channel", "channel_window_days", "creative_commons_only"];
+  "max_clips_per_channel", "channel_window_days", "creative_commons_only", "llm_model", "llm_fallback"];
 function draftFrom(st, which) {
   const c = JSON.parse(JSON.stringify(st.config));
   if (which === "sources") return Object.fromEntries(SRC_KEYS.map(k => [k, c[k]]));
@@ -806,7 +806,39 @@ function renderSettings() {
     if (!v && !await confirmBox("Turn off Creative Commons only?", "Without this, ClipPilot may use videos that are NOT licensed for reuse.\n\nThat greatly raises the risk of copyright claims and strikes on your channel.", "Turn it off")) return;
     d.creative_commons_only = v; re();
   }));
+  renderAgents(d, st, re);
   renderPhone();
+}
+const AGENT_TESTS = {};
+function renderAgents(d, st, re) {
+  const list = st.agents || [], name = k => (list.find(a => a.key === k) || {}).name || k;
+  const opts = list.map(a => [a.key, a.name]);
+  if (d.llm_model && !list.some(a => a.key === d.llm_model)) opts.push([d.llm_model, "API: " + d.llm_model.split("/").pop()]);
+  seg($("#agentSeg"), opts, d.llm_model, v => { d.llm_model = v; if (d.llm_fallback === v) d.llm_fallback = ""; re(); });
+  const main = list.find(a => a.key === d.llm_model);
+  $("#agentNote").textContent = !main ? "AI Gateway model (key in .env)" :
+    (main.installed ? "" : "Not installed on this PC: ") + (main.sees_images ? "also checks Create frames" : "Create frame check is skipped");
+  seg($("#fallbackSeg"), [["", "None"], ...list.filter(a => a.key !== d.llm_model).map(a => [a.key, a.name])],
+    d.llm_fallback || "", v => { d.llm_fallback = v; re(); });
+  $("#agentRows").replaceChildren(...list.map(a => {
+    const t = AGENT_TESTS[a.key];
+    const note = t === "busy" ? "Testing… (up to a minute or two)" :
+      t ? (t.works ? `Works: answered "${t.reply}" in ${t.seconds} s` : `Didn't work: ${t.problem || "no answer"}`) :
+      a.installed ? `Installed. If it isn't signed in yet: ${a.login}.` : `Not installed. ${a.install}, then ${a.login}.`;
+    return h("div", { class: "setrow" },
+      h("div", {}, h("div", { text: a.name + (a.key === d.llm_model ? " (main)" : a.key === d.llm_fallback ? " (backup)" : "") }),
+        h("div", { class: "note" + (t && t !== "busy" && !t.works ? " warn" : ""), text: note })),
+      h("div", { class: "seg-row" },
+        h("span", { class: "chip" + (a.installed ? " ok" : ""), text: a.installed ? "Installed" : "Not found" }),
+        h("button", { class: "btn", text: "Test", disabled: t === "busy" ? true : undefined,
+          title: "Send a tiny prompt to check it answers",
+          onclick: run(async () => {
+            AGENT_TESTS[a.key] = "busy"; renderSettings();
+            try { AGENT_TESTS[a.key] = await api("/api/ai/test", { agent: a.key }); }
+            catch (e) { AGENT_TESTS[a.key] = { works: false, problem: e.message }; }
+            renderSettings();
+          }) })));
+  }));
 }
 function num(el, d, k) {
   if (document.activeElement !== el) el.value = d[k];

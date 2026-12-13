@@ -37,6 +37,7 @@ from clipper.create import stylekit as cstylekit  # noqa: E402
 from clipper import tagging, cuts as ccuts  # noqa: E402  (cuts: read-only look-ups, stdlib only)
 from clipper.editor import api as editor_api  # noqa: E402  (Editing page; stdlib only)
 from clipper import netaccess  # noqa: E402  (phone access: Wi-Fi + Tailscale; stdlib only)
+from clipper import agents  # noqa: E402  (AI agent table; stdlib only)
 
 WEB = Path(__file__).resolve().parent / "web"  # the page: index.html, app.js, app.css
 OUT = ROOT / "output"
@@ -52,7 +53,7 @@ DEFAULTS = {"clips_per_day": 1, "max_videos_per_run": 6, "upload": True, "auto_u
             "creative_commons_only": True, "skip_promotional": True, "min_quality": 6, "min_clip_score": 7,
             "max_clips_per_channel": 2, "channel_window_days": 7, "discovery_mode": "both",
             "search_topics": [], "exclude_keywords": [], "blocked_channels": [], "allowed_creators": [],
-            "languages": ["en"], **WEIGHTS}
+            "languages": ["en"], "llm_model": "claude-code", "llm_fallback": "", **WEIGHTS}
 
 
 # ---------------------------------------------------------------- small helpers
@@ -328,13 +329,15 @@ def platforms_info(cfg):
 def settings_payload(local):
     cfg = core.load_config()
     vals = {k: cfg.get(k, d) for k, d in DEFAULTS.items()}
+    vals["llm_model"] = agents.agent_key(vals["llm_model"]) or str(vals["llm_model"] or "claude-code")
+    vals["llm_fallback"] = agents.agent_key(vals["llm_fallback"]) or ""
     langs = cfg.get("languages")
     vals["languages"] = [str(x).lower() for x in (langs if langs is not None else
                                                    (["en"] if cfg.get("english_only") else ["en", "ml"]))]
     return {"config": vals, "platforms": platforms_info(cfg), "schedule": schedule_info(),
             "ignored_skip_words": core.ignored_skip_words(cfg), "creator_platforms": core.CREATOR_PLATFORMS,
             "creator_warning": core.CREATOR_WARNING, "private_note": core.PRIVATE_NOTE,
-            "phone": phone_info(local), "local": local, "queue": linkqueue.load()}
+            "phone": phone_info(local), "local": local, "queue": linkqueue.load(), "agents": agents.agents_info()}
 
 
 def phone_info(local=True):
@@ -418,17 +421,38 @@ def _as_creators(v):
     return out
 
 
+def _as_model(v):
+    v = str(v or "").strip()
+    key = agents.agent_key(v)
+    if key:
+        return key
+    if agents.GATEWAY_ID.fullmatch(v):
+        return v   # an AI Gateway model id (key in .env)
+    raise ValueError("pick Claude, Codex or Antigravity")
+
+
+def _as_fallback(v):
+    v = str(v or "").strip()
+    if not v or v == "none":
+        return ""
+    key = agents.agent_key(v)
+    if not key:
+        raise ValueError("pick Claude, Codex, Antigravity or none")
+    return key
+
+
 VALIDATE = {
     "clips_per_day": _as_int(1, 3), "max_videos_per_run": _as_int(1, 20), "upload": _as_bool, "auto_upload": _as_bool,
     "privacy": _as_choice("private", "public"), "languages": _as_langs, "creative_commons_only": _as_bool,
     "skip_promotional": _as_bool, "min_quality": _as_int(0, 10), "min_clip_score": _as_int(0, 10),
     "max_clips_per_channel": _as_int(0, 50), "channel_window_days": _as_int(1, 60),
     "discovery_mode": _as_choice("topics", "trending", "both"), "search_topics": _as_words(80, 1),
+    "llm_model": _as_model, "llm_fallback": _as_fallback,
     "exclude_keywords": _as_words(60), "blocked_channels": _as_words(200), "allowed_creators": _as_creators,
     **{k: _as_float(0, 3) for k in WEIGHTS},
     **{f"platforms.{k}": _as_bool for k, _, _ in core.PLATFORMS},
 }
-LABELS = {"search_topics": "Topics", "languages": "Languages", "allowed_creators": "Allowed creators"}
+LABELS = {"llm_model": "AI agent", "llm_fallback": "Backup agent", "search_topics": "Topics", "languages": "Languages", "allowed_creators": "Allowed creators"}
 
 
 def save_settings(body):
@@ -451,6 +475,11 @@ def save_settings(body):
                 changes[k] = v
         elif cfg.get(k, DEFAULTS.get(k)) != v or k not in cfg:
             changes[k] = v
+    model = changes.get("llm_model", cfg.get("llm_model", DEFAULTS["llm_model"]))
+    fb = changes.get("llm_fallback", cfg.get("llm_fallback", ""))
+    if fb and agents.agent_key(fb) == agents.agent_key(model):
+        if "llm_fallback" in changes or "llm_model" in changes:
+            changes["llm_fallback"] = ""   # a backup equal to the main agent means none
     done = []
     if changes:
         core.save_config(changes)
@@ -1021,6 +1050,29 @@ def p_settings(h, b):
     return {"done": save_settings(b)}
 
 
+def p_ai_test(h, b):
+    """Settings > AI agent > Test: a tiny prompt to that agent, in its own process (the panel stays stdlib-only)."""
+    key = agents.agent_key(b.get("agent"))
+    if not key:
+        return "Unknown AI agent."
+    res, err = None, "the test could not run"
+    try:
+        r = subprocess.run([sys.executable, "-m", "clipper.ai", "--test", key], cwd=str(ROOT), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=240,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        lines = (r.stdout or "").strip().splitlines()
+        err = (r.stderr or "").strip()[-400:] or err
+        res = json.loads(lines[-1]) if lines else None
+    except subprocess.TimeoutExpired:
+        err = "no answer in 4 minutes"
+    except (OSError, ValueError):
+        pass
+    if not isinstance(res, dict):
+        res = {"ok": False, "reply": "", "seconds": 0, "error": err}
+    return {"works": bool(res.get("ok")), "reply": res.get("reply", ""), "seconds": res.get("seconds", 0),
+            "problem": res.get("error", ""), "agent": key, "name": agents.AGENTS[key]["name"]}
+
+
 def p_block(h, b):
     name = " ".join(str(b.get("channel") or "").split())
     if not name:
@@ -1144,7 +1196,7 @@ def p_open_log(h, b):
 
 POST_ROUTES = {
     "/api/run": p_run, "/api/stop": p_stop, "/api/queue/add": p_queue_add, "/api/queue/remove": p_queue_remove,
-    "/api/settings": p_settings, "/api/block": p_block, "/api/clip/publish": p_clip_publish,
+    "/api/settings": p_settings, "/api/ai/test": p_ai_test, "/api/block": p_block, "/api/clip/publish": p_clip_publish,
     "/api/clip/delete": p_clip_delete, "/api/connect": p_connect, "/api/meta/pages": p_meta_pages,
     "/api/meta/save": p_meta_save, "/api/phone": p_phone, "/api/firewall": p_firewall, "/api/open-log": p_open_log,
     "/api/create": p_create, "/api/create/draft": p_create_draft,
