@@ -107,7 +107,7 @@ class FallbackTests(unittest.TestCase):
             return "from " + model
         with mock.patch.object(ai, "_chat_one", side_effect=one), \
                 mock.patch("clipper.common.load_config", return_value={"llm_fallback": "codex"}), \
-                mock.patch.object(ai, "progress"):
+                mock.patch.object(ai, "progress"), mock.patch.object(ai, "log"):  # log: never write to the real data/
             self.assertEqual(ai.chat("claude-code", "p"), "from codex")
         self.assertEqual(calls, ["claude-code", "codex"])
 
