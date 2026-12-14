@@ -1,7 +1,7 @@
 # ClipPilot: implementation state
 
 Read this first in a new chat. Update it after every change (one line per change is enough).
-Last updated: 2026-12-13.
+Last updated: 2026-12-14.
 
 ## What it is
 Local Python tool (Windows PC, Linux works too). Every day it finds viral videos from other
@@ -49,6 +49,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | Create "Vault Game" (look `vault`; a format, not a kit): one 3D flight over a bank vault door; the dial rests on 3 digits the voice never says, the door opens, the topic's facts appear in a gold frame, viewers comment the digits. Own prompt/checks with fixed scenes (hook, count, watch, 3x stop, crack, 1-8x reveal, cta), `code` (random, editable in the panel; the AI is never told it), `create.answer` in the video json. vault.py `plan()` makes the dial angles (120/s), camera poses and event times from the real word times; the page draws them and vaultsound.py makes effects + music from them (numpy, no sample files). Real GPU (d3d11) with sub-frame motion blur, 1 sample on software WebGL | working (new 12-12): English + Malayalam test Shorts in output/kit-tests/ (vault.mp4, vault_ml.mp4), 35-39 s drawn in 4.5-5.5 min on the iGPU, frame check ok; not listened to by a person yet | clipper/create/vault.py, vaultsound.py, kits/vault/, tests/test_vault.py |
 | Look cards: a grid with a still per style; hovering (phone: tapping) plays a 4-6 s silent loop in the card, plus a bigger copy beside the form when there is room (12 stills + clips, ~1 MB; new kit = add a line to CUTS and run the script). If the panel is older than the files, the cards stay plain and a note asks for a restart | working (12-12; tried in Chrome, desktop + emulated phone) | scripts/look_previews.py, clipper/web/looks/, app.js `lookCards`, `/looks/<look>.jpg, .mp4` |
 | YouTube upload (private, spacing 6 h) | working | platforms/youtube.py |
+| YouTube sign-in: Reconnect is always a fresh browser sign-in (5 min limit; needs `client_secret.json`), Disconnect, "sign-in expired" status once Google refuses the saved token (`expired` in youtube_token.json); uploads never open a browser | working (new 12-14; Reconnect done live by shaheer, the new token refreshes) | platforms/youtube.py, `/api/connect`, `/api/disconnect` |
 | Instagram Reels, Facebook Reels, TikTok uploaders | written, UNTESTED live, disabled | platforms/*.py, docs/*-SETUP.md |
 | Allow-listed Twitch/Kick/Rumble creators | written, list empty, untested live | creators.py |
 | Editing page `/editor/` (clideo-style): own uploads + ClipPilot clips, timeline split/trim/freeze/speed/duplicate, fill/fit/blur/face-follow, flip/rotate, adjust, fades, texts with styles+anims (Malayalam ok), subtitles (Whisper), music with ducking, watermark/progress bar/end card, undo/redo, autosave, phone layout | working (new 12-10; preview+export tried in browser) | clipper/editor/ (store, render, ass, jobs, api), web/editor/ (Preact+htm vendored, js/tools/*) |
@@ -84,6 +85,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - YouTube bot check: if it lasts longer than the ~4 min of waits the run stops early; no cookies support (it can put the account at risk). Comments and the 144p copy are skipped, not retried. Searches take about a minute longer.
 - Find trending has no minimum views for allow-listed Kick clips (12-12: 6 tries spent on tiny ones).
 - Twitch VOD chat mostly unavailable; Kick clip listing often blocked by Cloudflare.
+- YouTube sign-in: an expired one is only noticed at the next upload; the panel cannot show which channel is connected (upload-only scope); Disconnect forgets the token locally, it does not revoke it at Google.
 - Instagram/Facebook/TikTok never run against live APIs.
 - Phone access: plain HTTP (fine at home; Tailscale encrypts the rest). Tailscale needs the app on PC + phone and the same login; the PC must be on.
 - The panel does not reload its own Python code: after a code update it must be restarted. Double-clicking `ClipPilot.bat` now does that (stops an outdated idle panel and starts the new one; a busy one is kept and shows an "updated" note).
@@ -128,3 +130,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-12: Create pictures match the story: 198 new props (bamboo, airport, vehicles, animals, food, places…), ~110 Low-Poly 3D models, natural colours, AI-drawn props when the library has none, the AI frame check knows what each still should show; tiny background flowers, no comma in 4-digit numbers.
 - 2026-12-12: new Create format Vault Game (method from shaheer's vault-recipe folder, own code, art and sound for 9:16): hidden three-number code, 3D vault door, dial/camera/sound planned from the voice; panel: secret numbers box, fixed scenes; tests/test_vault.py.
 - 2026-12-13: AI agents: Codex and Antigravity besides Claude (default), backup agent, Settings > AI agent with Test buttons, Codex frame check; tests/test_agents.py (its backup test no longer writes to the real log).
+- 2026-12-14: fix YouTube Reconnect stuck on invalid_grant (it refreshed the dead token): fresh sign-in, Disconnect button, clear "sign-in expired" message, result shown after the sign-in; tests/test_youtube_login.py.

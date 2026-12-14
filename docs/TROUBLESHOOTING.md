@@ -44,8 +44,8 @@ check the Logs tab. The panel then shows "the last run stopped unexpectedly".
 The Google account you signed in with is not a test user. Add it: Google Cloud console →
 OAuth consent screen / Google Auth Platform → Audience → Test users. See [YOUTUBE-SETUP.md](YOUTUBE-SETUP.md).
 
-**Uploads worked, then stopped after about a week (`invalid_grant`, `Token has been expired or revoked`)**
-The app is in Testing mode, which ends the sign-in after 7 days. Press **Reconnect YouTube**,
+**Uploads worked, then stopped after about a week ("YouTube sign-in expired", `invalid_grant`)**
+Usually the app is in Testing mode, which ends the sign-in after 7 days. Press **Reconnect** on YouTube in Settings,
 or publish the app once (Audience → Publish app) so it stops happening.
 
 **Uploaded videos are private**

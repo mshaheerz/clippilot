@@ -56,7 +56,7 @@ the same settings.
   - Daily run on/off and time (Windows Task Scheduler "ClipPilot" / cron).
   - Clips per day, videos per run, and at most N clips per channel per week.
   - Quality filters.
-  - Platforms, with **Connect**.
+  - Platforms, with **Connect** / **Reconnect** (always a fresh sign-in) and **Disconnect** for YouTube.
   - Phone access.
 
   **Save** writes only the changed lines of `config.yaml` and keeps your comments.

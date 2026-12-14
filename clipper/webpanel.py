@@ -185,6 +185,9 @@ def thumb(stem):
 
 # ---------------------------------------------------------------- runs
 
+LOGINS = ("Connect TikTok", "Reconnect YouTube")  # sign-ins, allowed during a run
+
+
 class Runner:
     """Starts ClipPilot runs (scripts/windows/run_daily.bat / scripts/linux/run_daily.sh), like the Tk panel."""
 
@@ -202,7 +205,7 @@ class Runner:
             if self.busy():
                 return f"{self.label} is still going."
             h = runlock.holder()
-            if h and label not in ("Connect TikTok", "Reconnect YouTube"):
+            if h and label not in LOGINS:
                 return f"A run is already going (started {h.get('started')})."
             cmd = os.environ.get("CLIPPER_PANEL_RUN_CMD")  # testing hook: replace the real command
             cmd = cmd.split("|") if cmd else (["cmd", "/c", str(core.RUN_BAT)] if core.IS_WIN
@@ -309,7 +312,7 @@ def status():
     except Exception:  # noqa: BLE001
         pass
     return {"running": bool(own or h or p.get("running")), "own": own, "label": RUNNER.label if own else "",
-            "own_started": RUNNER.started if own else None,
+            "own_started": RUNNER.started if own else None, "login_result": login_result(),
             "lock": h, "progress": p, "events": core.read_events(80), "run_start": last.get("start"),
             "schedule": schedule_cached(), "queue": len(linkqueue.load()),
             "clips_per_day": cfg.get("clips_per_day", 1), "stale": code_stale(), "now": time.time()}
@@ -1131,6 +1134,29 @@ def p_connect(h, b):
     return "Use the Instagram/Facebook connect dialog."
 
 
+def p_disconnect(h, b):
+    if b.get("platform") != "youtube":
+        return "Only YouTube can be disconnected here."
+    if RUNNER.busy() or runlock.holder():
+        return "Something is still running. Wait until it finishes, then disconnect."
+    from clipper.platforms import youtube
+    youtube.disconnect()
+    return {}
+
+
+def login_result():
+    """How the last YouTube / TikTok sign-in started here ended, or None."""
+    if not RUNNER.proc or RUNNER.busy() or RUNNER.label not in LOGINS:
+        return None
+    try:
+        lines = core.RUN_OUT.read_text(encoding="utf-8", errors="replace").split("\n")
+    except OSError:
+        lines = []
+    ok = RUNNER.proc.returncode == 0
+    msg = next((x.strip() for x in reversed(lines) if x.startswith("Connect failed")), "Connect failed: see the Logs tab.")
+    return {"ok": ok, "text": "Connected." if ok else msg}
+
+
 def p_meta_pages(h, b):
     tok = str(b.get("token") or "").strip()
     if not tok:
@@ -1197,7 +1223,8 @@ def p_open_log(h, b):
 POST_ROUTES = {
     "/api/run": p_run, "/api/stop": p_stop, "/api/queue/add": p_queue_add, "/api/queue/remove": p_queue_remove,
     "/api/settings": p_settings, "/api/ai/test": p_ai_test, "/api/block": p_block, "/api/clip/publish": p_clip_publish,
-    "/api/clip/delete": p_clip_delete, "/api/connect": p_connect, "/api/meta/pages": p_meta_pages,
+    "/api/clip/delete": p_clip_delete, "/api/connect": p_connect,
+    "/api/disconnect": p_disconnect, "/api/meta/pages": p_meta_pages,
     "/api/meta/save": p_meta_save, "/api/phone": p_phone, "/api/firewall": p_firewall, "/api/open-log": p_open_log,
     "/api/create": p_create, "/api/create/draft": p_create_draft,
     "/api/voice/key": p_voice_key, "/api/voice/sample": p_voice_sample,

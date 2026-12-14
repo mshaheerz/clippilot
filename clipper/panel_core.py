@@ -387,8 +387,10 @@ def platform_status(name):
         except (OSError, ValueError):
             return {}
     if name == "youtube":
-        return ((d / "youtube_token.json").exists(), "connected" if (d / "youtube_token.json").exists()
-                else "not set up")
+        t = js("youtube_token.json")
+        if t.get("expired"):  # set by platforms/youtube.py when Google refuses the sign-in
+            return False, "sign-in expired - reconnect"
+        return (True, "connected") if t else (False, "not set up")
     if name == "instagram":
         m = js("meta.json")
         if m.get("ig_user_id"):

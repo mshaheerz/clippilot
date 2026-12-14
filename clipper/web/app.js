@@ -101,6 +101,10 @@ async function poll() {
 }
 
 function renderRunbar(st) {
+  if (S.loginWait && st.login_result) {
+    S.loginWait = false; toast(st.login_result.text, !st.login_result.ok);
+    if (S.settings) loadSettings(true).catch(() => {});
+  }
   const p = st.progress || {}, sp = $("#runSpin"), bar = $("#runBar"), fill = $("#runBarFill");
   $("#stopBtn").hidden = !st.running;
   $$("#autoBtn, #clipNowBtn, #trendBtn, #topicBtn").forEach(b => b.disabled = st.running);
@@ -789,13 +793,14 @@ function renderSettings() {
   toggle($("#publicOn"), d.privacy === "public", v => { d.privacy = v ? "public" : "private"; re(); });
   $("#privateNote").textContent = st.private_note;
   $("#platformRows").replaceChildren(...st.platforms.map(p => {
-    const t = h("button", { class: "toggle", "aria-label": p.label });
+    const t = h("button", { class: "toggle", "aria-label": p.label }), expired = /expired/.test(p.status);
     toggle(t, d["platforms." + p.key], v => { d["platforms." + p.key] = v; re(); });
     return h("div", { class: "setrow" },
       h("div", {}, h("div", { text: p.label }), h("div", { class: "note", text: p.status })),
       h("div", { class: "seg-row" },
-        h("span", { class: "chip" + (p.connected ? " ok" : ""), text: p.connected ? "Connected" : "Not set up" }),
-        h("button", { class: "btn", text: p.connected ? "Reconnect" : "Connect", onclick: () => connect(p) }), t));
+        h("span", { class: "chip" + (p.connected ? " ok" : expired ? " bad" : ""), text: p.connected ? "Connected" : expired ? "Expired" : "Not set up" }),
+        h("button", { class: "btn", text: p.connected || expired ? "Reconnect" : "Connect", onclick: () => connect(p) }),
+        p.key === "youtube" && (p.connected || expired) ? h("button", { class: "btn danger", text: "Disconnect", onclick: () => disconnect(p) }) : "", t));
   }));
   toggle($("#skipAds"), d.skip_promotional, v => { d.skip_promotional = v; re(); });
   rng($("#minQ"), $("#minQv"), d, "min_quality");
@@ -899,7 +904,12 @@ async function connect(p) {
   const text = p.key === "youtube" ? "A browser window opens. Sign in with the Google account that owns your channel and allow access." + where
     : "A browser window opens. Log in to TikTok and allow access. Needs TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET in .env (docs/TIKTOK-SETUP.md)." + where;
   if (!await confirmBox(`Connect ${p.label}`, text, "Open login")) return;
-  try { await api("/api/connect", { platform: p.key }); toast("Login started: finish it in the browser window."); poll1(); }
+  try { await api("/api/connect", { platform: p.key }); toast("Login started: finish it in the browser window."); S.loginWait = true; poll1(); }
+  catch (e) { toast(e.message, true); }
+}
+async function disconnect(p) {
+  if (!await confirmBox(`Disconnect ${p.label}`, "ClipPilot forgets the sign-in on this PC, and uploads stop until you connect again. Your videos and channel are not touched.", "Disconnect")) return;
+  try { await api("/api/disconnect", { platform: p.key }); toast("YouTube disconnected."); await loadSettings(true); }
   catch (e) { toast(e.message, true); }
 }
 function bindSettings() {
