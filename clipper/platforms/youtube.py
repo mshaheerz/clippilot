@@ -11,7 +11,7 @@ TOKEN = ROOT / "data" / "youtube_token.json"
 
 
 LOGIN_TIMEOUT = 300  # seconds to finish the Google sign-in in the browser
-EXPIRED = "YouTube sign-in expired. Open Settings > Platforms and press Reconnect on YouTube."
+EXPIRED = "YouTube sign-in expired. Open Settings > Post to and press Reconnect on YouTube."
 
 
 class SignInExpired(PlatformError):
@@ -48,7 +48,7 @@ def get_service():
     from google.auth.transport.requests import Request
     from googleapiclient.discovery import build
     if not TOKEN.exists():
-        raise PlatformError("YouTube is not connected. Open Settings > Platforms and press Connect on YouTube.")
+        raise PlatformError("YouTube is not connected. Open Settings > Post to and press Connect on YouTube.")
     creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES)
     if not creds.valid:
         with _expiry_check():

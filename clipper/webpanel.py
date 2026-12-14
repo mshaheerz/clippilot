@@ -1267,8 +1267,8 @@ def replace_outdated(port):
     if started and newest <= started + 1:
         return False  # up to date
     st = _get(port, "/api/status")
-    if not st or st.get("running"):
-        return False  # busy (or needs a PIN): keep it
+    if st.get("running") or runlock.holder():
+        return False  # busy: keep it (no answer = started halfway through an update, so replace it)
     pid = ping.get("pid") or _listening_pid(port)
     if not pid or pid == os.getpid():
         return False

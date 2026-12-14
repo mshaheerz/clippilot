@@ -131,3 +131,4 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - 2026-12-12: new Create format Vault Game (method from shaheer's vault-recipe folder, own code, art and sound for 9:16): hidden three-number code, 3D vault door, dial/camera/sound planned from the voice; panel: secret numbers box, fixed scenes; tests/test_vault.py.
 - 2026-12-13: AI agents: Codex and Antigravity besides Claude (default), backup agent, Settings > AI agent with Test buttons, Codex frame check; tests/test_agents.py (its backup test no longer writes to the real log).
 - 2026-12-14: fix YouTube Reconnect stuck on invalid_grant (it refreshed the dead token): fresh sign-in, Disconnect button, clear "sign-in expired" message, result shown after the sign-in; tests/test_youtube_login.py.
+- 2026-12-14: ClipPilot.bat also replaces an outdated panel whose status call fails (one restarted halfway through an update showed "NameError: LOGINS" and was kept).

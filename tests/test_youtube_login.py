@@ -91,6 +91,19 @@ class YoutubeLogin(unittest.TestCase):
         self.assertEqual(youtube.status(), (False, "not set up"))
         self.assertTrue(self.secret.exists())
 
+    def test_broken_outdated_panel_is_replaced_unless_a_run_is_going(self):
+        ping = {"app": "ClipPilot", "pid": 999999, "started": 1}
+        for holder, stopped in (({"pid": 1}, False), (None, True)):
+            alive = mock.Mock(side_effect=[False])
+            with mock.patch.object(webpanel, "_get", side_effect=lambda port, path: ping if "ping" in path else {}), \
+                    mock.patch.object(webpanel.runlock, "holder", return_value=holder), \
+                    mock.patch.object(webpanel, "already_running", alive), \
+                    mock.patch.object(webpanel.core, "run_hidden") as kill, \
+                    mock.patch.object(webpanel.os, "kill"), mock.patch.object(webpanel.time, "sleep"):
+                self.assertEqual(webpanel.replace_outdated(1), stopped)
+            if webpanel.core.IS_WIN:
+                self.assertEqual(kill.called, stopped)
+
 
 if __name__ == "__main__":
     unittest.main()
