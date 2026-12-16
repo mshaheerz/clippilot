@@ -199,7 +199,7 @@ function setupKit(kit) {
     kit.draw(OX, t);
     OX.setTransform(1, 0, 0, 1, 0, 0); OX.globalAlpha = 1;
     const out = S.duration - t;
-    if (out < .45) { OX.fillStyle = `rgba(0,0,0,${clamp(1 - out / .45)})`; OX.fillRect(0, 0, W, H); }
+    if (out < .45 && (!S.shot_mode || S.last_shot)) { OX.fillStyle = `rgba(0,0,0,${clamp(1 - out / .45)})`; OX.fillRect(0, 0, W, H); }
   };
   window.seek = t => { frame(t); return true; };
   window.drawAt = window.seek;

@@ -132,7 +132,7 @@ class SettingsTests(unittest.TestCase):
             webpanel.VALIDATE["llm_fallback"]("gpt")
 
     def test_agents_info_lists_all_three(self):
-        with mock.patch.object(agents.shutil, "which", return_value=None):
+        with mock.patch.object(agents, "find_exe", return_value=None):  # whatever this PC has installed
             info = agents.agents_info()
         self.assertEqual([a["key"] for a in info], ["claude-code", "codex", "antigravity"])
         self.assertFalse(any(a["installed"] for a in info))

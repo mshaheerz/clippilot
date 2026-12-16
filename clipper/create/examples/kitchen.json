@@ -1,0 +1,35 @@
+{
+  "kit": "director", "version": 1,
+  "title": "One second too long", "description": "A rainy evening. A cup of tea. One brave biscuit.",
+  "hashtags": ["tea", "keralalife", "animation"], "brand": "", "tags": ["tea biscuit", "Kerala rain"],
+  "world": {
+    "id": "monsoon_kitchen", "name": "Monsoon kitchen",
+    "art": "Cinematic painterly animation, tactile gouache, Kerala home at monsoon dusk, muted teal and amber, warm practical light, cool rainy window. Original characters, no text in artwork.",
+    "assets": {
+      "kitchen_bg": {"kind": "background", "grid": 1, "ref": "builtin/kitchen/background.png", "prompt": "Portrait Kerala kitchen at rainy dusk, eye-level, teal plaster, warm amber pendant light, rainy window on the left, wood cupboards and copper vessels. Open foreground for separate actor and table layers. Background only; no people, no foreground table, cups or text."},
+      "arun_sheet": {"kind": "actor", "grid": 2, "ref": "builtin/kitchen/actor.png", "prompt": "Transparent 2x2 expression sprite sheet: same original young adult Kerala man, short curly black hair, light moustache, medium brown skin, teal short-sleeve shirt, seated waist-up frontal. Top left relaxed, top right curious, bottom left startled, bottom right disappointed looking down. Identical size and position within each quadrant, transparent gutters, arms down, no objects, labels or background. Cinematic painterly animation, amber light from upper left, cool fill."},
+      "arun_hand": {"kind": "prop", "grid": 1, "ref": "builtin/kitchen/hand.png", "prompt": "Transparent horizontal right forearm and pinching hand matching Arun: medium brown skin, warm amber light, teal sleeve at left elbow. Elbow attachment near 12% width/55% height, thumb/index grip near 94% width/47% height. Fingers pinch an invisible biscuit, no actual object. Textured painterly animation, no text or background."},
+      "tea_cup": {"kind": "prop", "grid": 1, "ref": "builtin/kitchen/cup.png", "prompt": "A single elegant teal ceramic tea cup with warm milk tea, isolated product cutout, painterly gouache cinematic animation art, no text, no people, genuinely transparent background. Warm amber and muted teal, Kerala evening kitchen."}
+    },
+    "sets": {"kitchen": {"name": "Kitchen at dusk", "background": "kitchen_bg", "weather": "rain", "light": "Amber pendant / cool window"}},
+    "entities": {
+      "arun": {"name": "Arun", "kind": "actor", "set": "kitchen", "asset": "arun_sheet", "hand_asset": "arun_hand", "x": 0.43, "y": 0.80, "scale": 1.15, "layer": 2},
+      "table": {"name": "Wooden table", "kind": "table", "set": "kitchen", "x": 0.5, "y": 0.79, "scale": 1, "layer": 3},
+      "tea": {"name": "Evening tea", "kind": "cup", "asset": "tea_cup", "set": "kitchen", "x": 0.64, "y": 0.80, "scale": 1.35, "layer": 4},
+      "biscuit": {"name": "The biscuit", "kind": "biscuit", "set": "kitchen", "x": 0.65, "y": 0.66, "scale": 0.85, "layer": 5},
+      "tin": {"name": "Biscuit tin", "kind": "tin", "set": "kitchen", "x": 0.22, "y": 0.79, "scale": 0.85, "layer": 4}
+    }
+  },
+  "scenes": [
+    {"id": "shot_01", "set": "kitchen", "caption": "The perfect evening", "narration": "Rain outside. Hot tea inside. And one biscuit with a very short future.", "direction": "Establish the warm kitchen. Arun sits at the table with steaming tea and a biscuit.", "seconds": 6, "camera": {"target": "set", "zoom": 1, "move": "push"}, "actions": [{"entity": "arun", "type": "idle", "expression": "neutral", "at": 0, "until": 1}]},
+    {"id": "shot_02", "set": "kitchen", "caption": "Just a quick dip", "narration": "A quick dip. That's the plan. But the tea smells too good to hurry.", "direction": "Close on the tea as Arun reaches over and slowly dips the biscuit.", "seconds": 6, "camera": {"target": "tea", "zoom": 2.1, "move": "push"}, "actions": [{"entity": "arun", "type": "dip", "target": "tea", "at": 0.08, "until": 1, "expression": "curious"}]},
+    {"id": "shot_03", "set": "kitchen", "caption": "One second too long", "narration": "One second later... the biscuit decides it lives in the tea now.", "direction": "Extreme detail: the biscuit breaks, the lower piece falls into the cup, a tiny splash.", "seconds": 5, "camera": {"target": "tea", "zoom": 3.1, "move": "static"}, "actions": [{"entity": "biscuit", "type": "break", "target": "tea", "at": 0.2, "until": 1}]},
+    {"id": "shot_04", "set": "kitchen", "caption": "We've all been there", "narration": "Arun says nothing. Some heartbreaks are too small to explain... and too soggy to forgive.", "direction": "Cut to Arun's startled reaction, then disappointed look down at the cup. Keep the biscuit broken.", "seconds": 7, "camera": {"target": "arun", "zoom": 1.65, "move": "pull"}, "actions": [{"entity": "arun", "type": "react", "target": "tea", "at": 0.05, "until": 0.55, "expression": "surprised"}, {"entity": "arun", "type": "react", "target": "tea", "at": 0.55, "until": 1, "expression": "sad"}]}
+  ],
+  "ml": {"title": "ഒരു സെക്കൻഡ് കൂടി", "scenes": [
+    {"caption": "മഴയും ചായയും", "narration": "പുറത്ത് നല്ല മഴ. അകത്ത് ചൂടുചായ. കൂടെ ഒരു ബിസ്കറ്റും. ഇതിലും നല്ലൊരു വൈകുന്നേരമുണ്ടോ?"},
+    {"caption": "ഒന്ന് മുക്കിയെടുക്കാം", "narration": "ഒന്ന് മുക്കിയെടുക്കാം. അത്രയേ വിചാരിച്ചുള്ളൂ. പക്ഷേ ചായയുടെ മണം വന്നപ്പോൾ... സമയം പോയതറിഞ്ഞില്ല!"},
+    {"caption": "ഒരു സെക്കൻഡ് കൂടി", "narration": "ദാ പോയി! ബിസ്കറ്റിന്റെ പകുതി ചായയിൽ. ഇനി അതിനെ രക്ഷിക്കാൻ ഒരു സ്പൂൺ വേണം!"},
+    {"caption": "നിങ്ങൾക്കും സംഭവിച്ചിട്ടില്ലേ?", "narration": "അരുൺ ഒന്നും മിണ്ടിയില്ല. ചില സങ്കടങ്ങൾ പറഞ്ഞറിയിക്കാൻ പറ്റില്ല. ചായയിൽ വീണ ബിസ്കറ്റും അതുപോലെയാണ്!"}
+  ]}
+}

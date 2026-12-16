@@ -7,6 +7,7 @@ A job is a JSON file (the web panel writes data/create/job.json):
 "script" writes data/create/draft.json for you to read and edit in the panel; "render" makes the video
 from the job's script (or the draft); "both" does it all in one go.
 """
+import copy
 import datetime
 import json
 import re
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from .. import tagging
 from ..common import DATA, OUT, WORK, load_config, log, progress
-from . import render, script, stylekit, trends, vault, voice
+from . import director, director_quality, render, script, stylekit, trends, vault, voice
 
 CREATE = DATA / "create"
 DRAFT = CREATE / "draft.json"
@@ -46,7 +47,9 @@ def make_script(cfg, job):
         items = trends.fetch(job.get("lang", "en"))
         progress(f"found {len(items)} trending topics", " · ".join(i["title"] for i in items[:6])[:200], actor="Trends")
         trend_text = trends.as_prompt(items)
-    if job.get("style") == "vault":
+    if job.get("style") == "director":
+        s = director.write(cfg, job)
+    elif job.get("style") == "vault":
         s = vault.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("seconds", 30), job.get("notes", ""), trends=trend_text)
     elif job.get("style") in stylekit.CHOICES:  # a style kit (or "auto": the AI picks the kit)
         s = stylekit.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style"),
@@ -54,7 +57,7 @@ def make_script(cfg, job):
     else:
         s = script.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style", "mix"),
                          job.get("seconds", 45), job.get("notes", ""), trends=trend_text)
-    draft = {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes", "trending")},
+    draft = {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes", "trending", "image_provider", "director_mode", "auto_repair")},
              "script": s, "written": datetime.datetime.now().isoformat(timespec="seconds")}
     _write(DRAFT, draft)
     return s
@@ -66,12 +69,18 @@ def _read_scenes(s, job, v, wd):
         progress(f"reading scene {i + 1} of {len(s['scenes'])}", sc["narration"][:90],
                  i / len(s["scenes"]) * 100, actor="Voice")
         mp3 = wd / f"s{i:02d}.mp3"
-        secs, words = voice.speak(sc["narration"], v, mp3, job.get("rate") or "+0%")
+        speaker = director.speak_cached if s.get("kit") == "director" else voice.speak
+        secs, words = speaker(sc["narration"], v, mp3, job.get("rate") or "+0%")
         if s.get("kit") == "vault":
             secs = vault.spoken(secs, words)
         dur = vault.scene_len(sc, secs) if s.get("kit") == "vault" else max(MIN_SCENE, secs + GAP)
+        if s.get("kit") == "director":
+            import math
+            dur = math.ceil(max(dur, sc.get("seconds", MIN_SCENE)) * render.FPS) / render.FPS
         scenes.append({**sc, "start": round(t, 3), "end": round(t + dur, 3), "speech_end": round(secs, 3),
                        "words": [{"t": w["t"], "text": w["text"]} for w in words]})
+        if s.get("kit") == "director" and (sc.get("speaker") or any(a["type"] == "talk" for a in sc["actions"])):
+            scenes[-1]["envelope"] = director.motion.envelope(mp3, secs)
         files.append((mp3, dur))
         t += dur
     return scenes, files, t
@@ -111,6 +120,9 @@ def build(cfg, s, job, wd: Path):
         spec.update(kit=s["kit"], palette=s.get("palette") or "", title=s.get("title") or "")
         if s.get("custom_props"):
             spec["custom_props"] = s["custom_props"]
+    if s.get("kit") == "director":
+        spec["world"] = s["world"]
+        spec = director.attach_images(spec)
     if s.get("kit") == "vault":  # the plan for dial, camera and door; then sound effects and music from the same plan
         from . import vaultsound
         progress("making the sound", "dial ticks, lock, door, music", actor="Renderer")
@@ -120,12 +132,22 @@ def build(cfg, s, job, wd: Path):
 
 
 def render_video(cfg, s, job):
+    if s.get("kit") == "director":
+        missing = any(not a.get("ref") for a in s["world"]["assets"].values())
+        if missing:
+            director.prepare_assets(s, job.get("image_provider", "manual"), on_saved=lambda film: _save_film(film, job))
+        director.save_world(s["world"])
     today = datetime.date.today().isoformat()
     uid = uuid.uuid4().hex[:8]
     wd = WORK / f"create_{uid}"
     wd.mkdir(parents=True, exist_ok=True)
     try:
         spec, audio = build(cfg, s, job, wd)
+        repair_report = None
+        if s.get("kit") == "director" and job.get("auto_repair", True):
+            progress("checking the set framing", "camera and placement checks before rendering", actor="Director")
+            spec, repair_report = director_quality.preflight(spec)
+            s = director_quality.sync_film(s, spec)
         nums = [int(m.group(1)) for f in OUT.glob(f"{today}_c*.mp4") if (m := re.match(rf"{today}_c(\d+)_", f.name))]
         n = max(nums, default=0) + 1
         OUT.mkdir(exist_ok=True)
@@ -139,7 +161,10 @@ def render_video(cfg, s, job):
                      done / total * 100, actor="Renderer")
 
         kit = spec.get("kit")
-        if kit:
+        reused = 0
+        if kit == "director":
+            took, reused = director.render_film(spec, audio, out, wd, tick)
+        elif kit:
             engine, args, fps = stylekit.render_args(kit)
             took = render.render(spec, audio, out, tick, engine=engine, args=args, fps=fps)
         else:
@@ -149,8 +174,37 @@ def render_video(cfg, s, job):
         if kit:  # quality gate: 3 stills + contact sheet, and an AI look when it can see images
             try:
                 game = kit == "vault"
-                gate = stylekit.stills(out, OUT / "stills", times=vault.check_times(spec) if game else None)
-                gate["check"] = stylekit.check(cfg, gate["stills"], (vault if game else stylekit).expected(spec))
+                checker = director if kit == "director" else vault if game else stylekit
+                gate = stylekit.stills(out, OUT / "stills", times=checker.check_times(spec) if game or kit == "director" else None)
+                gate["check"] = stylekit.check(cfg, gate["stills"], checker.expected(spec))
+                if kit == "director" and job.get("auto_repair", True) and gate["check"] and not gate["check"]["ok"]:
+                    progress("repairing the film layout", "one bounded camera/placement proposal", actor="Director")
+                    repair_report = repair_report or {"attempts": [], "fixed_shots": [], "remaining": []}
+                    repair_report["original_check"] = gate["check"]
+                    try:
+                        candidate = director_quality.propose(cfg, s, gate["check"]["problems"])
+                        if candidate:
+                            candidate_spec = copy.deepcopy(spec)
+                            by_id = {sc["id"]: sc for sc in candidate["scenes"]}
+                            for sc in candidate_spec["scenes"]:
+                                for key in ("camera", "placements"):
+                                    sc[key] = by_id[sc["id"]][key]
+                            candidate_spec, after = director_quality.preflight(candidate_spec)
+                            repair_report["after_proposal"] = after
+                            fixed_out = wd / "repaired.mp4"
+                            fixed_took, fixed_reused = director.render_film(candidate_spec, audio, fixed_out, wd, tick)
+                            fixed_out.replace(out)
+                            spec = candidate_spec
+                            s = director_quality.sync_film(candidate, spec)
+                            reused = fixed_reused
+                            took += fixed_took
+                            gate = stylekit.stills(out, OUT / "stills", times=director.check_times(spec))
+                            gate["check"] = stylekit.check(cfg, gate["stills"], director.expected(spec))
+                            repair_report["render_passes"] = 2
+                        else:
+                            repair_report["proposal"] = "No supported layout change; artwork needs review."
+                    except (ValueError, RuntimeError) as e:
+                        repair_report["proposal_error"] = str(e)[:300]
                 if gate["check"] and not gate["check"]["ok"]:
                     log.warning("frame check found problems in %s: %s", out.name, "; ".join(gate["check"]["problems"]))
             except (OSError, subprocess.SubprocessError) as e:
@@ -170,6 +224,9 @@ def render_video(cfg, s, job):
                        "script": s, "render_seconds": round(took, 1), "voice_note": job.get("voice_note") or ""}}
     if s.get("kit"):
         meta["create"].update(kit=s["kit"], palette=s.get("palette"), quality=gate)
+    if s.get("kit") == "director":
+        meta["create"]["cached_shots"] = reused
+        meta["create"]["repair"] = repair_report
     if s.get("code"):
         meta["create"]["answer"] = " ".join(map(str, s["code"]))
     meta["description"] = f"{s['description']}\n\n{tagging.description_tags(meta)}".strip()
@@ -178,6 +235,11 @@ def render_video(cfg, s, job):
              + (f" | the answer is {meta['create']['answer']}" if s.get("code") else "")
              + (f" | {job['voice_note']}" if job.get("voice_note") else ""), 100, actor="Renderer")
     return meta
+
+
+def _save_film(film, job):
+    _write(DRAFT, {"job": {k: v for k, v in job.items() if k not in ("script", "world")},
+                   "script": film, "written": datetime.datetime.now().isoformat(timespec="seconds")})
 
 
 def run_job(job_file, no_upload=False):
@@ -191,11 +253,30 @@ def run_job(job_file, no_upload=False):
             return 0
     if s is None:
         raw = job.get("script") or load_draft().get("script") or {}
-        if stylekit.is_kit_script(raw):  # a prop name typed in "Edit as JSON" may need drawing too
+        if raw.get("kit") == "director":
+            s = director.clean(raw)
+        elif stylekit.is_kit_script(raw):  # a prop name typed in "Edit as JSON" may need drawing too
             s = stylekit.tidy(stylekit.draw_missing(cfg, raw, raw["kit"]))
         else:
             s = script.clean(raw, job.get("style", "mix"))
+    if action == "assets":
+        if s.get("kit") != "director":
+            raise ValueError("Open a Director film first.")
+        director.prepare_assets(s, job.get("image_provider", "manual"), job.get("asset_id"),
+                                on_saved=lambda film: _save_film(film, job))
+        _save_film(s, job)
+        progress("artwork ready", "saved to the reusable world", 100, actor="Art")
+        return 0
+    original = json.dumps(s, sort_keys=True, ensure_ascii=False)
     meta = render_video(cfg, s, job)
+    if s.get("kit") == "director" and meta["create"].get("repair"):
+        current = load_draft().get("script") or {}
+        try:
+            # A user may edit the draft during rendering. Never replace those edits.
+            if current.get("kit") == "director" and json.dumps(director.clean(current), sort_keys=True, ensure_ascii=False) == original:
+                _save_film(meta["create"]["script"], job)
+        except ValueError:
+            pass
     if job.get("upload") and not no_upload:
         from ..common import db
         from ..main import _post

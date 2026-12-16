@@ -33,7 +33,8 @@ ROOT = Path(__file__).resolve().parent.parent  # the ClipPilot folder
 sys.path.insert(0, str(ROOT))
 from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdlib + yaml only)
 from clipper.create import trends as ctrends, voice as cvoice  # noqa: E402  (stdlib only)
-from clipper.create import stylekit as cstylekit  # noqa: E402
+from clipper.create import assets as cart, director as cdirector, stylekit as cstylekit  # noqa: E402
+from clipper.create import director_quality as cquality  # noqa: E402
 from clipper import tagging, cuts as ccuts  # noqa: E402  (cuts: read-only look-ups, stdlib only)
 from clipper.editor import api as editor_api  # noqa: E402  (Editing page; stdlib only)
 from clipper import netaccess  # noqa: E402  (phone access: Wi-Fi + Tailscale; stdlib only)
@@ -731,7 +732,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 1_000_000:
+        if n > (14_000_000 if urllib.parse.urlsplit(self.path).path == "/api/create/director/import" else 1_000_000):
             raise ValueError("request too large")
         raw = self.rfile.read(n) if n else b"{}"
         data = json.loads(raw.decode("utf-8") or "{}")
@@ -751,7 +752,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if path in ("/", "/index.html"):
                 return self.send_file(WEB / "index.html", "text/html; charset=utf-8")
-            if path in ("/app.js", "/app.css", "/favicon.svg"):
+            if path in ("/app.js", "/director.js", "/director-stage.js", "/app.css", "/favicon.svg"):
                 ctype = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"}[path.rsplit(".", 1)[1]]
                 return self.send_file(WEB / path[1:], ctype + "; charset=utf-8")
             if path.startswith("/editor") and not path.startswith(("/editor/media/", "/editor/thumbs/")):
@@ -770,6 +771,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(settings_payload(self.local))
             if path == "/api/create":
                 return self.send_json(create_payload(self.local))
+            if path.startswith("/create-assets/"):
+                image_path = cart.resolve(path[len("/create-assets/"):])
+                mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}[image_path.suffix.lower()]
+                return self.send_file(image_path, mime, cache=True)
+            m = re.fullmatch(r"/create-engine/(director/(?:index.html|kit.js|motion.js|stage.js|world3d.js)|vendor/three.min.js|common.js|icons.js|props.js)", path)
+            if m:
+                f = cstylekit.KITS_DIR / m.group(1)
+                return self.send_file(f, "text/html; charset=utf-8" if f.suffix == ".html" else "text/javascript; charset=utf-8")
+            if path == "/api/create/director/world":
+                return self.send_json({"world": cdirector.load_world((q.get("id") or [""])[0])})
             m = re.fullmatch(r"/looks/([a-z]+)\.(mp4|jpg)", path)
             if m:  # Create page: the still on a Look card and the loop it plays
                 f = WEB / "looks" / f"{m.group(1)}.{m.group(2)}"
@@ -964,7 +975,8 @@ def voice_info():
 
 def create_payload(local=True):
     return {"draft": read_json(CREATE_DRAFT), **voice_info(), "local": local, "styles": CREATE_STYLES,
-            "llm": str(core.load_config().get("llm_model") or "")}
+            "llm": str(core.load_config().get("llm_model") or ""),
+            "image_providers": cart.provider_info(), "worlds": cdirector.list_worlds()}
 
 
 def _create_job(b):
@@ -978,7 +990,9 @@ def _create_job(b):
     return {"topic": str(b.get("topic") or "").strip()[:500], "lang": lang,
             "style": b.get("style") if b.get("style") in CREATE_STYLES else "mix", "seconds": seconds,
             "voice": b.get("voice") if b.get("voice") in voices else voices[0],
-            "rate": rate if cvoice.RATE_OK.match(rate) else "+0%", "notes": str(b.get("notes") or "").strip()[:500]}
+            "rate": rate if cvoice.RATE_OK.match(rate) else "+0%", "notes": str(b.get("notes") or "").strip()[:500],
+            "image_provider": b.get("image_provider") if b.get("image_provider") in ("codex", "antigravity") else "manual",
+            "director_mode": "3d" if b.get("director_mode") == "3d" else "2d", "auto_repair": b.get("auto_repair") is not False}
 
 
 def _check_script(sc):
@@ -987,22 +1001,30 @@ def _check_script(sc):
         raise ValueError("The script needs at least one scene with narration.")
     if len(json.dumps(sc)) > 400_000:
         raise ValueError("The script is too large.")
-    return sc
+    return cdirector.clean(sc) if sc.get("kit") == "director" else sc
 
 
 def p_create(h, b):
     """Start a Create run: write the script, make the video from the (edited) script, or both."""
     action = b.get("action")
-    if action not in ("script", "render", "both"):
+    if action not in ("script", "render", "both", "assets"):
         return "Unknown create action"
+    if RUNNER.busy() or runlock.holder():
+        return "A run is already going. Wait for it to finish before starting another."
     job = {"action": action, **_create_job(b), "upload": bool(b.get("upload")), "trending": bool(b.get("trending"))}
-    if action == "render":
+    if b.get("world") and job["style"] == "director":
+        job["world"] = cdirector.clean_world(b["world"])
+    if action in ("render", "assets"):
         sc = b.get("script") or read_json(CREATE_DRAFT).get("script")
         if not sc:
             return "Write a script first."
         job["script"] = _check_script(sc)
+    if action == "assets":
+        if job["image_provider"] == "manual":
+            return "Choose an image generator first, or use Import image."
+        job["asset_id"] = str(b.get("asset_id") or "")
     write_json(CREATE_JOB, job)
-    label = {"script": "Write script", "render": "Make video", "both": "Write + make video"}[action]
+    label = {"script": "Write script", "render": "Make video", "both": "Write + make video", "assets": "Generate artwork"}[action]
     if job["trending"] and action != "render":
         label = "Trending → Create"
     return RUNNER.launch(["--create", str(CREATE_JOB)] + ([] if job["upload"] else ["--no-upload"]), label)
@@ -1012,10 +1034,41 @@ def p_create_draft(h, b):
     """Save the script edited in the panel (so it survives a reload)."""
     d = read_json(CREATE_DRAFT)
     d["script"] = _check_script(b.get("script"))
+    if d["script"].get("kit") == "director":
+        cdirector.save_world(d["script"]["world"])
     d["job"] = {**(d.get("job") or {}), **_create_job(b)}
     d["edited"] = datetime.datetime.now().isoformat(timespec="seconds")
     write_json(CREATE_DRAFT, d)
     return {"draft": d}
+
+
+def p_director_demo(h, b):
+    return {"script": cdirector.demo(b.get("lang"), b.get("view", "2d"))}
+
+
+def p_director_preview(h, b):
+    return {"spec": cdirector.preview_spec(_check_script(b.get("script")), urls=True, lang=b.get("lang", "en"))}
+
+
+def p_director_inspect(h, b):
+    film = cdirector.clean(b.get("script"))
+    spec, report = cquality.preflight(cdirector.preview_spec(film, lang=b.get("lang", "en")))
+    return {"script": cquality.sync_film(film, spec), "report": report}
+
+
+def p_director_import(h, b):
+    import base64
+    film = cdirector.clean(b.get("script"))
+    key = str(b.get("asset_id") or "")
+    if key not in film["world"]["assets"]:
+        raise ValueError("Choose an image in this world first.")
+    try:
+        raw = base64.b64decode(str(b.get("image") or ""), validate=True)
+    except ValueError as e:
+        raise ValueError("Could not read the uploaded image.") from e
+    film["world"]["assets"][key]["ref"] = cart.import_image(raw)
+    d = p_create_draft(h, {**b, "script": film})
+    return {**d, "script": film}
 
 
 def p_voice_key(h, b):
@@ -1227,6 +1280,9 @@ POST_ROUTES = {
     "/api/disconnect": p_disconnect, "/api/meta/pages": p_meta_pages,
     "/api/meta/save": p_meta_save, "/api/phone": p_phone, "/api/firewall": p_firewall, "/api/open-log": p_open_log,
     "/api/create": p_create, "/api/create/draft": p_create_draft,
+    "/api/create/director/demo": p_director_demo, "/api/create/director/preview": p_director_preview,
+    "/api/create/director/import": p_director_import,
+    "/api/create/director/inspect": p_director_inspect,
     "/api/voice/key": p_voice_key, "/api/voice/sample": p_voice_sample,
 }
 

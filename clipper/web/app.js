@@ -333,7 +333,7 @@ function openPlayer(c) {
         h("div", { class: "tr" }, h("div", { style: { width: Math.max(2, Math.min(100, val)) + "%" } })), h("span", { text: Math.round(val) })));
     }
   } else if (c.score != null) hy.append(h("div", { class: "note", text: `Claude's virality rating: ${c.score}/10 (made before hype scores existed)` }));
-  $("#pWhy").textContent = c.created ? "Original animation: script by Claude, computer voice, drawn on this PC. Nothing to credit." : (c.signals.length ? `Picked because: ${c.signals.join(", ")}. ` : "") + (c.reason || "") + " Source credited in the description.";
+  $("#pWhy").textContent = c.created ? "Created in ClipPilot with narration and animated scenes." : (c.signals.length ? `Picked because: ${c.signals.join(", ")}. ` : "") + (c.reason || "") + " Source credited in the description.";
   $("#pTags").replaceChildren(
     c.hashtags && c.hashtags.length ? h("div", {}, h("b", { text: "Hashtags: " }), h("span", { class: "hl", text: c.hashtags.join(" ") })) : "",
     c.yt_tags && c.yt_tags.length ? h("div", {}, h("b", { text: "YouTube search tags: " }), h("span", { class: "note", text: c.yt_tags.join(", ") })) : "",
@@ -378,8 +378,8 @@ function bindPlayer() {
 /* ---------------------------------------------------------------- create */
 const STYLE_NAMES = { mix: "Mix", illustrated: "Illustrated", motion: "Motion text", whiteboard: "Whiteboard",
   auto: "Auto (AI picks)", lowpoly: "3D Low-Poly", glow: "Flat Glow", sketch: "Sketchbook",
-  map: "3D Map", pixel: "HD-2D Pixel", space: "Glossy Space", stick: "Stick Figures", vault: "Vault Game" };
-const STYLE_NOTES = { mix: "Claude picks per scene", illustrated: "Flat cartoon scenes: places, people, weather",
+  map: "3D Map", pixel: "HD-2D Pixel", space: "Glossy Space", stick: "Stick Figures", vault: "Vault Game", director: "Director" };
+const STYLE_NOTES = { mix: "The AI picks per scene", illustrated: "Flat cartoon scenes: places, people, weather",
   motion: "Big bold words, emoji, counters, colour", whiteboard: "Line drawings drawn by a pencil",
   auto: "The AI picks the style kit that suits the topic", lowpoly: "3D island world, trees, water, a little character, slow camera",
   glow: "Neon glowing icons on a dark background, bold captions", sketch: "Hand-drawn ink doodles on paper, marker highlights",
@@ -387,8 +387,9 @@ const STYLE_NOTES = { mix: "Claude picks per scene", illustrated: "Flat cartoon 
   pixel: "Pixel-art lantern town with bloom and depth blur, a pixel hero, RPG text windows",
   space: "Glossy rim-lit planets, glass orbs, warp jumps between scenes",
   stick: "A stick figure on a white page: points, shrugs, cheers, walks; wobbly hand-drawn lines",
-  vault: "A 3D bank vault hides your topic's secret. The dial stops on three numbers the voice never says; viewers comment them" };
-const KIT_KEYS = ["auto", "lowpoly", "glow", "sketch", "map", "pixel", "space", "stick", "vault"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
+  vault: "A 3D bank vault hides your topic's secret. The dial stops on three numbers the voice never says; viewers comment them",
+  director: "Build a film: reusable illustrated sets, actors, props, camera shots and actions" };
+const KIT_KEYS = ["director", "auto", "lowpoly", "glow", "sketch", "map", "pixel", "space", "stick", "vault"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
 const KIT_TYPES = ["title", "focus", "list", "compare", "stat", "journey", "outro"];
 const KIT_TYPE_NAMES = { title: "Title / hook", focus: "Focus on a prop", list: "List", compare: "A vs B", stat: "Big number", journey: "Steps / path", outro: "Call to action" };
 /* Vault Game: these scenes are always there, in this order; only the reveals can be added, removed or left out */
@@ -433,6 +434,7 @@ function renderCreate() {
   if (!isKit) S.cClassic = f.style;
   lookCards($("#cStyle"), CLASSIC_KEYS.filter(k => C.styles.includes(k)).map(k => [k, STYLE_NAMES[k] || k]), f.style, v => { f.style = v; re(); });
   $("#cStyleNote").textContent = STYLE_NOTES[f.style] || "";
+  renderDirectorTools();
   seg($("#cLen"), [[30, "30 s"], [45, "45 s"], [60, "60 s"]], Number(f.seconds), v => { f.seconds = v; re(); });
   seg($("#cRate"), [["-10%", "Slower"], ["+0%", "Normal"], ["+10%", "Faster"]], f.rate, v => { f.rate = v; re(); });
   renderScript();
@@ -552,6 +554,7 @@ function renderScript() {
   const dirty = () => { S.cDirty = true; $("#cSaved").textContent = "Unsaved changes"; };
   const inp = (val, ph, on) => { const e = h("input", { class: "input", placeholder: ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
   const area = (val, ph, on, rows = 2) => { const e = h("textarea", { class: "input area", rows, placeholder: ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
+  if (sc.kit === "director") { renderDirector(sc, box, dirty); return; }
   const kit = !!sc.kit, vault = sc.kit === "vault";
   const scenes = sc.scenes.map((s, i) => {
     const st = vault ? h("div", { class: "note", text: VAULT_TYPE_NAMES[s.type] || VAULT_TYPE_NAMES.reveal }) : kit
@@ -593,14 +596,14 @@ function cScriptNow() {
 }
 
 function bindCreate() {
-  const body = extra => Object.assign({}, cForm(), extra);
+  const body = extra => Object.assign({}, cForm(), directorJobWorld(), extra);
   $("#cWrite").addEventListener("click", run(async () => {
     if (S.cScript && S.cDirty && !await confirmBox("Write a new script?", "Your changes to the current script will be replaced.", "Write new")) return;
     await api("/api/create", body({ action: "script" }));
-    S.cDirty = false; toast("Claude is writing the script: watch the bar at the top."); poll1();
+    S.cDirty = false; toast("Your AI agent is writing the script: watch the bar at the top."); poll1();
   }));
   $("#cBoth").addEventListener("click", run(async () => {
-    if (!await confirmBox("Write and make the video?", "Claude writes the script and ClipPilot makes the video straight away (about 2-4 minutes). It is NOT posted: publish it from Clips when you like it.", "Start")) return;
+    if (!await confirmBox("Write and make the video?", "Your AI agent writes the script and ClipPilot makes the video straight away. Director can also generate missing artwork with your selected image creator. Publish it from Clips when you like it.", "Start")) return;
     await api("/api/create", body({ action: "both" }));
     toast("Started: watch the bar at the top."); poll1();
   }));

@@ -49,7 +49,7 @@ KITS = {
 }
 TYPES = ("title", "focus", "list", "compare", "stat", "journey", "outro")
 CAMERAS = ("orbit", "dolly", "pan", "rise", "static")
-FORMATS = ("vault",)  # whole video formats with their own script shape, plan and sound (vault.py); never picked by Auto
+FORMATS = ("vault", "director")  # own script schemas; never picked by Auto
 CHOICES = ("auto",) + tuple(KITS) + FORMATS
 GL_KITS = ("lowpoly", "map")  # three.js pages: need WebGL (software SwiftShader without a GPU)
 
@@ -493,8 +493,8 @@ def is_kit_script(s):
 def tidy(s):
     """clean() for whatever this script is: a style kit's scenes or a format of its own."""
     if s.get("kit") in FORMATS:
-        from . import vault
-        return vault.clean(s)
+        from . import director, vault
+        return (director if s.get("kit") == "director" else vault).clean(s)
     return clean(s, s.get("kit"))
 
 
@@ -503,6 +503,8 @@ def tidy(s):
 def render_args(kit):
     """-> (page, browser args, fps) for render.render."""
     from . import render
+    if kit == "director":
+        return page(kit), None, render.FPS
     if kit in FORMATS:
         return page(kit), render.GPU_ARGS, render.FPS
     return page(kit), (render.GL_ARGS if kit in GL_KITS else None), render.FPS

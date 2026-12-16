@@ -92,7 +92,7 @@
     <section class="page" data-page="create" hidden>
       <div class="row-between">
         <h1>Create</h1>
-        <div class="note">Original animated Shorts, drawn on this PC: no footage, nothing to pay (paid voices are optional). Clipping isn't affected.</div>
+        <div class="note">Create original Shorts with narration, animation and reusable artwork. Clipping isn't affected.</div>
       </div>
       <div class="create-cols">
         <section class="card" aria-label="Idea">
@@ -114,6 +114,7 @@
               <div class="look-grid four" id="cStyle" role="radiogroup" aria-label="Classic style"></div>
             </div>
           </div>
+          <div id="cDirectorTools" hidden></div>
           <div class="setrow"><div><div>Length</div><div class="note">Seconds of narration</div></div><div class="seg" id="cLen" role="radiogroup" aria-label="Length"></div></div>
           <div class="setrow"><div><div>Speaking speed</div></div><div class="seg" id="cRate" role="radiogroup" aria-label="Speaking speed"></div></div>
           <label for="cNotes" class="lbl">Extra wishes <span class="note">(optional)</span></label>
@@ -122,7 +123,7 @@
             <button class="btn primary" id="cWrite">Write script</button>
             <button class="btn" id="cBoth">Write + make video</button>
           </div>
-          <div class="note">Claude writes the script (about 1 minute); you can read and change it before making the video (about 1-2 minutes).</div>
+          <div class="note">Your AI agent writes the script; review it before rendering. Director worlds can generate or reuse artwork.</div>
           <div class="trend-box">
             <div class="row-between"><b>What's trending</b><button class="link-btn" id="cIdeas">Show trending ideas</button></div>
             <div class="seg-row"><button class="btn primary" id="cTrend">🔥 Trending → Create</button></div>
@@ -316,6 +317,8 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/director.js"></script>
+<script src="/director-stage.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

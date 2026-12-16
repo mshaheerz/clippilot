@@ -1,12 +1,16 @@
 # Create: original animated Shorts
 
-The **Create** page makes **your own** Shorts and Reels: a voice tells a short story or facts,
-and a flat cartoon, big moving words or a whiteboard drawing illustrates it. Everything is drawn
-by code on your computer.
+**Director mode** adds reusable film sets, generated image assets, actors and editable
+camera shots beside the existing looks. Start with **Director → Open kitchen example**.
+See [Director mode](DIRECTOR.md) for image generation, world reuse and shot controls.
 
-- **No footage:** there are no stock videos or downloaded pictures.
-- **No keys and nothing to pay** (unless you choose a paid voice): Claude writes the script, a free voice reads it,
-  and your installed Chrome or Edge draws the frames.
+The **Create** page makes **your own** Shorts and Reels: a voice tells a short story or facts,
+and animated scenes illustrate it. Classic looks and style kits draw the artwork by code;
+Director can use generated or imported images in reusable film sets.
+
+- **Classic looks need no footage:** their pictures are drawn locally. Director uses saved image assets.
+- **Choose your writing agent and voice:** free Edge voices and local rendering need no API key.
+  Image generation uses the selected provider's available tool and usage limits; paid voices are optional.
 - **Clipping is not touched:** the daily run, the queue and the clip settings work as before.
 
 ## How to make one

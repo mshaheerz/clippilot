@@ -14,6 +14,7 @@ OUT = ROOT / "clipper" / "web" / "looks"
 KT = "output/kit-tests/"
 OCTOPUS, PENCIL = "output/2026-12-09_c1_c8fb1f0e.mp4", "output/2026-12-09_c4_d047a965.mp4"
 CUTS = {  # look: [(source video, start s, length s), ...] joined in this order
+    "director": [(KT + "director.mp4", 0.8, 1.8), (KT + "director.mp4", 8.0, 1.8), (KT + "director.mp4", 19.0, 1.8)],
     "lowpoly": [(KT + "lowpoly.mp4", 0.8, 2.2), (KT + "lowpoly.mp4", 7.2, 3.6)],
     "glow": [(KT + "glow.mp4", 0.6, 1.8), (KT + "glow.mp4", 5.6, 4.0)],
     "sketch": [(KT + "sketch.mp4", 0.6, 1.8), (KT + "sketch.mp4", 6.4, 4.0)],

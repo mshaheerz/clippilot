@@ -7,6 +7,8 @@ Any llm_model with a "/" is an AI Gateway model id instead (key in .env). How ea
 """
 import re
 import shutil
+import os
+from pathlib import Path
 
 AGENTS = {
     "claude-code": {"name": "Claude", "exe": "claude", "install": "npm i -g @anthropic-ai/claude-code",
@@ -29,7 +31,11 @@ def agent_key(model):
 
 
 def find_exe(name):
-    return shutil.which(name) or shutil.which(name + ".cmd") or shutil.which(name + ".exe")
+    found = shutil.which(name) or shutil.which(name + ".cmd") or shutil.which(name + ".exe")
+    if not found and name == "agy" and os.name == "nt":
+        installed = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "agy" / "bin" / "agy.exe"
+        found = str(installed) if installed.is_file() else None
+    return found
 
 
 def agents_info():
