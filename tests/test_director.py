@@ -59,6 +59,45 @@ class WorldTests(unittest.TestCase):
         self.assertEqual(out["world"], film["world"])
         self.assertIn("Reuse this world EXACTLY", chat.call_args.args[1])
 
+    def test_prompt_gives_no_sample_story_and_bans_unasked_tea(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(director, "WORLDS", Path(td)):
+            director.save_world(director.demo()["world"])
+            for view in ("2d", "3d"):
+                text = director.build_prompt({"topic": "immortal man life story", "director_mode": view})
+                self.assertNotRegex(text, r"Last biscuit|One biscuit|Evening tea")
+                self.assertIn("No tea, coffee", text)
+                self.assertIn("PLAN THE STORY FIRST", text)
+            self.assertIn("kinds cup/biscuit", director.build_prompt({"topic": "chai shop at midnight"}))
+
+    def test_unasked_tea_is_rewritten_once_and_asked_for_tea_is_kept(self):
+        tea = director.demo(view="3d")
+        clean = json.loads(json.dumps(tea))
+        clean["world"]["entities"] = {k: e for k, e in clean["world"]["entities"].items() if k in ("maya", "arun")}
+        clean["scenes"] = [{**sc, "caption": "Years pass", "narration": "He walks on alone.", "direction": "He walks.",
+                            "actions": [], "camera": {"target": "set"}} for sc in clean["scenes"]]
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(director, "WORLDS", Path(td)):
+            job = {"topic": "immortal man life story", "director_mode": "3d"}
+            with mock.patch("clipper.ai.chat", side_effect=[json.dumps(tea), json.dumps(clean)]) as chat:
+                out = director.write({"llm_model": "claude-code"}, job)
+            self.assertEqual(chat.call_count, 2)
+            self.assertIn("nobody asked for", chat.call_args.args[1])
+            self.assertEqual(director.unasked_tea(out, job), [])
+            with mock.patch("clipper.ai.chat", side_effect=["not json", json.dumps(clean)]) as chat:
+                director.write({"llm_model": "claude-code"}, job)
+            self.assertEqual(chat.call_count, 2)
+            with mock.patch("clipper.ai.chat", return_value=json.dumps(tea)) as chat:
+                director.write({"llm_model": "claude-code"}, {"topic": "the last biscuit with tea", "director_mode": "3d"})
+            self.assertEqual(chat.call_count, 1)
+
+    def test_camera_may_name_the_place_and_many_places_keep_all_props(self):
+        film = director.demo(view="3d")
+        film["scenes"][0]["camera"]["target"] = "cafe"
+        for i in range(40):
+            film["world"]["entities"][f"rock_{i}"] = {"kind": "model", "set": "cafe", "parts": [{"shape": "box"}]}
+        checked = director.clean(film)
+        self.assertEqual(checked["scenes"][0]["camera"]["target"], "set")
+        self.assertIn("rock_39", checked["world"]["entities"])
+
     def test_missing_art_blocks_preview_and_export_with_clear_message(self):
         film = director.demo()
         film["world"]["assets"]["arun_sheet"].pop("ref")

@@ -39,6 +39,13 @@ your configured writing agent to plan concrete shots and define the necessary ar
 The writing agent and the **Image creator** are independent: Claude can direct while
 Codex generates the artwork.
 
+The AI plans the story first (what happens, when, where, with which objects) and builds
+the sets, props and shots from that plan. It gets a neutral format guide, not the sample
+film, and the names of your last few worlds so new stories look different. Tea, cups and
+snacks are only used when your topic or wishes mention them; if they slip in, or the
+script has a broken reference, ClipPilot asks for one rewrite. In 3D the AI builds the
+story's own objects from simple shapes.
+
 - **Import images / reuse saved art:** use the Import image button beside an asset.
   Colour PNG, JPEG and WebP are supported, up to 10 MB, 8192 px per edge and
   24 megapixels. Use transparent PNGs for actors and cutout props.

@@ -78,7 +78,7 @@ def clean_world(raw):
                                  "floor": motion.colour(s.get("floor"), "#243c40"), "wall": motion.colour(s.get("wall"), "#335659")}
     if not out["sets"]:
         raise ValueError("Add at least one set.")
-    for key, e in list(_mapping(raw, "entities").items())[:24]:
+    for key, e in list(_mapping(raw, "entities").items())[:60]:
         if not isinstance(e, dict) or e.get("set") not in out["sets"]:
             raise ValueError("Each actor or prop must belong to an existing set.")
         kind = e.get("kind") if e.get("kind") in KINDS else "image"
@@ -146,6 +146,8 @@ def clean(raw):
         entities = {k for k, e in world["entities"].items() if e["set"] == set_id}
         cam = sc.get("camera") if isinstance(sc.get("camera"), dict) else {}
         target = cam.get("target") or "set"
+        if target == set_id and target not in entities:  # the AI often names the place itself
+            target = "set"
         if target != "set" and target not in entities:
             raise ValueError("The camera target must belong to this shot's set.")
         actions = []
@@ -249,60 +251,180 @@ def load_world(key):
     return clean_world(json.loads((WORLDS / (_id(key) + ".json")).read_text(encoding="utf-8")))
 
 
-def write(cfg, job):
-    from ..ai import chat, parse_json
-    from ..common import progress
-    reuse = clean_world(job["world"]) if job.get("world") else None
+# Food and drink words the AI must not add unless the person's topic or wishes mention them.
+TEA = re.compile(r"\b(?:tea|teas|teacups?|teapots?|chai|chaya|coffees?|biscuits?|cookies?|cups?|mugs?)\b|ചായ|കാപ്പി|ബിസ്കറ്റ്|ബിസ്‌ക്കറ്റ്|ബിസ്ക്കറ്റ്", re.I)
+
+# A format guide only: placeholders, no sample story. The AI used to get the tea-and-biscuit
+# film here and copied its props and moves into every topic.
+GUIDE_SCENE_3D = {"id": "shot_01", "set": "<set_id>", "caption": "<short on-screen line>", "narration": "<spoken line>",
+                  "speaker": "<actor_id, or empty for a narrator>", "seconds": 6, "direction": "<what we see happen>",
+                  "camera": {"target": "<the word set for the whole place, or an entity_id>", "position": [6, 4.5, 10], "fov": 42, "zoom": 1,
+                             "move": "<static|push|pull|pan|orbit>", "framing": "<full|detail>"},
+                  "actions": [{"entity": "<entity_id>", "type": "<action>", "target": "<entity_id or empty>",
+                               "to": [0, 0, 0], "at": 0, "until": 0.6, "expression": "<neutral|curious|surprised|sad>"}]}
+GUIDE_SCENE_2D = {**GUIDE_SCENE_3D, "camera": {"target": "<the word set for the whole place, or an entity_id>", "zoom": 1, "move": "<static|push|pull|pan>",
+                                              "framing": "<full|detail>"},
+                  "actions": [{**GUIDE_SCENE_3D["actions"][0], "to": [0.5, 0.8, 0]}]}
+GUIDE_WORLD_3D = {"id": "<short_id>", "name": "<name>", "view": "3d", "art": "<art direction>", "assets": {},
+                  "sets": {"<set_id>": {"name": "<place and time>", "architecture": "<room|studio|courtyard>",
+                                        "floor": "<#hex>", "wall": "<#hex>"}},
+                  "entities": {"<actor_id>": {"name": "<name>", "kind": "actor", "set": "<set_id>", "position": [0, 0, 0],
+                                              "rotation": 0, "scale": 1, "skin": "<#hex>", "hair": "<#hex>",
+                                              "shirt": "<#hex>", "trousers": "<#hex>"},
+                               "<prop_id>": {"name": "<name>", "kind": "model", "set": "<set_id>", "position": [1, 0, 0],
+                                             "scale": 1, "parts": [{"shape": "<box|sphere|cylinder|cone|torus>",
+                                                                    "size": [1, 1, 1], "position": [0, 0.5, 0],
+                                                                    "rotation": [0, 0, 0], "color": "<#hex>"}]}}}
+GUIDE_WORLD_2D = {"id": "<short_id>", "name": "<name>", "view": "2d", "art": "<art direction>",
+                  "assets": {"<background_id>": {"kind": "background", "grid": 1, "prompt": "<image brief>"},
+                             "<actor_sheet_id>": {"kind": "actor", "grid": 2, "prompt": "<image brief>"},
+                             "<prop_art_id>": {"kind": "prop", "grid": 1, "prompt": "<image brief>"}},
+                  "sets": {"<set_id>": {"name": "<place and time>", "background": "<background_id>", "weather": "<none|rain>"}},
+                  "entities": {"<actor_id>": {"name": "<name>", "kind": "actor", "set": "<set_id>", "asset": "<actor_sheet_id>",
+                                              "x": 0.4, "y": 0.8, "scale": 1, "layer": 2},
+                               "<prop_id>": {"name": "<name>", "kind": "image", "set": "<set_id>", "asset": "<prop_art_id>",
+                                             "x": 0.7, "y": 0.8, "scale": 1, "layer": 3}}}
+
+
+def _wants_tea(job):
+    return bool(TEA.search(f"{job.get('topic') or ''} {job.get('notes') or ''}"))
+
+
+def _recent(limit=4):
+    """Names of the last worlds, so a new story does not look like them."""
+    names = []
+    for f in sorted(WORLDS.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True):
+        try:
+            w = json.loads(f.read_text(encoding="utf-8"))
+            bits = [w["name"]] + [e.get("name") or "" for e in w["entities"].values()]
+        except (ValueError, OSError, AttributeError, TypeError, KeyError):
+            continue
+        names.append(", ".join(b for b in bits if b and not TEA.search(b))[:200])
+        if len(names) == limit:
+            break
+    return [n for n in names if n]
+
+
+def build_prompt(job, reuse=None):
     view = reuse["view"] if reuse else job.get("director_mode", "2d")
-    example = json.loads((DEMO.with_name("studio3d.json") if view == "3d" else DEMO).read_text(encoding="utf-8"))
-    example.pop("ml", None)
-    for asset in example["world"]["assets"].values():
-        asset.pop("ref", None)
-    if reuse:
-        example.pop("world")
+    three, tea = view == "3d", _wants_tea(job)
+    guide = {"story": {"idea": "<one sentence>", "beats": [{"when_where": "<time and place>", "happens": "<visible event>",
+                                                             "objects": ["<object this event needs>"]}]},
+             "title": "<title>", "description": "<1-2 sentences>", "hashtags": ["<tag>"], "tags": ["<search phrase>"]}
+    if not reuse:
+        guide["world"] = GUIDE_WORLD_3D if three else GUIDE_WORLD_2D
+    guide["scenes"] = [GUIDE_SCENE_3D if three else GUIDE_SCENE_2D]
     prompt = ("Direct an original short animated film, not a slideshow of icons. Return JSON ONLY.\n"
               f"Topic: {job.get('topic') or 'an everyday moment with a surprising visual payoff'}. "
               f"Narration language: {'spoken Malayalam in Malayalam script' if job.get('lang') == 'ml' else 'English'}. "
               f"About {job.get('seconds', 30)} seconds. Wishes: {job.get('notes', '')}\n"
-              "Make 4–8 shots with concrete visible action, varied framing and a payoff; narration should complement "
-              "what happens. Camera target is 'set' or an entity ID, zoom 1–3.8; moves static/push/pull/pan. "
-              "Actions: idle/walk/reach/dip/break/react/point. at/until are fractions of shot duration; expressions "
-              "neutral/curious/surprised/sad. Action targets must exist in the same set. World coordinates x/y are "
-              "0–1; entities are bottom-centre anchored. Scale ~1 for actor, .8 for cup. Layers ascend back to front. "
-              "Built-in prop kinds: table/cup/biscuit/tin/plant. Other objects use kind image and an asset. "
-              "Actors need a transparent 2x2 expression sheet (grid 2: neutral,curious,surprised,sad, in reading order); "
-              "backgrounds need a portrait image with space for the actors, no text or baked-in actors. Actors can "
-              "reference a separate hand_asset: a transparent horizontal forearm with elbow at 12%,55% and a "
-              "pinching grip at 88%,45%, matching the actor. Reach/point/react/dip are actor actions. "
-              "Dip and break are specifically the biscuit/cup recipe: dip requires an actor plus biscuit, and "
-              "break requires a biscuit entity; both target a cup. For other stories use travel, reach, point and expressions. Each new "
-              "asset needs an English image prompt; max 4 new assets. Never invent local file refs. "
-              "Art direction is shared across all images. No captions baked into artwork. "
-              "The example is schema guidance, not a requirement to use a kitchen or these characters.\n"
-              + json.dumps(example, ensure_ascii=False))
-    if view == "3d":
-        prompt += ("\nTHIS IS A TRUE 3D SET: world.view must be '3d'. Actors are articulated procedural characters, "
-                   "no sprite sheets required. Entity position=[X,height,Z] in metres, stage -5..5, floor height zero. "
-                   "Shirt/skin/hair/trousers are hex colours. Set architecture is studio/room/courtyard. Background art "
-                   "is optional. Custom model entities use up to 40 parts: shape box/sphere/cylinder/cone/torus, size, "
-                   "position, rotation in degrees and color. Camera position=[X,Y,Z], optional look_at, fov 25..75, "
-                   "framing full/detail. Additional actor actions wave/nod/dance/sit/talk/pickup/place; props and actors "
-                   "can move using to=[X,Y,Z], turn uses angle degrees. Pickup/place target a portable prop; place "
-                   "uses to for its final position. Keep props within arm reach. speaker is an actor ID for dialogue "
-                   "and audio-driven mouth motion, or empty for offscreen narration. Use 4-6 shots, 1-2 actors. "
-                   "The illustrated-asset instructions above do not apply to 3D actors. Reuse existing geometry/art.")
+              "PLAN THE STORY FIRST, in \"story\": what makes THIS topic worth watching, then 4-8 beats, each a visible "
+              "event with its time and place and the objects it needs. A life story, history or journey moves through "
+              "different times and places. Two people talking in one spot is not a story unless the topic asks for it. "
+              "Only then write the world and shots from those beats: every set, prop and movement must come from a beat. "
+              "Do not add props just to fill a table or a hand.\n"
+              "Make 4-8 shots with concrete visible action, varied framing and a payoff; narration complements what "
+              "happens. Captions, title and names spoken aloud use the narration language; directions and ids stay English. Do not repeat the same movement pattern from shot to shot: choose what the character is doing at "
+              "that moment of the story. Camera zoom 1-3.8. An entity belongs to ONE set: a character seen in two places needs one entity per set, with the same looks (or aged). At most 50 entities. at/until are fractions of shot duration; expressions "
+              "neutral/curious/surprised/sad. Camera and action targets must exist in the same set as the shot.\n")
+    if three:
+        prompt += ("THIS IS A TRUE 3D SET, world.view is '3d'. Actors are articulated procedural characters about 3.3 units "
+                   "tall at scale 1 (a child is about .65), no images needed. position=[X,height,Z], stage -5..5, floor "
+                   "height 0, camera in front at positive Z. Architecture: studio is an empty open floor, use it for every outdoor or unusual place "
+                   "and build the scenery; room has a panelled back wall with lamps; courtyard always adds a row of potted "
+                   "plants, only for a garden or courtyard. Keep the camera 6-12 units from what it films, with nothing "
+                   "in between; for a close-up stay at least 4 units away with zoom up to 1.6 and target the actor, not a "
+                   "small prop. Keep everyone in the shot inside a portrait (9:16) frame: people who act together stand "
+                   "within about 3 units. Sitting ends when that actor starts another action. Give each person hair, skin and clothes that fit who and when "
+                   "they are. Props are 'model' entities you build from up to 40 parts (box/sphere/cylinder/cone/torus; "
+                   "size up to 8, position, rotation in degrees, color): build the real objects and scenery of the story "
+                   "to the actors' scale. Ready-made kinds exist only for table and plant (a small potted plant).\n"
+                   "Actions: walk/move/turn/reach/point/react/wave/nod/dance/sit/talk/pickup/place/idle. walk/move/place "
+                   "take to=[X,Y,Z], turn takes angle in degrees, move also works on props (things can fall, drift, rise "
+                   "or roll away). pickup/place target a portable prop within arm reach (about 1 unit). speaker is the "
+                   "actor who says the line, or empty for a narrator. ")
+    else:
+        prompt += ("World coordinates x/y are 0-1; entities are bottom-centre anchored. Actor scale ~1. Layers ascend back to "
+                   "front. Actors need a transparent 2x2 expression sheet (grid 2: neutral,curious,surprised,sad, in reading "
+                   "order); backgrounds need a portrait image with space for the actors, no text or baked-in actors. Props "
+                   "are kind 'image' with their own transparent art; ready-made kinds exist only for table and plant. "
+                   "Actors can reference a separate hand_asset: a transparent horizontal forearm with elbow at 12%,55% and "
+                   "a pinching grip at 88%,45%, matching the actor. Each new asset needs an English image prompt; max 4 new "
+                   "assets, so spend them on what the story needs most. Never invent local file refs. Art direction is "
+                   "shared across all images. No captions in artwork.\n"
+                   "Actions: walk/move/turn/reach/point/react/wave/nod/dance/sit/talk/pickup/place/idle. walk/move/place take "
+                   "to=[x,y,0]; move also works on props. ")
+    if tea:
+        prompt += ("This topic involves food or drink, so kinds cup/biscuit/tin also exist"
+                   ", plus actions dip (actor, needs a biscuit in the set) and break (biscuit); both target a cup. ")
+    else:
+        prompt += "No tea, coffee, cups, biscuits or snack scenes: this topic does not ask for them. "
+    recent = [] if reuse else _recent()
+    if recent:
+        prompt += ("\nRecent films used these worlds; unless the topic is about them, use different places, characters and "
+                   "objects: " + " | ".join(recent))
+    prompt += ("\nThe JSON below shows the FORMAT only. <...> are placeholders and numbers are sample values; "
+               "take no story ideas from it.\n" + json.dumps(guide, ensure_ascii=False))
     if reuse:
         # Omit large pixel data; only the chosen world's compact definitions travel.
         manifest = {k: v for k, v in reuse.items() if k != "assets"}
         manifest["assets"] = {k: {"kind": a["kind"], "grid": a["grid"]} for k, a in reuse["assets"].items()}
-        prompt += "\nReuse this world EXACTLY; return scenes and metadata only, omit world:\n" + json.dumps(manifest, ensure_ascii=False)
-    progress("directing the film", "sets, actors, camera shots and actions", actor="Director")
-    raw = parse_json(chat(cfg["llm_model"], prompt))
-    if reuse:
-        raw["world"] = reuse
-    else:
-        raw["world"]["id"] = _id(raw["world"]["id"])[:30] + "_" + uuid.uuid4().hex[:8]
-    out = clean(raw)
+        prompt += "\nReuse this world EXACTLY; return story, scenes and metadata only, omit world:\n" + json.dumps(manifest, ensure_ascii=False)
+    return prompt
+
+
+def unasked_tea(film, job, reuse=None):
+    """Where tea or snacks slipped in although neither the topic nor the wishes mention them."""
+    if _wants_tea(job):
+        return []
+    found = []
+    entities = film["world"]["entities"]
+    if not reuse:  # a reused world is the person's choice; only its new shots are judged
+        found += [f"prop {k}" for k, e in entities.items() if e["kind"] in ("cup", "biscuit") or TEA.search(e["name"])]
+    for sc in film["scenes"]:
+        if TEA.search(" ".join((sc["caption"], sc["narration"], sc["direction"]))) or any(
+                entities[a["target"]]["kind"] in ("cup", "biscuit") for a in sc["actions"] if a["target"]):
+            found.append(f"shot {sc['id']}")
+    return found
+
+
+def write(cfg, job):
+    from ..ai import chat, parse_json
+    from ..common import log, progress
+    reuse = clean_world(job["world"]) if job.get("world") else None
+    prompt = build_prompt(job, reuse)
+    suffix = uuid.uuid4().hex[:8]
+
+    def ask(text):
+        raw = parse_json(chat(cfg["llm_model"], text))
+        if not isinstance(raw, dict):
+            raise ValueError("The film must be a JSON object.")
+        if reuse:
+            raw["world"] = reuse
+        elif isinstance(raw.get("world"), dict):
+            raw["world"]["id"] = _id(raw["world"].get("id"))[:30] + "_" + suffix
+            raw["world"]["view"] = job.get("director_mode", "2d")
+        return clean(raw)
+
+    progress("directing the film", "story first, then sets, actors, camera shots and actions", actor="Director")
+    out, problem = None, ""
+    try:
+        out = ask(prompt)
+        extras = unasked_tea(out, job, reuse)
+        if extras:
+            problem = "It added tea, cups or snacks nobody asked for (" + ", ".join(extras) + "). Replace them with what this story needs."
+    except ValueError as e:  # bad JSON or a broken reference
+        problem = str(e)[:300]
+    if problem:
+        log.warning("Director script needs another try: %s", problem)
+        progress("rewriting the film script", problem[:120], actor="Director")
+        try:
+            out = ask(prompt + "\n\nYour previous answer had this problem: " + problem + " Write the whole film again.")
+        except (ValueError, RuntimeError, subprocess.TimeoutExpired):
+            if not out:
+                raise
+        if unasked_tea(out, job, reuse):
+            log.warning("Director script still has unrequested tea or snacks; edit it in the script before making the video")
     save_world(out["world"])
     return out
 

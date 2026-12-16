@@ -13,11 +13,13 @@ def inspect(spec):
         try:
             for sc in spec["scenes"]:
                 recorded = set()
+                # Story-built models are often scenery: only those an action uses must stay in frame.
+                acting = {a[k] for a in sc["actions"] for k in ("entity", "target")}
                 for fraction in (.08, .5, .9):
                     boxes = page.evaluate("t => directorInspect(t)", sc["start"] + (sc["end"] - sc["start"]) * fraction)
                     camera = page.evaluate("directorCamera()")
                     subjects = [b for b in boxes if (b["id"] == sc["camera"]["target"] if sc["camera"]["target"] != "set"
-                                                    else b["kind"] not in ("table", "plant"))]
+                                                    else b["kind"] not in ("table", "plant") and (b["kind"] != "model" or b["id"] in acting))]
                     for b in subjects:
                         if b["id"] in recorded or not all(math.isfinite(b[k]) for k in ("x", "y", "w", "h")):
                             continue
