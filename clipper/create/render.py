@@ -15,6 +15,11 @@ GL_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-g
            "--enable-webgl"]
 # the PC's own graphics chip when Chrome can use it, else Chrome falls back to software GL by itself
 GPU_ARGS = ["--enable-gpu", "--ignore-gpu-blocklist", "--enable-webgl", "--enable-unsafe-swiftshader"]
+# JPEG frames decode as full-range video with an ICC profile; without this the mp4 gets a
+# 'colr prof' box and full-range H.264, which Firefox plays wrong (Chrome/VLC don't mind).
+# Same standard-range BT.709 yuv420p as the clips made from YouTube videos.
+BROWSER_SAFE = ["-vf", "sidedata=mode=delete:type=ICC_PROFILE,scale=out_range=tv:out_color_matrix=bt709,format=yuv420p",
+                "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 
 
 def _browser(p, args=None):
@@ -64,7 +69,7 @@ def render(spec, audio: Path, out: Path, on_progress=None, engine=None, args=Non
     total = max(1, math.ceil(spec["duration"] * fps))
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "mjpeg",
            "-i", "-", "-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast",
-           "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-b:a", "160k", "-shortest",
+           "-crf", "20", *BROWSER_SAFE, "-r", str(FPS), "-c:a", "aac", "-b:a", "160k", "-shortest",
            "-movflags", "+faststart", str(out)]
     ff = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     t0 = time.time()
