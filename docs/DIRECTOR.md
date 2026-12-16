@@ -103,10 +103,20 @@ the structured action records; changing that note alone does not create a new mo
 
 Actors can use one transparent image or a 2×2 expression sheet: neutral, curious,
 surprised, sad in reading order. Keep the same scale and alignment in all cells.
-Actions: idle, walk, move, turn, reach, dip, break, react, point, wave, nod, dance,
-sit, pickup, place and talk. A picked-up prop stays in the hand across shots until it
+Actions: idle, walk, run, move, turn, reach, react, point, wave, nod, bow, kneel, fall,
+sit, stand, jump, climb, swim, fight, swing, throw, hug, ride, cheer, cry, dance, pickup,
+place, talk, plus dip and break for the biscuit example. **perform** is a custom gesture the
+AI writes for one story as a list of body poses (arms, legs, waist, head); edit it under
+**Edit as JSON**. People face the way they walk. Sitting, kneeling, lying and riding last
+until that actor walks, runs or stands. A picked-up prop stays in the hand across shots until it
 is placed. In 3D the characters have jointed arms and legs; in 2.5D they are cutout
 puppets, so body movement is limited to what the flat artwork allows.
+
+3D worlds have a sky colour, sunlight colour, brightness and weather (rain or snow) per
+place, under **Places** in the World section. Characters can have a hair style, beard,
+headwear, robe and old age. Ready-made objects: tree, bush, rock, mountain, cloud, house,
+door, boat, horse, chair, throne, bed, grave, lamp, fire, sword, staff, torch, crown, book;
+anything else the AI builds from simple shapes.
 
 Choose a **Speaking character** to move the mouth. On export it follows the loudness
 of the real speech; the silent preview uses estimated word times. In 2.5D, also turn on

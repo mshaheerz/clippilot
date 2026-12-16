@@ -775,7 +775,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 image_path = cart.resolve(path[len("/create-assets/"):])
                 mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}[image_path.suffix.lower()]
                 return self.send_file(image_path, mime, cache=True)
-            m = re.fullmatch(r"/create-engine/(director/(?:index.html|kit.js|motion.js|stage.js|world3d.js)|vendor/three.min.js|common.js|icons.js|props.js)", path)
+            m = re.fullmatch(r"/create-engine/(director/(?:index.html|kit.js|motion.js|props3d.js|stage.js|world3d.js)|vendor/three.min.js|common.js|icons.js|props.js)", path)
             if m:
                 f = cstylekit.KITS_DIR / m.group(1)
                 return self.send_file(f, "text/html; charset=utf-8" if f.suffix == ".html" else "text/javascript; charset=utf-8")

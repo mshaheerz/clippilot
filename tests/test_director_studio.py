@@ -44,6 +44,77 @@ class StudioSchemaTests(unittest.TestCase):
         self.assertEqual(assets.answer_file(json.dumps(response)), path)
 
 
+class MovementTests(unittest.TestCase):
+    def film(self):
+        film = director.demo(view="3d")
+        film["world"]["entities"]["horse"] = {"kind": "horse", "set": "cafe", "position": [0, 0, 0], "color": "#775533"}
+        film["world"]["entities"]["blade"] = {"kind": "sword", "set": "cafe", "position": [1, 0, 1], "color": "#cccccc"}
+        film["world"]["entities"]["maya"].update(headwear="crown", outfit="robe", beard=True, age="elder", hair_style="long")
+        film["world"]["sets"]["cafe"].update(architecture="outdoor", sky="#f0a060", sun_power=.4, weather="snow")
+        return film
+
+    def test_pose_keys_are_bounded_sorted_and_carry_missing_parts(self):
+        keys = director_motion.pose_keys([{"t": 1, "bend": 999}, {"t": 0, "arm_r": [90, "x"], "bend": float("nan")}, "junk"])
+        self.assertEqual([k["t"] for k in keys], [0, 1])
+        self.assertEqual(keys[0]["arm_r"], [90, 0, 0])
+        self.assertEqual(keys[1]["arm_r"], [90, 0, 0])
+        self.assertEqual(keys[1]["bend"], 110)
+        self.assertEqual(director_motion.pose_keys("nope"), [])
+
+    def test_new_looks_survive_cleaning_and_props_cannot_do_body_moves(self):
+        film = director.clean(self.film())
+        self.assertEqual(film["world"]["entities"]["maya"]["headwear"], "crown")
+        self.assertEqual(film["world"]["sets"]["cafe"]["weather"], "snow")
+        self.assertEqual(director.clean(film), film)
+        film["scenes"][0]["actions"] = [{"entity": "horse", "type": "kneel"}]
+        with self.assertRaisesRegex(ValueError, "only an actor"):
+            director.clean(film)
+
+    def test_every_move_draws_and_motion_state_is_right(self):
+        from playwright.sync_api import sync_playwright
+        film = self.film()
+        base = film["scenes"][0]
+        moves = [{"type": t, "entity": "maya", "target": {"ride": "horse", "throw": "blade", "swing": "", "hug": "arun"}.get(t, ""),
+                  **({"to": [2, 0, 0]} if t in ("run", "throw", "climb", "swim", "jump") else {}), "at": 0, "until": .8}
+                 for t in director.ACTIONS if t not in ("dip", "break", "pickup", "place", "perform", "idle", "move")]
+        moves.append({"type": "perform", "entity": "maya", "keys": [{"t": 0}, {"t": 1, "arm_r": [170, 0, 0]}], "hold": True, "at": 0, "until": .5})
+        def state(actions, k):
+            sc = {**base, "actions": actions, "placements": {}}
+            return page.evaluate("([sc,t])=>{const s={...S.scenes[0],...sc};return DirectorMotion.state(s,t,10)}", [sc, k * 10])
+        spec = director.preview_spec(film)
+        with sync_playwright() as p:
+            browser, page = render.open_engine(p, spec, engine=director.ENGINE, args=render.GPU_ARGS)
+            try:
+                page.evaluate("S.previous_scenes=[]")
+                for move in moves:
+                    checked = director.clean({**film, "scenes": [{**base, "actions": [move]}]})["scenes"][0]["actions"]
+                    es = page.evaluate("a=>{S.scenes[0].actions=a;seek(S.scenes[0].start+1.5);return DirectorMotion.state(S.scenes[0],1.5,4.5)}", checked)
+                    for v in es["maya"]["position"] + (es["maya"].get("motion") or []):
+                        self.assertIsNotNone(v, move["type"])
+                run = state([{"type": "run", "entity": "maya", "to": [5, 0, -.45], "at": 0, "until": 1}], .5)["maya"]
+                self.assertAlmostEqual(run["rotation"] % 360, 90, delta=2)
+                kneel = {"type": "kneel", "entity": "maya", "target": "", "at": 0, "until": .2, "expression": "sad"}
+                talk = {"type": "talk", "entity": "maya", "target": "", "at": .3, "until": 1, "expression": "sad"}
+                stand = {"type": "stand", "entity": "maya", "target": "", "at": .5, "until": .7, "expression": "sad"}
+                self.assertAlmostEqual(state([kneel, talk], .9)["maya"]["motion"][3], -.6)
+                self.assertIsNone(state([kneel, stand], .9)["maya"]["motion"])
+                sit = {**kneel, "type": "sit"}
+                seated_cry = state([sit, {**talk, "type": "cry"}], .9)["maya"]["motion"]
+                self.assertAlmostEqual(seated_cry[3], -.55)
+                self.assertGreater(seated_cry[7], 50)
+                ride = [{"type": "ride", "entity": "maya", "target": "horse", "at": 0, "until": 1, "expression": "happy"},
+                        {"type": "move", "entity": "horse", "target": "", "to": [3, 0, 0], "at": 0, "until": 1, "expression": "neutral"}]
+                a, b = state(ride, 0)["maya"]["position"], state(ride, 1)["maya"]["position"]
+                self.assertAlmostEqual(b[0] - a[0], 3)
+                for kind in director.PROPS_3D:  # fire and lamps carry a light and once failed to draw
+                    film["world"]["entities"]["thing"] = {"kind": kind, "set": "cafe", "position": [0, 0, 0]}
+                    page.evaluate("s=>loadSpec(s)", director.preview_spec(film))
+                    page.evaluate("seek(1)")
+                self.assertEqual(page.evaluate("Object.keys(DirectorProps).sort()"), sorted(director.PROPS_3D))
+            finally:
+                browser.close()
+
+
 class SpeechTests(unittest.TestCase):
     def test_real_audio_envelope_preserves_silence_and_tracks_speech(self):
         import numpy as np

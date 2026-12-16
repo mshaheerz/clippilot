@@ -1,7 +1,7 @@
 /* Reusable 2.5D film set. All poses are pure functions of the shot and local time. */
 "use strict";
 let art = {}, previewAnimation = 0, lastProjection = [], lastCamera = null;
-const expIndex = { neutral: 0, curious: 1, surprised: 2, sad: 3 };
+const expIndex = { neutral: 0, happy: 0, angry: 0, curious: 1, surprised: 2, sad: 3 };
 function rounded(x, X, Y, w, h, r, fill) { x.beginPath(); x.roundRect(X, Y, w, h, r); x.fillStyle = fill; x.fill(); }
 function entitySize(e) { return e.kind === "actor" ? [720, 720] : e.kind === "table" ? [1400, 460] : e.kind === "cup" ? [200, 170] : e.kind === "biscuit" ? [65, 112] : [180, 200]; }
 function sprite(x, e, expression) {
@@ -117,7 +117,7 @@ function drawWorld(x, sc, lt, dur, t) {
   if (set.weather === "rain") { x.save(); x.beginPath(); x.rect(0, 140, W * .31, 980); x.clip(); x.strokeStyle = "rgba(185,213,212,.24)"; x.lineWidth = 2; for (let j = 0; j < 70; j++) { const px = (j * 67.3) % 360, py = (j * 137 + t * 420) % 1250; x.beginPath(); x.moveTo(px, py); x.lineTo(px - 5, py + 28); x.stroke(); } x.restore(); }
   for (const e of Object.values(state.es).sort((a, b) => a.layer - b.layer)) {
     x.save(); x.translate(e.x * W, e.y * H); x.scale(e.scale, e.scale); x.rotate((e.rotation || 0) * Math.PI / 180);
-    if (e.kind === "actor") { x.translate(0, Math.sin(t * 1.8) * 3 + (e.pose === "walk" ? Math.abs(Math.sin(t * 9)) * -8 : e.pose === "sit" ? 80 : 0)); x.rotate((e.tilt || 0) + (e.pose === "nod" ? Math.sin(e.phase * Math.PI * 4) * .035 : e.pose === "dance" ? Math.sin(t * 6) * .06 : 0)); sprite(x, e, e.expression); }
+    if (e.kind === "actor") { const m = e.motion ? DirectorMotion.named(e.motion) : null; x.translate(0, Math.sin(t * 1.8) * 3 + (e.pose === "walk" ? Math.abs(Math.sin(t * 9)) * -8 : e.pose === "run" ? Math.abs(Math.sin(t * 14)) * -22 : 0) - (m ? m.rise * 145 : 0)); x.rotate((m ? (m.lean + m.bend * .35 + m.tilt) * Math.PI / 180 : 0) + (e.tilt || 0) + (e.pose === "nod" ? Math.sin(e.phase * Math.PI * 4) * .035 : e.pose === "dance" ? Math.sin(t * 6) * .06 : 0)); sprite(x, e, e.expression); }
     else propDraw(x, e, t, e.broken, e.fall);
     x.restore();
     if (e.kind === "actor") for (const [actor, hx, hy] of state.arms) if (actor === e) drawArm(x, e, hx, hy);

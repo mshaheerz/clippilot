@@ -12,14 +12,15 @@ def inspect(spec):
                                           args=render.GPU_ARGS if spec["world"]["view"] == "3d" else None)
         try:
             for sc in spec["scenes"]:
-                recorded = set()
-                # Story-built models are often scenery: only those an action uses must stay in frame.
+                recorded, seen = set(), []
+                # Story-built models and ready-made objects are often scenery: only those an action uses must stay in frame.
                 acting = {a[k] for a in sc["actions"] for k in ("entity", "target")}
                 for fraction in (.08, .5, .9):
                     boxes = page.evaluate("t => directorInspect(t)", sc["start"] + (sc["end"] - sc["start"]) * fraction)
                     camera = page.evaluate("directorCamera()")
                     subjects = [b for b in boxes if (b["id"] == sc["camera"]["target"] if sc["camera"]["target"] != "set"
-                                                    else b["kind"] not in ("table", "plant") and (b["kind"] != "model" or b["id"] in acting))]
+                                                    else b["kind"] in ("actor", "cup", "biscuit", "tin", "image") or b["id"] in acting)]
+                    seen += [b for b in subjects if all(math.isfinite(b[k]) for k in ("x", "y", "w", "h"))]
                     for b in subjects:
                         if b["id"] in recorded or not all(math.isfinite(b[k]) for k in ("x", "y", "w", "h")):
                             continue
@@ -30,7 +31,7 @@ def inspect(spec):
                             bad = bad or b["x"] < .055 or b["x"] + b["w"] > .945 or b["y"] < .14 or b["y"] + b["h"] > .84
                         if bad:
                             issues.append({"shot": sc["id"], "entity": b["id"], "kind": "framing", "bounds": b,
-                                           "camera": camera, "subjects": subjects})
+                                           "camera": camera, "subjects": seen})  # all moments, so a repair covers the whole movement
                             recorded.add(b["id"])
         finally:
             browser.close()
@@ -48,11 +49,18 @@ def repair(spec, issues):
         if not problems:
             continue
         cam = sc["camera"]
-        cam["zoom"] = max(.35 if changed["world"]["view"] == "3d" else 1, round(cam["zoom"] * .78, 3))
+        factor = .78
+        boxes = [b for p in problems for b in [p["bounds"], *p["subjects"]] if all(k in b for k in ("x", "y", "w", "h")) and not b.get("behind")]
+        if changed["world"]["view"] == "3d" and boxes:  # pull back as far as the whole group needs
+            span = lambda a, d: max(b[a] + b[d] for b in boxes) - min(b[a] for b in boxes)
+            factor = max(.4, min(.9, .84 / max(.01, span("x", "w")), .66 / max(.01, span("y", "h"))))
+        cam["zoom"] = max(.35 if changed["world"]["view"] == "3d" else 1, round(cam["zoom"] * factor, 3))
         if changed["world"]["view"] == "3d":
             subjects = problems[0]["subjects"]
             ps = [b["position"] for b in subjects if b.get("position")]
-            if ps:
+            if cam["target"] != "set":
+                cam.pop("look_at", None)  # keep following the subject instead of one fixed point
+            elif ps:
                 cam["look_at"] = [(min(p[i] for p in ps) + max(p[i] for p in ps)) / 2 for i in range(3)]
                 cam["look_at"][1] += 1.5
             if any(p["bounds"].get("behind") for p in problems):

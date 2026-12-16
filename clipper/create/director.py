@@ -20,10 +20,19 @@ WORLDS = ROOT / "data" / "create" / "worlds"
 CACHE = ROOT / "data" / "create" / "cache"
 ENGINE = Path(__file__).parent / "kits" / "director" / "index.html"
 DEMO = Path(__file__).parent / "examples" / "kitchen.json"
-ACTIONS = ("idle", "walk", "move", "turn", "reach", "dip", "break", "react", "point", "wave", "nod", "dance", "sit", "pickup", "place", "talk")
-EXPRESSIONS = ("neutral", "curious", "surprised", "sad")
+ACTIONS = ("idle", "walk", "move", "turn", "reach", "dip", "break", "react", "point", "wave", "nod", "dance", "sit", "pickup", "place", "talk",
+           "run", "jump", "kneel", "bow", "fall", "fight", "hug", "ride", "cheer", "cry", "climb", "swim", "swing", "throw", "stand", "perform")
+# Props can only do these; everything else needs a body.
+PROP_ACTIONS = ("idle", "walk", "move", "turn", "run", "jump", "break")
+# What an earlier shot did to positions, hands and facing still counts in later shots.
+CARRY = ("break", "dip", "move", "walk", "turn", "pickup", "place", "run", "jump", "climb", "swim", "throw", "ride", "perform", "fight", "hug",
+         "swing", "bow", "kneel")
+EXPRESSIONS = ("neutral", "curious", "surprised", "sad", "happy", "angry")
 MOVES = ("static", "push", "pull", "pan", "orbit")
 KINDS = ("image", "actor", "table", "cup", "biscuit", "tin", "plant", "model")
+# Ready-made 3D objects, drawn by kits/director/props3d.js.
+PROPS_3D = ("tree", "bush", "rock", "mountain", "cloud", "house", "door", "boat", "horse", "chair", "throne", "bed", "grave",
+            "lamp", "fire", "sword", "staff", "torch", "crown", "book")
 
 
 def _id(v):
@@ -72,16 +81,19 @@ def clean_world(raw):
         if not isinstance(s, dict) or (s.get("background") not in out["assets"] and (view != "3d" or s.get("background"))):
             raise ValueError("Each set must reference a background asset.")
         out["sets"][_id(key)] = {"name": _text(s.get("name"), 100), "background": s.get("background") or "",
-                                 "weather": "rain" if s.get("weather") == "rain" else "none",
+                                 "weather": s.get("weather") if s.get("weather") == "rain" or s.get("weather") == "snow" and view == "3d" else "none",
                                  "light": _text(s.get("light"), 120),
-                                 "architecture": s.get("architecture") if s.get("architecture") in ("room", "studio", "courtyard") else "studio",
+                                 "architecture": s.get("architecture") if s.get("architecture") in ("room", "studio", "courtyard", "outdoor") else "studio",
                                  "floor": motion.colour(s.get("floor"), "#243c40"), "wall": motion.colour(s.get("wall"), "#335659")}
+        if view == "3d":
+            out["sets"][_id(key)].update(sky=motion.colour(s.get("sky"), "#182c32"), sun=motion.colour(s.get("sun"), "#ffe1ad"),
+                                         sun_power=_num(s.get("sun_power"), .1, 1.5, 1))
     if not out["sets"]:
         raise ValueError("Add at least one set.")
     for key, e in list(_mapping(raw, "entities").items())[:60]:
         if not isinstance(e, dict) or e.get("set") not in out["sets"]:
             raise ValueError("Each actor or prop must belong to an existing set.")
-        kind = e.get("kind") if e.get("kind") in KINDS else "image"
+        kind = e.get("kind") if e.get("kind") in KINDS + (PROPS_3D if view == "3d" else ()) else "image"
         if e.get("asset") and e["asset"] not in out["assets"]:
             raise ValueError("An actor or prop references an unknown image asset.")
         if (kind == "image" or kind == "actor" and view != "3d") and not e.get("asset"):
@@ -108,6 +120,11 @@ def clean_world(raw):
             item["hair"] = motion.colour(e.get("hair"), "#241e1b")
             item["shirt"] = motion.colour(e.get("shirt"), item["color"])
             item["trousers"] = motion.colour(e.get("trousers"), "#253445")
+            if view == "3d":
+                for field, allowed in (("age", ("adult", "elder")), ("hair_style", ("short", "long", "bun", "bald")), ("outfit", ("plain", "robe")),
+                                       ("headwear", ("none", "crown", "turban", "hat", "helmet", "hood"))):
+                    item[field] = e.get(field) if e.get(field) in allowed else allowed[0]
+                item["beard"] = e.get("beard") is True
             mouth = _mapping(e, "mouth")
             item["mouth"] = {"enabled": bool(mouth.get("enabled", view == "3d")), "x": _num(mouth.get("x"), .1, .9, .5),
                              "y": _num(mouth.get("y"), .1, .8, .37), "width": _num(mouth.get("width"), .02, .2, .075)}
@@ -159,8 +176,8 @@ def clean(raw):
             target_a = a.get("target") or ""
             if target_a and target_a not in entities:
                 raise ValueError("An action target must belong to this set.")
-            if a["type"] in ("reach", "point", "react", "dip", "wave", "nod", "dance", "sit", "pickup", "place", "talk") and world["entities"][a["entity"]]["kind"] != "actor":
-                raise ValueError("Reach, point, react and dip are actor actions.")
+            if a["type"] not in PROP_ACTIONS and world["entities"][a["entity"]]["kind"] != "actor":
+                raise ValueError(f"{a['type']} is something only an actor can do.")
             if a["type"] in ("dip", "break"):
                 if not target_a or world["entities"][target_a]["kind"] != "cup":
                     raise ValueError("The dip/break recipe needs a cup as its target.")
@@ -169,8 +186,8 @@ def clean(raw):
                 if a["type"] == "break" and world["entities"][a["entity"]]["kind"] != "biscuit":
                     raise ValueError("The break recipe currently supports biscuit props.")
             start = _num(a.get("at"), 0, .95, .15)
-            if a["type"] in ("pickup", "place") and (not target_a or world["entities"][target_a]["kind"] in ("actor", "table")):
-                raise ValueError("Pick up/place needs a portable prop as target.")
+            if a["type"] in ("pickup", "place", "throw") and (not target_a or world["entities"][target_a]["kind"] in ("actor", "table")):
+                raise ValueError("Pick up/place/throw needs a portable prop as target.")
             action = {"entity": a["entity"], "type": a["type"], "target": target_a,
                             "at": start, "until": _num(a.get("until"), start + .05, 1, 1),
                             "expression": a.get("expression") if a.get("expression") in EXPRESSIONS else "neutral"}
@@ -180,6 +197,10 @@ def clean(raw):
                     action["to"][1] = max(0, action["to"][1])
             if a["type"] == "turn":
                 action["angle"] = _num(a.get("angle"), -360, 360, 45)
+            if a["type"] == "ride" and (not target_a or target_a == a["entity"]):
+                raise ValueError("Ride needs the thing that is ridden as its target.")
+            if a["type"] == "perform":
+                action.update(keys=motion.pose_keys(a.get("keys")), loops=int(_num(a.get("loops"), 1, 12, 1)), hold=a.get("hold") is True)
             actions.append(action)
         placements = {}
         for key, p in _mapping(sc, "placements").items():
@@ -261,16 +282,19 @@ GUIDE_SCENE_3D = {"id": "shot_01", "set": "<set_id>", "caption": "<short on-scre
                   "camera": {"target": "<the word set for the whole place, or an entity_id>", "position": [6, 4.5, 10], "fov": 42, "zoom": 1,
                              "move": "<static|push|pull|pan|orbit>", "framing": "<full|detail>"},
                   "actions": [{"entity": "<entity_id>", "type": "<action>", "target": "<entity_id or empty>",
-                               "to": [0, 0, 0], "at": 0, "until": 0.6, "expression": "<neutral|curious|surprised|sad>"}]}
+                               "to": [0, 0, 0], "at": 0, "until": 0.6, "expression": "<neutral|curious|surprised|sad|happy|angry>"}]}
 GUIDE_SCENE_2D = {**GUIDE_SCENE_3D, "camera": {"target": "<the word set for the whole place, or an entity_id>", "zoom": 1, "move": "<static|push|pull|pan>",
                                               "framing": "<full|detail>"},
                   "actions": [{**GUIDE_SCENE_3D["actions"][0], "to": [0.5, 0.8, 0]}]}
 GUIDE_WORLD_3D = {"id": "<short_id>", "name": "<name>", "view": "3d", "art": "<art direction>", "assets": {},
-                  "sets": {"<set_id>": {"name": "<place and time>", "architecture": "<room|studio|courtyard>",
+                  "sets": {"<set_id>": {"name": "<place and time>", "architecture": "<outdoor|room|courtyard>", "sky": "<#hex>",
+                                        "sun": "<#hex light colour>", "sun_power": 1, "weather": "<none|rain|snow>",
                                         "floor": "<#hex>", "wall": "<#hex>"}},
                   "entities": {"<actor_id>": {"name": "<name>", "kind": "actor", "set": "<set_id>", "position": [0, 0, 0],
                                               "rotation": 0, "scale": 1, "skin": "<#hex>", "hair": "<#hex>",
-                                              "shirt": "<#hex>", "trousers": "<#hex>"},
+                                              "shirt": "<#hex>", "trousers": "<#hex>", "color": "<#hex headwear>",
+                                              "hair_style": "<short|long|bun|bald>", "beard": False, "age": "<adult|elder>",
+                                              "outfit": "<plain|robe>", "headwear": "<none|crown|turban|hat|helmet|hood>"},
                                "<prop_id>": {"name": "<name>", "kind": "model", "set": "<set_id>", "position": [1, 0, 0],
                                              "scale": 1, "parts": [{"shape": "<box|sphere|cylinder|cone|torus>",
                                                                     "size": [1, 1, 1], "position": [0, 0.5, 0],
@@ -326,21 +350,34 @@ def build_prompt(job, reuse=None):
               "Make 4-8 shots with concrete visible action, varied framing and a payoff; narration complements what "
               "happens. Captions, title and names spoken aloud use the narration language; directions and ids stay English. Do not repeat the same movement pattern from shot to shot: choose what the character is doing at "
               "that moment of the story. Camera zoom 1-3.8. An entity belongs to ONE set: a character seen in two places needs one entity per set, with the same looks (or aged). At most 50 entities. at/until are fractions of shot duration; expressions "
-              "neutral/curious/surprised/sad. Camera and action targets must exist in the same set as the shot.\n")
+              "neutral/curious/surprised/sad/happy/angry. Camera and action targets must exist in the same set as the shot.\n")
     if three:
         prompt += ("THIS IS A TRUE 3D SET, world.view is '3d'. Actors are articulated procedural characters about 3.3 units "
                    "tall at scale 1 (a child is about .65), no images needed. position=[X,height,Z], stage -5..5, floor "
-                   "height 0, camera in front at positive Z. Architecture: studio is an empty open floor, use it for every outdoor or unusual place "
-                   "and build the scenery; room has a panelled back wall with lamps; courtyard always adds a row of potted "
+                   "height 0, camera in front at positive Z. Architecture: outdoor is an empty open floor for every outdoor or unusual place "
+                   "where you build the scenery; sky, sun colour and sun_power (.1 night to 1.4 noon) must fit the hour; room has a panelled back wall with lamps; courtyard always adds a row of potted "
                    "plants, only for a garden or courtyard. Keep the camera 6-12 units from what it films, with nothing "
                    "in between; for a close-up stay at least 4 units away with zoom up to 1.6 and target the actor, not a "
                    "small prop. Keep everyone in the shot inside a portrait (9:16) frame: people who act together stand "
-                   "within about 3 units. Sitting ends when that actor starts another action. Give each person hair, skin and clothes that fit who and when "
+                   "within about 3 units. Sitting, kneeling, lying and riding last until that actor walks, runs or "
+                   "does stand, and start fresh in the next shot: repeat them there at 0 if needed. Give each person hair, skin and clothes that fit who and when "
                    "they are. Props are 'model' entities you build from up to 40 parts (box/sphere/cylinder/cone/torus; "
                    "size up to 8, position, rotation in degrees, color): build the real objects and scenery of the story "
-                   "to the actors' scale. Ready-made kinds exist only for table and plant (a small potted plant).\n"
-                   "Actions: walk/move/turn/reach/point/react/wave/nod/dance/sit/talk/pickup/place/idle. walk/move/place "
-                   "take to=[X,Y,Z], turn takes angle in degrees, move also works on props (things can fall, drift, rise "
+                   "to the actors' scale. "
+                   f"Ready-made kinds (no parts needed, give color): table, plant (a small potted plant), {', '.join(PROPS_3D)}. "
+                   "sword, staff and torch are held; a house is 4 wide, a tree 5.5 tall, a boat is seated at height .05, a horse at 1.6.\n"
+                   "Actions: walk/run/move/turn/jump/climb/swim/reach/point/react/wave/nod/bow/kneel/fall/sit/stand/hug/fight/"
+                   "swing/throw/ride/cheer/cry/dance/talk/pickup/place/idle and perform. walk/run/move/place/throw need "
+                   "to=[X,Y,Z]; jump/climb/swim/fight may have it. People face the way they walk. swing uses the held object; "
+                   "hug/fight/bow/kneel turn to face their target. ride: put the actor on the target's seat height, then "
+                   "move the target and the rider goes along.\n"
+                   "perform is a custom gesture you animate yourself, for what THIS story needs (rowing, digging, painting, "
+                   "dying, praying, pulling a rope, looking up at the stars...): keys=[{t:0..1, then any of lean (whole body "
+                   "tips forward), bend (waist), twist, tilt, rise (metres), head_nod (down), head_turn, arm_l/arm_r "
+                   "[forward, outward, elbow bend], leg_l/leg_r [forward, knee bend]}], angles in degrees, 0 is standing "
+                   "with arms down, 90 forward is straight ahead, 180 is straight up; loops repeats it, hold=true keeps the "
+                   "last pose. Use at least two different perform gestures in the film, and no action type in more than "
+                   "half of the shots, except walk and talk. turn takes angle in degrees, move also works on props (things can fall, drift, rise "
                    "or roll away). pickup/place target a portable prop within arm reach (about 1 unit). speaker is the "
                    "actor who says the line, or empty for a narrator. ")
     else:
@@ -352,8 +389,9 @@ def build_prompt(job, reuse=None):
                    "a pinching grip at 88%,45%, matching the actor. Each new asset needs an English image prompt; max 4 new "
                    "assets, so spend them on what the story needs most. Never invent local file refs. Art direction is "
                    "shared across all images. No captions in artwork.\n"
-                   "Actions: walk/move/turn/reach/point/react/wave/nod/dance/sit/talk/pickup/place/idle. walk/move/place take "
-                   "to=[x,y,0]; move also works on props. ")
+                   "Actions: walk/run/move/turn/jump/reach/point/react/wave/nod/bow/kneel/fall/dance/cheer/talk/pickup/place/throw/idle "
+                   "and ride (target moves, rider goes along). walk/run/move/place/throw need to=[x,y,0]; move also works on "
+                   "props. The art is flat: kneel, bow, jump and fall tip or lift the whole figure. ")
     if tea:
         prompt += ("This topic involves food or drink, so kinds cup/biscuit/tin also exist"
                    ", plus actions dip (actor, needs a biscuit in the set) and break (biscuit); both target a cup. ")
@@ -502,7 +540,7 @@ def render_film(spec, audio, out, wd, tick=None):
     total_frames = sum(math.ceil((sc["end"] - sc["start"] + (.6 if i == len(spec["scenes"]) - 1 else 0)) * render.FPS)
                        for i, sc in enumerate(spec["scenes"]))
     completed_frames = 0
-    engine_hash = hashlib.sha256(b"".join(ENGINE.with_name(f).read_bytes() for f in ("kit.js", "motion.js", "world3d.js", "stage.js")) +
+    engine_hash = hashlib.sha256(b"".join(ENGINE.with_name(f).read_bytes() for f in ("kit.js", "motion.js", "props3d.js", "world3d.js", "stage.js")) +
                                  (ENGINE.parent.parent / "common.js").read_bytes() + Path(render.__file__).read_bytes()).hexdigest()
     for i, sc in enumerate(spec["scenes"]):
         duration = sc["end"] - sc["start"] + (.6 if i == len(spec["scenes"]) - 1 else 0)
@@ -515,7 +553,7 @@ def render_film(spec, audio, out, wd, tick=None):
         local = {**sc, "start": 0, "end": duration}
         shot = {"kit": "director", "world": world, "scenes": [local], "duration": duration,
                 "lang": spec.get("lang", "en"), "subtitles": spec.get("subtitles", True), "brand": spec.get("brand", ""),
-                "previous_scenes": [{"actions": [a for a in prev["actions"] if a["type"] in ("break", "dip", "move", "walk", "turn", "pickup", "place")]}
+                "previous_scenes": [{"actions": [a for a in prev["actions"] if a["type"] in CARRY]}
                                     for prev in spec["scenes"][:i]],
                 "shot_mode": True, "last_shot": i == len(spec["scenes"]) - 1}
         key_data = {"shot": shot, "engine": engine_hash,

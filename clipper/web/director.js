@@ -66,7 +66,9 @@ function renderDirector(film, box, dirty) {
     directorInput("Name",e.name,change(v=>e.name=v)),
     h("div", { class: "director-grid" }, ...(three?[0,1,2].map((n)=>directorInput(["X","Height","Z depth"][n],e.position[n],change(v=>e.position[n]=v),"number",".1")):[directorInput("X (0–1)",e.x,change(v=>e.x=v),"number",".01"),directorInput("Y (0–1)",e.y,change(v=>e.y=v),"number",".01")]),
       directorInput("Scale",e.scale,change(v=>e.scale=v),"number",".05"),directorInput("Rotation",e.rotation||0,change(v=>e.rotation=v),"number","5"),
-      ...(e.kind==="actor"&&three?["shirt","skin","hair","trousers"].map(k=>directorInput(k,e[k],change(v=>e[k]=v),"color")):[])),
+      ...(e.kind==="actor"&&three?["shirt","skin","hair","trousers"].map(k=>directorInput(k,e[k],change(v=>e[k]=v),"color")):[]),
+      ...(e.kind==="actor"&&three?[["Hair style","hair_style",["short","long","bun","bald"]],["Headwear","headwear",["none","crown","turban","hat","helmet","hood"]],["Outfit","outfit",["plain","robe"]],["Age","age",["adult","elder"]]].map(([label,key,list])=>directorSelect(label,list.map(v=>[v,v]),e[key]||list[0],change(v=>e[key]=v))).concat(directorSelect("Beard",[["no","no"],["yes","yes"]],e.beard?"yes":"no",change(v=>e.beard=v==="yes"))):[]),
+      ...(e.kind!=="actor"&&e.kind!=="model"&&three?[directorInput("Colour",e.color,change(v=>e.color=v),"color")]:[])),
     e.kind==="actor"&&!three?h("details",{},h("summary",{text:"Mouth placement for dialogue"}),
       directorSelect("Mouth animation",[["off","Off"],["on","Follow speech"]],e.mouth?.enabled?"on":"off",change(v=>{e.mouth={...(e.mouth||{x:.5,y:.37,width:.075}),enabled:v==="on"};})),
       ...["x","y","width"].map(k=>directorInput("Mouth "+k,e.mouth?.[k]??(k==="x"?.5:k==="y"?.37:.075),change(v=>{e.mouth={...(e.mouth||{enabled:false,x:.5,y:.37,width:.075}),[k]:v};}),"number",".01"))):null,
@@ -75,7 +77,7 @@ function renderDirector(film, box, dirty) {
       delete world.entities[id];for(const sc of film.scenes){sc.actions=sc.actions.filter(a=>a.entity!==id&&a.target!==id);delete sc.placements[id];if(sc.speaker===id)sc.speaker="";if(sc.camera.target===id)sc.camera.target="set";}dirty();renderScript();
     }})));
   let addKind="actor";
-  const addEntity=h("div",{class:"director-grid"},directorSelect("Add to set",(three?["actor","table","cup","biscuit","tin","plant","model"]:["actor","table","cup","biscuit","tin","plant"]).map(v=>[v,v]),addKind,v=>addKind=v),h("button",{class:"btn",text:"Add actor / prop",onclick:()=>{
+  const addEntity=h("div",{class:"director-grid"},directorSelect("Add to set",(three?["actor","table","plant","tree","bush","rock","mountain","cloud","house","door","boat","horse","chair","throne","bed","grave","lamp","fire","sword","staff","torch","crown","book","cup","biscuit","tin","model"]:["actor","table","cup","biscuit","tin","plant"]).map(v=>[v,v]),addKind,v=>addKind=v),h("button",{class:"btn",text:"Add actor / prop",onclick:()=>{
     const id=addKind+"_"+Date.now().toString(36),e={name:"New "+addKind,kind:addKind,set:sets[0][0],asset:"",x:.5,y:.75,position:[0,0,1],scale:1,rotation:0,layer:4,color:"#498682",skin:"#b77d54",hair:"#241e1b",shirt:"#498682",trousers:"#253445",mouth:{enabled:three,x:.5,y:.37,width:.075}};
     if(addKind==="model")e.parts=[{shape:"box",size:[1,1,1],position:[0,.5,0],rotation:[0,0,0],color:e.color}];
     if(addKind==="actor"&&!three){const asset=id+"_art";world.assets[asset]={kind:"actor",grid:2,prompt:"Transparent 2x2 expression sheet of a new original character, same scale in every cell: neutral, curious, surprised, sad, no text. "+world.art};e.asset=asset;}
@@ -86,13 +88,14 @@ function renderDirector(film, box, dirty) {
     const actions = sc.actions.map((a, j) => h("div", { class: "director-action" },
       h("div", { class: "director-grid" },
         directorSelect("Actor / prop", available, a.entity, change(v => a.entity = v)),
-        directorSelect("Action", ["idle", "walk", "move", "turn", "reach", "dip", "break", "react", "point", "wave", "nod", "dance", "sit", "pickup", "place", "talk"].map(v => [v, v]), a.type, v => {a.type=v;dirty();renderScript();}),
+        directorSelect("Action", ["idle", "walk", "move", "turn", "reach", "dip", "break", "react", "point", "wave", "nod", "dance", "sit", "stand", "pickup", "place", "talk", "run", "jump", "climb", "swim", "kneel", "bow", "fall", "fight", "swing", "throw", "hug", "ride", "cheer", "cry", "perform"].map(v => [v, v]), a.type, v => {a.type=v;dirty();renderScript();}),
         directorSelect("Target", [["", "None"], ...available], a.target || "", change(v => a.target = v)),
-        directorSelect("Expression", ["neutral", "curious", "surprised", "sad"].map(v => [v, v]), a.expression, change(v => a.expression = v)),
+        directorSelect("Expression", ["neutral", "curious", "surprised", "sad", "happy", "angry"].map(v => [v, v]), a.expression, change(v => a.expression = v)),
         directorInput("Start (0–1)", a.at, change(v => a.at = v), "number", ".05"),
         directorInput("End (0–1)", a.until, change(v => a.until = v), "number", ".05"),
-        ...(["walk","move","place"].includes(a.type)?[0,1,...(three?[2]:[])].map(n=>directorInput("Destination "+["X",three?"height":"Y","Z"][n],a.to?.[n]??(three?world.entities[a.entity].position?.[n]||0:world.entities[a.entity][n?"y":"x"]),change(v=>{a.to=a.to||[...(three?world.entities[a.entity].position:[world.entities[a.entity].x,world.entities[a.entity].y,0])];a.to[n]=v;}),"number",three?".1":".01")):[]),
+        ...(["walk","move","place","run","throw"].includes(a.type)||a.to&&["jump","climb","swim","fight","perform"].includes(a.type)?[0,1,...(three?[2]:[])].map(n=>directorInput("Destination "+["X",three?"height":"Y","Z"][n],a.to?.[n]??(three?world.entities[a.entity].position?.[n]||0:world.entities[a.entity][n?"y":"x"]),change(v=>{a.to=a.to||[...(three?world.entities[a.entity].position:[world.entities[a.entity].x,world.entities[a.entity].y,0])];a.to[n]=v;}),"number",three?".1":".01")):[]),
         ...(a.type==="turn"?[directorInput("Turn to degrees",a.angle||0,change(v=>a.angle=v),"number","5")]:[])),
+      a.type==="perform"?h("div",{class:"note",text:`Custom gesture written for this story, ${(a.keys||[]).length} poses. Edit the poses under Edit as JSON.`}):null,
       h("button", { class: "link-btn", text: "Remove action", onclick: () => { sc.actions.splice(j, 1); dirty(); renderScript(); } })));
     return h("article", { class: "director-shot", "data-director-shot":sc.id },
       h("div", { class: "row-between" }, h("b", { text: `Shot ${i + 1}` }), h("div",{class:"seg-row"},h("button", { class: "btn", text: "Preview shot", onclick: run(() => previewShot(i)) }),h("button",{class:"btn",text:"Arrange shot",onclick:()=>monitor.edit(i)}))),
@@ -120,6 +123,9 @@ function renderDirector(film, box, dirty) {
     directorInput("Footer (optional)", film.brand, change(v => film.brand = v)),
     h("details", { open: true, class: "director-world" }, h("summary", { text: "World · " + world.name }),
       directorInput("World name", world.name, change(v => world.name = v)), area("Art direction", world.art, v => world.art = v),
+      ...(three?[h("details",{},h("summary",{text:"Places: sky, light and weather"}),...Object.entries(world.sets).map(([id,s])=>h("div",{class:"director-entity"},h("b",{text:s.name||id}),
+        h("div",{class:"director-grid"},directorInput("Sky",s.sky||"#182c32",change(v=>s.sky=v),"color"),directorInput("Sunlight",s.sun||"#ffe1ad",change(v=>s.sun=v),"color"),directorInput("Brightness (0.1–1.5)",s.sun_power??1,change(v=>s.sun_power=v),"number",".1"),
+          directorInput("Floor",s.floor,change(v=>s.floor=v),"color"),directorSelect("Weather",["none","rain","snow"].map(v=>[v,v]),s.weather,change(v=>s.weather=v))))))]:[]),
       h("div", { class: "director-assets" }, ...assets), h("details", {}, h("summary", { text: "Actors and prop positions" }), ...entities,addEntity)),
     monitor.element, ...scenes,
     h("button", { class: "btn", text: "+ Add shot", onclick: () => { const copy = JSON.parse(JSON.stringify(film.scenes[film.scenes.length - 1])); copy.id = "shot_" + Date.now().toString(36); copy.narration = ""; copy.caption = ""; copy.actions = []; film.scenes.push(copy); dirty(); renderScript(); } })));
