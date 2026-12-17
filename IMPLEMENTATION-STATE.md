@@ -26,6 +26,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | Feature | Status | Where |
 |---|---|---|
 | Discovery (topics / trending / both, CC filter, views, length, window, widen search) | working | discover.py |
+| Source languages (Sources > Languages): checkboxes English, Malayalam, Hindi, Tamil, Telugu, Kannada, Arabic, Spanish + "All languages" (config `languages: [all]` = any spoken language; common.norm_langs turns it into []). Topics get "<topic> hindi/tamil/..." searches per ticked language (plain topic with English, another language or All); title script check per language; Whisper skips other languages; Indian-script captions use Nirmala UI on Windows; AI titles stay English except Malayalam | working (new 12-17; unit tests + page checked in Chrome on a test port; not run live with a non en/ml language yet) | common.py LANG_NAMES/norm_langs, panel_core.LANGS, discover.py SCRIPTS/LANG_QUERY, webpanel `_as_langs`, app.js `renderSources` |
 | Hype score 0-100 (Most replayed, comment timestamps, chat spikes, loudness, laughter, scene cuts) | working | signals.py, audiosig.py |
 | AI moment pick, virality score, titles/descriptions, quality gate (min_quality 6, min_clip_score 7) | working | ai.py (llm_model: claude-code = Claude Code CLI, no key) |
 | AI agents: Claude Code (default), OpenAI Codex CLI (`codex exec`, stdin, read-only sandbox, answer via -o file), Google Antigravity CLI (`agy -p --output-format json`, long prompts / .cmd shims via a prompt.md file, saved-answer fallback for agy's silent-stdout bug) + backup agent `llm_fallback`; Settings > AI agent: main/backup picker, installed chip, Test button (`/api/ai/test` -> `python -m clipper.ai --test KEY`); frame check with Claude or Codex (images via -i), skipped for Antigravity | Claude working; Codex CLI 0.177.4 text Test passes (6.5 s, 12-15), built-in image generation verified through Director; agy 1.5.31 text + image Test passes (12-16); config: Claude main, Codex backup since 12-16 | agents.py (stdlib table), ai.py, webpanel.py, app.js `renderAgents` |
@@ -78,7 +79,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 - `data/editor/` editor projects, uploads (`media/u_*`), job status/logs, thumbnails, probe cache.
 
 ## Current settings worth knowing
-languages en + ml; clips_per_day 2; creative_commons_only true; discovery_mode both;
+languages en + ml (or [all]); clips_per_day 2; creative_commons_only true; discovery_mode both;
 max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: small, first 15 min).
 
 ## Known gaps
@@ -114,6 +115,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - Feed back view counts to learn what works; thumbnail/title card; more languages.
 
 ## Change log
+- 2026-12-17: Sources > Languages is now checkboxes with "All languages" (shaheer asked): more languages (hi, ta, te, kn, ar, es) and `languages: [all]` = any language for the daily run, discovery and the speech check. tests/test_signals.py `test_languages_many_and_all`, `test_panel_languages_setting`. Panel restart needed (Python changed).
 - 2026-12-17: panel redesign (shaheer approved the mockup https://claude.ai/artifact/X77gC3kHazB6dbB9ZJKaRe and asked for smaller, dashboard-like text): Create in three steps Idea / Script / Video with a sticky settings column, voice list behind Change, trending chips, full-width script rows, Video step with run stages and stills; Director gets a big stage, shot strip with pictures and Shot/Actions/World/Film tabs; whole panel denser (13 px). No Python changes: an open panel only needs a page reload. tests/test_panel_page.py.
 - 2026-12-16: Director movement + objects (shaheer chose "all"): 16 new actions incl. `perform` (AI-written pose keyframes, `director_motion.pose_keys`, `DIRECTOR_MOVES` in motion.js), waist joint, people face their walking direction, held body poses, ride, throw; faces show happy/sad/angry; beard/robe/headwear/age/hair; 20 ready-made 3D objects (kits/director/props3d.js); architecture `outdoor`, per-set sky/sun/sun_power, 3D rain/snow; framing repair zooms by the size of the whole group.
 - 2026-12-16: Director stories no longer copy the tea film: the prompt used to carry the cafe/kitchen example, so both "immortal man" drafts got a cup of tea and the same moves. `director.build_prompt` now sends a placeholder format guide, asks for a story plan first, lists recent worlds to avoid; `unasked_tea` + broken references trigger one rewrite; camera target may be the set's own ID; entity limit 24 -> 60; framing check ignores unused scenery models. Live check (Claude, ml, 3D, 60 s): cave/harbour/home/museum, no tea.

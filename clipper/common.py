@@ -19,16 +19,26 @@ logging.basicConfig(
 log = logging.getLogger("clipper")
 
 
-LANG_NAMES = {"en": "English", "ml": "Malayalam"}
+# Spoken languages the panel offers (Sources > Languages). "all" in config = any language.
+LANG_NAMES = {"en": "English", "ml": "Malayalam", "hi": "Hindi", "ta": "Tamil", "te": "Telugu",
+              "kn": "Kannada", "ar": "Arabic", "es": "Spanish"}
+
+
+def norm_langs(langs):
+    """Config languages -> list of codes; [] means any language ("all" or empty)."""
+    if isinstance(langs, str):
+        langs = [langs]
+    out = [str(l).strip().lower() for l in langs or [] if str(l).strip()]
+    return [] if "all" in out or "any" in out else out
 
 
 def load_config():
     with open(ROOT / "config.yaml", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
-    # "languages" replaces the older english_only switch; empty list = any language
+    # "languages" replaces the older english_only switch; empty list or [all] = any language
     if "languages" not in cfg:
         cfg["languages"] = ["en"] if cfg.get("english_only") else []
-    cfg["languages"] = [str(l).lower() for l in cfg.get("languages") or []]
+    cfg["languages"] = norm_langs(cfg.get("languages"))
     return cfg
 
 

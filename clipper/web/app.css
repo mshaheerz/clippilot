@@ -75,6 +75,9 @@ select.input { padding-right: 6px; }
 .inline-form { display: flex; gap: 8px; } .inline-form .input { flex: 1; }
 .creator-form { display: flex; flex-wrap: wrap; gap: 8px; } .creator-form .grow { flex: 1 1 200px; }
 .check { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.lang-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.lang-check { color: var(--soft); cursor: pointer; min-height: 26px; }
+.lang-check.all { flex-basis: 100%; font-weight: 600; }
 
 .seg { display: inline-flex; border: 1px solid #2F3541; border-radius: 7px; overflow: hidden; align-self: flex-start; }
 .seg button { min-height: 30px; padding: 0 11px; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; }

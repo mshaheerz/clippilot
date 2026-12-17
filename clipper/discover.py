@@ -90,6 +90,14 @@ def effective_excludes(cfg):
     return keep, dropped
 
 
+# script of a title -> spoken language it points to (Latin titles stay open: Manglish, Hinglish...)
+SCRIPTS = {"ml": (0x0D00, 0x0D7F), "hi": (0x0900, 0x097F), "ta": (0x0B80, 0x0BFF),
+           "te": (0x0C00, 0x0C7F), "kn": (0x0C80, 0x0CFF), "ar": (0x0600, 0x06FF)}
+# words added to a topic to find videos in that language
+LANG_QUERY = {"ml": "malayalam", "hi": "hindi", "ta": "tamil", "te": "telugu", "kn": "kannada",
+              "ar": "arabic", "es": "en español"}
+
+
 def _lang_ok(info, langs):
     """YouTube's language tag when present, else guess from the title's script.
     Malayalam videos often have English/Manglish titles, so a Latin title is let through
@@ -102,25 +110,28 @@ def _lang_ok(info, langs):
     letters = [ch for ch in info.get("title") or "" if ch.isalpha()]
     if not letters:
         return True
-    if any("ഀ" <= ch <= "ൿ" for ch in letters):
-        return "ml" in langs
-    latin = sum(1 for ch in letters if ch.isascii())
+    for code, (lo, hi) in SCRIPTS.items():
+        if any(lo <= ord(ch) <= hi for ch in letters):
+            return code in langs
+    latin = sum(1 for ch in letters if ch.isascii() or "\u00c0" <= ch <= "\u024f")
     return latin / len(letters) >= 0.9
 
 
 def _queries(cfg):
-    """(query, topic, kind, sp) tuples. With Malayalam on, topics are also searched with 'malayalam' added."""
+    """(query, topic, kind, sp) tuples. With Malayalam (Hindi, Tamil...) on, topics are also searched
+    with 'malayalam' ('hindi', 'tamil'...) added. Any language ("All") = the plain topic only."""
     langs = cfg.get("languages") or []
     cc = bool(cfg.get("creative_commons_only", True))
     window = cfg.get("upload_window", "month")
     m = mode(cfg)
     out = []
     for topic in topics(cfg):
-        has_ml = "malayalam" in topic.lower() or any("ഀ" <= ch <= "ൿ" for ch in topic)
-        if "ml" in langs and not has_ml:
-            bases = ([topic] if ("en" in langs or not langs) else []) + [f"{topic} malayalam"]
-        else:
-            bases = [topic]
+        low = topic.lower()
+        named = {l for l in langs if l in LANG_QUERY and (LANG_QUERY[l].split()[-1] in low or (
+            l in SCRIPTS and any(SCRIPTS[l][0] <= ord(ch) <= SCRIPTS[l][1] for ch in topic)))}
+        add = [l for l in langs if l in LANG_QUERY and l not in named]
+        plain = not langs or named or any(l not in LANG_QUERY for l in langs)
+        bases = ([topic] if plain else []) + [f"{topic} {LANG_QUERY[l]}" for l in add]
         for q in bases:
             if m in ("topics", "both"):
                 out.append((q, topic, "topic", _SP[(cc, window)]))
@@ -146,6 +157,7 @@ def velocity(views, likes, comments, hours):
 WIDER = {"ml": ["malayalam podcast", "malayalam interview", "malayalam comedy", "malayalam vlog",
                 "malayalam gaming", "malayalam funny", "malayalam reaction", "malayalam debate", "മലയാളം"],
          "en": ["podcast clips", "interview", "funny moments", "reaction", "storytime", "debate"]}
+WIDER_ANY = ["podcast", "interview", "comedy", "funny", "reaction"]  # other languages: "<language> podcast"...
 STATS = {}  # skip reason -> count, for the summary line
 
 
@@ -153,13 +165,14 @@ def _wider_queries(cfg):
     """(query, topic, kind, sp) for the second, wider pass: your topics over the last year (sorted
     by views) plus everyday queries in your languages."""
     cc = bool(cfg.get("creative_commons_only", True))
-    langs = cfg.get("languages") or ["en"]
+    langs = cfg.get("languages") or ["en", "ml"]  # any language: the everyday English + Malayalam queries
     out = []
     for q, topic, kind, _sp in _queries({**cfg, "discovery_mode": "topics"}):
         out.append((q, topic, "wider: last year, most viewed", _SP_VIEWS[(cc, "year")]))
     extra = cfg.get("extra_queries")
     if extra is None:
-        extra = [q for l in langs for q in WIDER.get(l, [])]
+        extra = [q for l in langs for q in WIDER.get(l) or (
+            [f"{LANG_QUERY[l]} {w}" for w in WIDER_ANY] if l in LANG_QUERY else [])]
     for q in extra:
         q = str(q).strip()
         if q:

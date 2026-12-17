@@ -800,11 +800,28 @@ function renderSources() {
   seg($("#modeSeg"), [["topics", "Topics"], ["trending", "Trending"], ["both", "Both"]], d.discovery_mode, v => { d.discovery_mode = v; re(); });
   $("#modeNote").textContent = { topics: "Searches your topics (Creative Commons, upload window).",
     trending: "Most viewed this week + \"<topic> funny moments / reaction / heated\".", both: "Topics and trending together." }[d.discovery_mode] + " Ranked by views per hour, likes and comments.";
-  $("#langChips").replaceChildren(...[["en", "English"], ["ml", "Malayalam"]].map(([k, l]) => {
-    const on = d.languages.includes(k);
-    return h("button", { type: "button", class: "chip" + (on ? " ok" : ""), "aria-pressed": String(on), text: l + (on ? " ✓" : ""),
-      onclick: () => { d.languages = on ? d.languages.filter(x => x !== k) : [...d.languages, k].sort(); re(); } });
-  }));
+  // Languages: "All" or any mix; ticking a language clears All, ticking All clears the rest
+  const langList = st.languages || [["en", "English"], ["ml", "Malayalam"]];
+  const anyLang = d.languages.includes("all");
+  const langBox = (k, l) => {
+    const on = k === "all" ? anyLang : !anyLang && d.languages.includes(k);
+    const cb = h("input", { type: "checkbox" });
+    cb.checked = on;
+    cb.onchange = () => {
+      if (k === "all") d.languages = cb.checked ? ["all"] : [];
+      else {
+        const cur = d.languages.filter(x => x !== "all");
+        d.languages = cb.checked ? langList.map(([x]) => x).filter(x => x === k || cur.includes(x)) : cur.filter(x => x !== k);
+      }
+      re();
+    };
+    return h("label", { class: "check lang-check" + (k === "all" ? " all" : "") }, cb, k === "all" ? "All languages" : l);
+  };
+  $("#langChips").replaceChildren(langBox("all"), ...langList.map(([k, l]) => langBox(k, l)));
+  $("#langNote").className = "note" + (d.languages.length ? "" : " warn");
+  $("#langNote").textContent = !d.languages.length ? "Tick at least one language, or All."
+    : anyLang ? "The daily run clips source videos in any spoken language (titles stay in English, Malayalam for Malayalam videos)."
+    : "The daily run only clips videos spoken in the ticked languages (checked from YouTube's tag and the title before download, then by listening).";
   $("#topicChips").replaceChildren(...(d.search_topics.length ? d.search_topics.map((t, i) => h("button", { type: "button", class: "chip",
     "aria-label": `Remove topic ${t}`, text: `${t} ✕`, onclick: () => { d.search_topics.splice(i, 1); re(); } }))
     : [h("span", { class: "note warn", text: "Add at least one topic." })]));

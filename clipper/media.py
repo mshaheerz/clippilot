@@ -223,7 +223,8 @@ def write_ass(words, start, end, hook, path: Path, credit: str, lang="en", layou
     # (on Linux: Noto Sans Malayalam / DejaVu Sans, installed by install.sh)
     win = os.name == "nt"
     ml_font = "Nirmala UI" if win else "Noto Sans Malayalam"
-    font = ml_font if lang == "ml" else ("Arial Black" if win else "DejaVu Sans")
+    lang_font = lang == "ml" or (win and lang in ("hi", "ta", "te", "kn"))  # Nirmala UI has these scripts too
+    font = ml_font if lang_font else ("Arial Black" if win else "DejaVu Sans")
     hdr = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -242,7 +243,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     lay = layout or {}
     hdr = hdr.replace(",2,60,60,430,1", f",2,60,60,{int(lay.get('cap_v', 430))},1").replace(
         ",8,60,60,180,1", f",8,60,60,{int(lay.get('hook_v', 180))},1")
-    if lang == "ml":
+    if lang_font:
         hdr = hdr.replace("Credit,Arial,", f"Credit,{ml_font},").replace(f"Cap,{ml_font},80,", f"Cap,{ml_font},70,")
     elif not win:
         hdr = hdr.replace("Credit,Arial,", "Credit,DejaVu Sans,")

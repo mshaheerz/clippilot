@@ -124,6 +124,44 @@ class TestDiscovery(unittest.TestCase):
         ml = discover._queries({**base, "languages": ["ml"], "discovery_mode": "topics"})
         self.assertEqual(ml[0][0], "gta malayalam")
 
+    def test_languages_many_and_all(self):
+        base = {"search_topics": ["gta"], "discovery_mode": "topics"}
+        q = lambda langs: [x[0] for x in discover._queries({**base, "languages": langs})]
+        self.assertEqual(q(["en", "ml", "hi"]), ["gta", "gta malayalam", "gta hindi"])
+        self.assertEqual(q(["ta", "te"]), ["gta tamil", "gta telugu"])
+        self.assertEqual(q([]), ["gta"])  # All: the plain topic
+        self.assertEqual([x[0] for x in discover._queries({**base, "search_topics": ["gta malayalam"],
+                                                           "languages": ["ml"]})], ["gta malayalam"])
+        self.assertEqual(common.norm_langs(["all"]), [])
+        self.assertEqual(common.norm_langs(["EN", "hi"]), ["en", "hi"])
+        self.assertEqual(common.norm_langs("all"), [])
+        ok = discover._lang_ok
+        self.assertTrue(ok({"title": "कुछ भी"}, []))  # All
+        self.assertTrue(ok({"title": "कुछ भी हिंदी"}, ["hi"]))
+        self.assertFalse(ok({"title": "कुछ भी हिंदी"}, ["en", "ml"]))
+        self.assertTrue(ok({"title": "தமிழ் வீடியோ"}, ["ta"]))
+        self.assertTrue(ok({"title": "Funny moments"}, ["hi"]))  # Latin title (Hinglish): Whisper decides
+        self.assertTrue(ok({"language": "es", "title": "x"}, ["en", "es"]))
+        self.assertFalse(ok({"language": "es", "title": "x"}, ["en"]))
+        wide = [x[0] for x in discover._wider_queries({**base, "languages": ["hi"]})]
+        self.assertIn("hindi podcast", wide)
+        wide_all = [x[0] for x in discover._wider_queries({**base, "languages": []})]
+        self.assertIn("malayalam podcast", wide_all)
+        self.assertIn("podcast clips", wide_all)
+
+    def test_panel_languages_setting(self):
+        from clipper import webpanel
+        self.assertEqual(webpanel._as_langs(["all", "en"]), ["all"])
+        self.assertEqual(webpanel._as_langs(["hi", "en", "xx"]), ["en", "hi"])
+        with self.assertRaises(ValueError):
+            webpanel._as_langs([])
+        with tempfile.TemporaryDirectory() as d:  # [all] round-trips through config.yaml and reads as any
+            p = Path(d) / "config.yaml"
+            p.write_text("# langs\nlanguages: [en, ml]\nwhisper_model: base\n", encoding="utf-8")
+            webpanel.core.save_config({"languages": ["all"]}, p)
+            self.assertIn("languages: [all]", p.read_text(encoding="utf-8"))
+            self.assertEqual(common.norm_langs(webpanel.core.load_config(p)["languages"]), [])
+
     def test_velocity_prefers_fast_and_engaging(self):
         fast = discover.velocity(100_000, 5_000, 800, 24)
         slow = discover.velocity(100_000, 5_000, 800, 24 * 20)

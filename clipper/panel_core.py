@@ -24,6 +24,12 @@ ACTOR_COLORS = {"yt-dlp": "#dc2626", "Whisper": "#0d9488", "Claude": "#d97706", 
                 "TikTok API": "#111827", "ClipPilot": "#6b7280"}
 
 
+# spoken languages offered in the panel (Sources > Languages); config "all" = any language.
+# Same list as clipper.common.LANG_NAMES (that module needs the full install, this one does not).
+LANGS = [("en", "English"), ("ml", "Malayalam"), ("hi", "Hindi"), ("ta", "Tamil"), ("te", "Telugu"),
+         ("kn", "Kannada"), ("ar", "Arabic"), ("es", "Spanish")]
+
+
 def actor_color(a):
     return ACTOR_COLORS.get(a, "#7c3aed")  # any other AI model: purple
 

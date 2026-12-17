@@ -336,12 +336,16 @@ def settings_payload(local):
     vals["llm_model"] = agents.agent_key(vals["llm_model"]) or str(vals["llm_model"] or "claude-code")
     vals["llm_fallback"] = agents.agent_key(vals["llm_fallback"]) or ""
     langs = cfg.get("languages")
-    vals["languages"] = [str(x).lower() for x in (langs if langs is not None else
-                                                   (["en"] if cfg.get("english_only") else ["en", "ml"]))]
+    if isinstance(langs, str):
+        langs = [langs]
+    langs = [str(x).lower() for x in (langs if langs is not None else
+                                      (["en"] if cfg.get("english_only") else ["en", "ml"]))]
+    vals["languages"] = ["all"] if not langs or "all" in langs or "any" in langs else langs
     return {"config": vals, "platforms": platforms_info(cfg), "schedule": schedule_info(),
             "ignored_skip_words": core.ignored_skip_words(cfg), "creator_platforms": core.CREATOR_PLATFORMS,
             "creator_warning": core.CREATOR_WARNING, "private_note": core.PRIVATE_NOTE,
-            "phone": phone_info(local), "local": local, "queue": linkqueue.load(), "agents": agents.agents_info()}
+            "phone": phone_info(local), "local": local, "queue": linkqueue.load(), "agents": agents.agents_info(),
+            "languages": core.LANGS}
 
 
 def phone_info(local=True):
@@ -406,9 +410,12 @@ def _as_words(max_len=80, min_items=0):
 
 
 def _as_langs(v):
-    out = [x for x in ("en", "ml") if x in (v or [])]
+    v = [str(x).lower() for x in (v or [])]
+    if "all" in v:
+        return ["all"]
+    out = [x for x, _ in core.LANGS if x in v]
     if not out:
-        raise ValueError("tick at least one language")
+        raise ValueError("tick at least one language, or All")
     return out
 
 
