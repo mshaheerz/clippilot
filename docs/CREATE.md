@@ -1,7 +1,7 @@
 # Create: original animated Shorts
 
 **Director mode** adds reusable film sets, generated image assets, actors and editable
-camera shots beside the existing looks. Start with **Director → Open kitchen example**.
+camera shots beside the existing looks. Start with **Director → Kitchen, illustrated** under *Try an example*.
 See [Director mode](DIRECTOR.md) for image generation, world reuse and shot controls.
 
 The **Create** page makes **your own** Shorts and Reels: a voice tells a short story or facts,
@@ -15,31 +15,37 @@ Director can use generated or imported images in reusable film sets.
 
 ## How to make one
 
-1. Open ClipPilot and go to **Create**.
-2. Under **1. Idea**:
-   - **Topic**: type one, for example *A school day in 90s Kerala* or *Why octopuses are so
-     smart*. Leave it empty and Claude picks one.
-   - **Language**: Malayalam or English (voice, captions and title).
-   - **Voice**: pick a service, press ▶ to hear an example, click a name to choose it. See *Voices* below.
-   - **Look**: one card per style; hover a card (on a phone: tap it) and its example video plays. See the table below.
-   - **Length**: 30, 45 or 60 seconds.
-   - **Speaking speed**: slower, normal or faster.
-   - **Extra wishes** (optional), for example *funny tone* or *footer text KERALA KAALAM*.
-3. Click **Write script**. In about a minute the script appears under **2. Script**. You can
-   change the title, description, hashtags, the footer text, and each scene's on-screen title,
-   narration and look. You can also remove or add scenes. **Edit as JSON** shows everything,
-   including what is drawn in each scene.
-4. Click **Make video**. It takes about 1-2 minutes. Watch the bar at the top: *Voice* reads
-   each scene, then *Renderer* draws the frames.
-5. The video appears under **Created videos**, and in **Clips** with a **Created** label.
-   Play it, then **Publish** it when you like it. It goes to the platforms turned on in Settings,
+The page has three steps at the top: **Idea**, **Script** and **Video**. The column on the
+right stays in view while you scroll and holds the main button of each step.
+
+1. Open ClipPilot and go to **Create**. It opens on **Idea**:
+   - **What is the video about?**: type a topic, for example *A school day in 90s Kerala* or
+     *Why octopuses are so smart*, or click one of the **Trending now** topics under the box.
+     Leave it empty and the AI picks one.
+   - **Look**: one card per style; hover a card (on a phone: tap it) and its example video plays,
+     also bigger in the right column. See the table below.
+   - Right column: **Language** (voice, captions and title), **Voice** (the chosen one with ▶ to
+     hear it; **Change** opens every service, its voices and its key box, see *Voices* below),
+     **Length** (30, 45 or 60 seconds), and under *Speaking speed and extra wishes* the speed and
+     wishes such as *funny tone* or *footer text KERALA KAALAM*.
+2. Click **Write script**. The page moves to **Script** and shows a note while the AI writes; in
+   about a minute the script appears. Each scene is one row: on-screen title, what the voice says,
+   its scene type, and buttons to move it up or down or remove it. Text boxes grow with the text.
+   The right column has the title, description, hashtags and footer. **Edit as JSON** shows
+   everything, including what is drawn in each scene. **Change** next to the look goes back to
+   Idea: voice and speed apply to this script, a new look or language needs a new script.
+3. Click **Make video**. The page moves to **Video** and shows the steps (script, voice, drawing,
+   frame check, saved). It takes about 1-2 minutes.
+4. The finished video plays there, with six stills to jump to, **Publish**, **All details**,
+   **Download**, **Change the script** and **New video**. It is also under **Created videos** and
+   in **Clips** with a **Created** label. Publishing goes to the platforms turned on in Settings,
    and YouTube stays private unless you chose Public.
 
 **Write + make video** does steps 3 and 4 in one go, without the chance to edit.
 
 ## Trending → Create
 
-**🔥 Trending → Create** makes a video about something people are searching for right now, in
+**Let the AI pick a trend and make the video** (under the topic box) makes a video about something people are searching for right now, in
 one click:
 
 1. ClipPilot reads today's **Google Trends (India)** top searches and the top **Google News**
@@ -53,8 +59,9 @@ one click:
    which trend Claude picked and why. The script card shows it too, and you can still edit the
    script and click **Make video** again.
 
-**Show trending ideas** lists the trends with their search counts and a headline. Click **Use**
-to put one in the Topic box, then **Write script** as usual.
+**Trending now** under the topic box shows today's trends as small buttons (hover one for its
+headline and search count). Click one to put it in the topic box, then **Write script** as usual.
+**Refresh** reads them again.
 **Make video + post (private)** makes the video and posts it right away.
 
 ## Voices

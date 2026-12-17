@@ -88,65 +88,90 @@
       <div class="clip-grid" id="allClips"></div>
     </section>
 
-    <!-- Create: original animated Shorts -->
+    <!-- Create: original animated Shorts, in three steps -->
     <section class="page" data-page="create" hidden>
-      <div class="row-between">
+      <div class="row-between c-head">
         <h1>Create</h1>
-        <div class="note">Create original Shorts with narration, animation and reusable artwork. Clipping isn't affected.</div>
+        <div class="steps-nav" id="cSteps" role="tablist" aria-label="Steps">
+          <button type="button" role="tab" data-cstep="idea">Idea</button>
+          <button type="button" role="tab" data-cstep="script">Script</button>
+          <button type="button" role="tab" data-cstep="video">Video</button>
+        </div>
+        <div class="note c-tip">Original Shorts with narration and animation</div>
       </div>
-      <div class="create-cols">
-        <section class="card" aria-label="Idea">
-          <h2>1. Idea</h2>
-          <label for="cTopic" class="lbl">Topic</label>
-          <textarea id="cTopic" class="input area" rows="3" placeholder="e.g. A school day in 90s Kerala · Why octopuses are so smart · 5 money habits… (leave empty and Claude picks one)"></textarea>
-          <div class="setrow"><div><div>Language</div><div class="note">Voice, captions and title</div></div><div class="seg" id="cLang" role="radiogroup" aria-label="Language"></div></div>
-          <div class="setrow"><div><div>Voice</div><div class="note">Press ▶ to hear an example</div></div><div class="seg seg-wrap" id="cProv" role="radiogroup" aria-label="Voice service"></div></div>
-          <div class="note" id="cProvNote"></div>
-          <div class="voice-key" id="cKey" hidden></div>
-          <div class="voice-list" id="cVoices" role="radiogroup" aria-label="Voice"></div>
-          <div class="looks">
-            <div>Look</div>
-            <div class="note" id="cStyleNote"></div>
+
+      <div class="c-cols" data-cview="idea">
+        <div class="c-main">
+          <section class="card" aria-label="Topic">
+            <label for="cTopic" class="c-ask">What is the video about?</label>
+            <textarea id="cTopic" class="input area" rows="2" placeholder="e.g. A school day in 90s Kerala · Why octopuses are so smart · 5 money habits… (leave empty and the AI picks one)"></textarea>
+            <div class="trend-row"><span class="note">Trending now</span><div class="trend-list" id="cTrendList"></div><button class="link-btn" id="cIdeas">Refresh</button></div>
+            <div class="trend-auto"><button class="btn" id="cTrend">Let the AI pick a trend and make the video</button><span class="note">Reads Google Trends (India) and today's headlines. No deaths, crimes or politics. Not posted.</span></div>
+          </section>
+          <section class="card looks" aria-label="Look">
+            <div class="row-between"><h2>Look</h2><span class="note">Hover a card to play it</span></div>
             <div class="note warn" id="cLookWarn"></div>
             <div class="look-grid" id="cKit" role="radiogroup" aria-label="Look"></div>
             <div class="looks-classic" id="cClassicRow">
               <div class="note">Classic style</div>
-              <div class="look-grid four" id="cStyle" role="radiogroup" aria-label="Classic style"></div>
+              <div class="look-grid" id="cStyle" role="radiogroup" aria-label="Classic style"></div>
+            </div>
+            <div id="cDirectorTools" hidden></div>
+          </section>
+        </div>
+        <aside class="card c-rail" aria-label="Video settings">
+          <div class="c-preview"><div class="c-preview-pic" id="cPreview" aria-hidden="true"></div><div><div class="c-look-name" id="cLookName"></div><div class="note" id="cStyleNote"></div></div></div>
+          <div class="c-field"><span class="note">Language</span><div class="seg" id="cLang" role="radiogroup" aria-label="Language"></div></div>
+          <div class="c-field"><span class="note">Voice</span>
+            <div class="voice-now" id="cVoiceNow"></div>
+            <div class="voice-box" id="cVoiceBox" hidden>
+              <div class="seg seg-wrap" id="cProv" role="radiogroup" aria-label="Voice service"></div>
+              <div class="note" id="cProvNote"></div>
+              <div class="voice-key" id="cKey" hidden></div>
+              <div class="voice-list" id="cVoices" role="radiogroup" aria-label="Voice"></div>
             </div>
           </div>
-          <div id="cDirectorTools" hidden></div>
-          <div class="setrow"><div><div>Length</div><div class="note">Seconds of narration</div></div><div class="seg" id="cLen" role="radiogroup" aria-label="Length"></div></div>
-          <div class="setrow"><div><div>Speaking speed</div></div><div class="seg" id="cRate" role="radiogroup" aria-label="Speaking speed"></div></div>
-          <label for="cNotes" class="lbl">Extra wishes <span class="note">(optional)</span></label>
-          <input id="cNotes" class="input" placeholder="e.g. end with a question · footer text KERALA KAALAM · funny tone">
-          <div class="seg-row">
+          <div class="c-field"><span class="note">Length</span><div class="seg" id="cLen" role="radiogroup" aria-label="Length"></div></div>
+          <details class="c-more"><summary>Speaking speed and extra wishes</summary>
+            <div class="seg" id="cRate" role="radiogroup" aria-label="Speaking speed"></div>
+            <label for="cNotes" class="sr">Extra wishes</label>
+            <input id="cNotes" class="input" placeholder="e.g. end with a question · funny tone">
+          </details>
+          <div class="c-go">
             <button class="btn primary" id="cWrite">Write script</button>
-            <button class="btn" id="cBoth">Write + make video</button>
+            <button class="btn" id="cBoth">Write and make the video</button>
           </div>
-          <div class="note">Your AI agent writes the script; review it before rendering. Director worlds can generate or reuse artwork.</div>
-          <div class="trend-box">
-            <div class="row-between"><b>What's trending</b><button class="link-btn" id="cIdeas">Show trending ideas</button></div>
-            <div class="seg-row"><button class="btn primary" id="cTrend">🔥 Trending → Create</button></div>
-            <div class="note">Reads Google Trends (India) and today's top headlines; Claude picks the best topic for a Short (no deaths, crimes or politics), writes an original script and makes the video. Not posted.</div>
-            <div class="trend-list" id="cTrendList" hidden></div>
+        </aside>
+      </div>
+
+      <div data-cview="script" hidden>
+        <div class="c-busy" id="cWriting" role="status" hidden></div>
+        <div class="c-cols c-script">
+          <div class="c-main">
+            <div id="cScript"></div>
+            <textarea id="cJson" class="input area mono" rows="30" hidden aria-label="Script as JSON"></textarea>
           </div>
-        </section>
-        <section class="card" aria-label="Script">
-          <div class="row-between"><h2>2. Script</h2><div class="seg-row"><button class="link-btn" id="cJsonBtn">Edit as JSON</button></div></div>
-          <div id="cScript"><div class="empty-big">No script yet. Write one on the left.</div></div>
-          <textarea id="cJson" class="input area mono" rows="18" hidden aria-label="Script as JSON"></textarea>
-          <div class="seg-row" id="cActions" hidden>
-            <button class="btn primary" id="cMake">Make video</button>
-            <button class="btn" id="cMakePost">Make video + post (private)</button>
-            <button class="btn" id="cSave">Save changes</button>
-            <span class="note" id="cSaved"></span>
-          </div>
+          <aside class="card c-rail" id="cSide" aria-label="Script settings">
+            <div class="c-sum" id="cSum"></div>
+            <div id="cMeta"></div>
+            <div class="c-go" id="cActions" hidden>
+              <button class="btn primary" id="cMake">Make video</button>
+              <button class="btn" id="cMakePost">Make video + post (private)</button>
+              <div class="row-between"><button class="link-btn" id="cSave">Save changes</button><button class="link-btn" id="cJsonBtn">Edit as JSON</button></div>
+              <span class="note" id="cSaved"></span>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <div data-cview="video" hidden>
+        <div id="cProgress" aria-live="polite" hidden></div>
+        <div id="cVideo"></div>
+        <section class="latest c-made" aria-label="Created videos">
+          <div class="row-between"><h2>Created videos</h2></div>
+          <div class="clip-grid" id="createdClips"></div>
         </section>
       </div>
-      <section class="latest" aria-label="Created videos">
-        <div class="row-between"><h2>Created videos</h2></div>
-        <div class="clip-grid" id="createdClips"></div>
-      </section>
     </section>
 
     <!-- Sources -->

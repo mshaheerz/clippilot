@@ -90,7 +90,7 @@ async function poll() {
   try {
     const st = await api("/api/status");
     S.status = st;
-    renderRunbar(st); renderFeed(st); renderDaily(st);
+    renderRunbar(st); renderFeed(st); renderDaily(st); renderCreateRun(st);
     if (S.wasRunning && !st.running) { loadClips(true); if (S.settings) loadSettings(true); if (S.create) loadCreate(true); }
     S.wasRunning = st.running;
     next = st.running ? 1500 : 4000;
@@ -245,7 +245,7 @@ function bindMake() {
     toast("Stopped."); poll1();
   }));
 }
-const poll1 = () => setTimeout(async () => { try { const st = await api("/api/status"); S.status = st; renderRunbar(st); renderFeed(st); } catch (e) { /* next poll */ } }, 700);
+const poll1 = () => setTimeout(async () => { try { const st = await api("/api/status"); S.status = st; renderRunbar(st); renderFeed(st); renderCreateRun(st); } catch (e) { /* next poll */ } }, 700);
 
 /* ---------------------------------------------------------------- clips */
 async function loadClips(force) {
@@ -296,6 +296,7 @@ function renderClips() {
   S.clips.forEach(c => { counts[c.state]++; if (c.created) counts.created++; });
   const names = { all: "All", waiting: "Waiting to publish", posted: "Posted", failed: "Failed", created: "Created" };
   const made = S.clips.filter(c => c.created);
+  renderVideo(made);
   $("#createdClips").replaceChildren(...(made.length ? made.slice(0, 8).map(clipCard)
     : [h("div", { class: "empty-big", text: "Videos you make here show up here and in Clips." })]));
   const f = $("#clipFilters");
@@ -347,19 +348,22 @@ function openPlayer(c) {
   $("#player").showModal();
   v.play().catch(() => {});
 }
+async function publishClip(c) {
+  const st = await ensureSettings();
+  const on = st.platforms.filter(p => p.enabled).map(p => p.label);
+  if (!st.config.upload || !on.length) { toast("Posting is off: turn on Post clips and a platform in Settings.", true); return false; }
+  if (!await confirmBox("Publish this clip?", `Posts "${c.title}" to ${on.join(", ")}.\nYouTube privacy: ${st.config.privacy}.`, "Publish")) return false;
+  await api("/api/clip/publish", { name: c.name });
+  poll1();
+  return true;
+}
 function bindPlayer() {
   const d = $("#player"), v = $("#playerVideo");
   d.addEventListener("close", () => { v.pause(); v.removeAttribute("src"); v.load(); });
   d.addEventListener("click", e => { if (e.target === d) d.close(); });
   $("#pClose").onclick = () => d.close();
   $("#pPublish").onclick = run(async () => {
-    const st = await ensureSettings();
-    const on = st.platforms.filter(p => p.enabled).map(p => p.label);
-    if (!st.config.upload || !on.length) return toast("Posting is off: turn on Post clips and a platform in Settings.", true);
-    if (!await confirmBox("Publish this clip?", `Posts "${S.cur.title}" to ${on.join(", ")}.\nYouTube privacy: ${st.config.privacy}.`, "Publish")) return;
-    await api("/api/clip/publish", { name: S.cur.name });
-    $("#pPublishNote").textContent = "Posting started: watch Live activity on the Dashboard.";
-    poll1();
+    if (await publishClip(S.cur)) $("#pPublishNote").textContent = "Posting started: watch Live activity on the Dashboard.";
   });
   $("#pBlock").onclick = run(async () => {
     const ch = S.cur.channel;
@@ -406,12 +410,84 @@ function cForm() {
 }
 function cKeep() { try { localStorage.setItem(CF_KEY, JSON.stringify(S.cForm)); } catch (e) { /* private mode */ } }
 
+/* the three steps: Idea -> Script -> Video */
+const C_STEPS = ["idea", "script", "video"];
+function cStep(step) {
+  S.cStep = C_STEPS.includes(step) ? step : "idea";
+  $$("[data-cstep]").forEach(b => { b.classList.toggle("on", b.dataset.cstep === S.cStep); b.setAttribute("aria-selected", String(b.dataset.cstep === S.cStep)); });
+  $$("[data-cview]").forEach(v => v.hidden = v.dataset.cview !== S.cStep);
+  lookStop();
+  if (S.cStep !== "video") { const v = $("#cVideo video"); if (v) v.pause(); }
+  if (S.create) renderCreate();
+  if (S.status) renderCreateRun(S.status);
+  renderVideo(S.clips.filter(c => c.created));
+}
+const C_RUNS = ["Write script", "Make video", "Write + make video", "Generate artwork", "Trending → Create"];
+const C_STAGES = ["Script", "Voice", "Drawing", "Frame check", "Saved"];
+function cStage(events) { // how far the run is, from the steps it has reported
+  let at = 0;
+  for (const e of events || []) {
+    const t = e.step || "";
+    const n = /video ready|finished: create/.test(t) ? 4 : /checking the (frames|film|shots)/.test(t) ? 3 : e.actor === "Renderer" ? 2 : e.actor === "Voice" ? 1 : 0;
+    at = Math.max(at, n);
+  }
+  return at;
+}
+function renderCreateRun(st) {
+  const p = st.progress || {}, on = st.running && C_RUNS.includes(st.label), writing = on && /Write script|Generate artwork/.test(st.label);
+  const w = $("#cWriting"), box = $("#cProgress");
+  w.hidden = !writing;
+  if (writing) w.replaceChildren(h("span", { class: "spin on", "aria-hidden": "true" }), h("div", {},
+    h("b", { text: st.label === "Write script" ? "Writing the new script" : "Generating artwork" }),
+    h("div", { class: "note", text: [p.running && p.step, "what you see below stays until it is ready"].filter(Boolean).join(" · ") })));
+  box.hidden = !on || writing;
+  if (box.hidden) return;
+  const at = cStage((st.events || []).filter(e => !st.own_started || e.t >= st.own_started)), pct = p.pct != null && p.pct < 100 ? ` ${Math.round(p.pct)}%` : "";
+  box.replaceChildren(h("div", { class: "card" }, h("h2", { text: "Making your video" }),
+    h("ol", { class: "c-stages" }, ...C_STAGES.map((name, i) => h("li", { class: i < at ? "done" : i === at ? "now" : "" }, h("span", { text: name }),
+      h("div", { class: "note", text: i < at ? "Done" : i === at ? "Working" + pct : "Waiting" })))),
+    h("div", { class: "note", text: p.running ? [p.step, trunc(p.detail, 160)].filter(Boolean).join(" · ") : "Starting…" })));
+}
+
+/* Video step: the newest created video with frames to jump to. Rebuilt only when that video or its posts change, so it never stops playing. */
+function renderVideo(made) {
+  const box = $("#cVideo"), c = made[0], tag = c ? c.name + JSON.stringify(c.posts) : "none";
+  if (S.cStep !== "video" || box.dataset.tag === tag) return;
+  box.dataset.tag = tag;
+  if (!c) return box.replaceChildren(h("div", { class: "empty-big", text: "No videos made here yet. Write a script first, then press Make video." }));
+  const v = h("video", { controls: true, playsinline: true, preload: "metadata", src: c.video, poster: c.thumb });
+  const frames = h("div", { class: "c-frames" });
+  box.replaceChildren(h("div", { class: "c-video" }, v, h("div", { class: "c-video-side" },
+    h("div", { class: "note", text: "Newest finished video" }), h("h2", { class: "c-title", text: c.title }),
+    h("div", { class: "chips" }, postChips(c, true)), h("div", { class: "note", text: [c.date, c.length && dur(c.length)].filter(Boolean).join(" · ") }),
+    h("div", { class: "note", text: "Check the scenes" }), frames,
+    h("div", { class: "seg-row" },
+      h("button", { class: "btn primary", text: c.posts.some(p => p.status === "ok") ? "Publish again" : "Publish", onclick: run(async () => { if (await publishClip(c)) toast("Posting started: watch the bar at the top."); }) }),
+      h("button", { class: "btn", text: "All details", onclick: () => { v.pause(); openPlayer(c); } }),
+      h("a", { class: "btn", href: c.video + "?download=1", text: "Download" }),
+      h("button", { class: "btn", text: "Change the script", onclick: () => cStep("script") }),
+      h("button", { class: "btn", text: "New video", onclick: () => cStep("idea") })))));
+  cFrames(c, v, frames).catch(() => { frames.previousSibling.hidden = true; });
+}
+async function cFrames(c, v, box) { // six stills, read from the file by a second, hidden player
+  const g = h("video", { preload: "auto", src: c.video }); g.muted = true;
+  const when = (name, act) => new Promise((ok, no) => { g.addEventListener(name, ok, { once: true }); g.addEventListener("error", no, { once: true }); if (act) act(); });
+  await when("loadeddata");
+  for (let i = 0; i < 6 && box.isConnected; i++) {
+    const t = g.duration * (i + .5) / 6, pic = h("canvas", { width: 108, height: 192 });
+    await when("seeked", () => { g.currentTime = t; });
+    pic.getContext("2d").drawImage(g, 0, 0, 108, 192);
+    box.append(h("button", { type: "button", "aria-label": `Go to ${dur(t)}`, onclick: () => { v.currentTime = t; v.pause(); } }, pic));
+  }
+  g.removeAttribute("src"); g.load();
+}
+
 async function loadCreate(force) {
   if (S.create && !force) return renderCreate();
   try { S.create = await api("/api/create"); } catch (e) { return; }
   const d = S.create.draft || {};
   if (d.script && (force || !S.cScript) && !S.cDirty) S.cScript = JSON.parse(JSON.stringify(d.script));
-  renderCreate();
+  if (!S.cStep) cStep("idea"); else renderCreate();
 }
 
 function renderCreate() {
@@ -433,19 +509,47 @@ function renderCreate() {
   $("#cClassicRow").hidden = isKit;
   if (!isKit) S.cClassic = f.style;
   lookCards($("#cStyle"), CLASSIC_KEYS.filter(k => C.styles.includes(k)).map(k => [k, STYLE_NAMES[k] || k]), f.style, v => { f.style = v; re(); });
-  $("#cStyleNote").textContent = STYLE_NOTES[f.style] || "";
+  lookPreview(f.style);
   renderDirectorTools();
   seg($("#cLen"), [[30, "30 s"], [45, "45 s"], [60, "60 s"]], Number(f.seconds), v => { f.seconds = v; re(); });
   seg($("#cRate"), [["-10%", "Slower"], ["+0%", "Normal"], ["+10%", "Faster"]], f.rate, v => { f.rate = v; re(); });
-  renderScript();
+  if (S.cStep === "idea") loadTrends();
+  if (S.cStep === "script") renderScript(); // only when it is on screen: Director starts its stage there
+}
+/* trending topics as chips; read once per language, again with Refresh */
+async function loadTrends(force) {
+  const lang = cForm().lang, list = $("#cTrendList");
+  if (!force && S.cTrends === lang) return;
+  S.cTrends = lang;
+  list.replaceChildren(h("span", { class: "note", text: "reading…" }));
+  let items = [];
+  try { items = (await api("/api/create/trends?lang=" + encodeURIComponent(lang))).items; }
+  catch (e) { if (S.cTrends === lang) list.replaceChildren(h("span", { class: "note", text: "could not be read right now" })); if (force) toast(e.message, true); return; }
+  if (S.cTrends !== lang) return; // the language changed meanwhile
+  list.replaceChildren(...(items.length ? items.slice(0, 8).map(it => h("button", { type: "button", class: "chip", text: trunc(it.title, 48),
+    title: [it.title, it.context, it.source, it.traffic && it.traffic + " searches"].filter(Boolean).join("\n"),
+    onclick: () => { const f = cForm(); f.topic = it.title + (it.context ? ` (${it.context})` : ""); cKeep(); $("#cTopic").value = f.topic; $("#cTopic").focus(); } }))
+    : [h("span", { class: "note", text: "nothing found" })]));
 }
 
 /* Look cards: a still of each style (/looks/<look>.jpg) that plays a short silent loop (/looks/<look>.mp4) while the mouse
-   is on it or after a tap; with room beside the form a mouse also gets a bigger copy there. Made by scripts/look_previews.py.
+   is on it or after a tap; the settings column shows the same look bigger. Made by scripts/look_previews.py.
    The cards are built once and only restyled after that, so a redraw never restarts a playing clip. */
-const look = { pop: null, card: null, broken: false };
+const look = { card: null, broken: false };
 const lookFile = key => key === "classic" ? "mix" : key;
 const lookVideo = key => { const v = h("video", { loop: true, playsinline: true, preload: "auto", tabindex: "-1", "aria-hidden": "true", src: `/looks/${lookFile(key)}.mp4` }); v.muted = true; return v; };
+function lookPreview(key, play) {
+  const box = $("#cPreview"), tag = key + !!play;
+  if (box.dataset.tag === tag) return;
+  box.dataset.tag = tag;
+  const img = h("img", { src: `/looks/${lookFile(key)}.jpg`, alt: "" }); img.onerror = () => img.remove();
+  const v = play && !look.broken ? lookVideo(key) : null;
+  if (v) v.onplaying = () => v.classList.add("ready");
+  box.replaceChildren(...[img, v].filter(Boolean));
+  if (v) v.play().catch(() => {});
+  $("#cLookName").textContent = key === "classic" ? "Classic" : STYLE_NAMES[key] || key;
+  $("#cStyleNote").textContent = key === "classic" ? "The original four: Mix, Illustrated, Motion text, Whiteboard" : STYLE_NOTES[key] || "";
+}
 function lookCards(el, options, value, onpick) {
   const tag = options.map(o => o[0]).join();
   if (el.dataset.tag !== tag) {
@@ -458,7 +562,7 @@ function lookCards(el, options, value, onpick) {
       b.onpointerleave = e => { if (e.pointerType === "mouse") lookStop(); };
       b.onfocus = () => { if (b.matches(":focus-visible")) lookPlay(b, true); };
       b.onblur = lookStop;
-      b.onclick = () => { el.onpick(key); lookPlay(b, look.pop && !look.pop.hidden); };
+      b.onclick = () => { el.onpick(key); lookPlay(b, true); };
       return b;
     }));
   }
@@ -477,20 +581,11 @@ function lookPlay(card, big) {
   v.onerror = lookBroken;
   v.onplaying = () => v.classList.add("ready"); // the still stays visible until the clip really plays
   card.prepend(v); v.play().catch(() => {});
-  const r = card.closest(".card").getBoundingClientRect(), c = card.getBoundingClientRect();
-  if (!big || innerWidth - r.right < 250) return;
-  if (!look.pop) document.body.append(look.pop = h("div", { class: "look-pop", "aria-hidden": "true" }));
-  const poster = `/looks/${lookFile(key)}.jpg`, bv = lookVideo(key);
-  bv.poster = poster;
-  look.pop.replaceChildren(bv, h("div", { class: "look-name", text: key === "classic" ? "Classic" : STYLE_NAMES[key] }),
-    h("div", { class: "note", text: key === "classic" ? "The original four: Mix, Illustrated, Motion text, Whiteboard" : STYLE_NOTES[key] }));
-  look.pop.hidden = false; bv.play().catch(() => {});
-  look.pop.style.left = r.right + 10 + "px";
-  look.pop.style.top = Math.max(10, Math.min((c.top + c.bottom) / 2 - look.pop.offsetHeight / 2, innerHeight - look.pop.offsetHeight - 10)) + "px";
+  if (big) lookPreview(key, true);
 }
 function lookStop() {
   if (look.card) { const v = look.card.querySelector("video"); if (v) { v.onerror = null; v.pause(); v.remove(); } look.card = null; }
-  if (look.pop) { look.pop.hidden = true; look.pop.replaceChildren(); }
+  if (S.cForm && S.create) lookPreview(S.cForm.style);
 }
 
 /* voice service tabs, its API key box, and its voices with a ▶ example each */
@@ -501,6 +596,12 @@ function renderVoices(voices, re) {
   const f = S.cForm, C = S.create, chosen = voices.find(v => v[0] === f.voice);
   const provs = C.providers.filter(p => voices.some(v => v[2] === p.id));
   if (!provs.some(p => p.id === S.cProv)) S.cProv = chosen ? chosen[2] : "edge";
+  const own = chosen && provs.find(x => x.id === chosen[2]);
+  $("#cVoiceNow").replaceChildren(...(chosen ? [h("button", { class: "btn voice-play", disabled: playing === "…" + f.voice, "aria-label": `Play ${chosen[1]}`,
+    text: playing === f.voice ? "■" : playing === "…" + f.voice ? "…" : "▶", onclick: run(() => playVoice(f.voice, f.lang)) }),
+    h("div", { class: "voice-name" }, h("div", { text: chosen[1] }), h("div", { class: "note", text: own ? own.label : "" })),
+    h("button", { class: "link-btn", text: S.cVoices ? "Close" : "Change", "aria-expanded": String(!!S.cVoices), onclick: () => { S.cVoices = !S.cVoices; if (S.cVoices && own) S.cProv = own.id; renderCreate(); } })] : []));
+  $("#cVoiceBox").hidden = !S.cVoices;
   const p = provs.find(x => x.id === S.cProv), locked = p.key && !p.optional && !p.has_key;
   seg($("#cProv"), provs.map(x => [x.id, x.label]), S.cProv, v => { S.cProv = v; renderCreate(); });
   $("#cProvNote").textContent = p.note + (chosen && chosen[2] !== p.id ? ` Chosen now: ${provs.find(x => x.id === chosen[2]).label}, ${chosen[1]}.` : "");
@@ -541,21 +642,33 @@ async function playVoice(id, lang) {
   } catch (e) { if (playing === "…" + id) playing = ""; throw e; } finally { renderCreate(); }
 }
 
+/* text boxes as tall as their text */
+function fit(e) { e.style.height = "auto"; e.style.height = e.scrollHeight + 2 + "px"; }
+function fitAll(box) { requestAnimationFrame(() => $$("textarea.grow", box).forEach(fit)); }
+function renderSum(sc) {
+  const f = cForm(), C = S.create || {}, v = ((C.voices || {})[f.lang] || []).find(x => x[0] === f.voice), key = sc.kit || (CLASSIC_KEYS.includes(f.style) ? f.style : "mix");
+  const img = h("img", { src: `/looks/${key}.jpg`, alt: "" }); img.onerror = () => img.remove();
+  $("#cSum").replaceChildren(img, h("div", {}, h("b", { text: sc.kit ? STYLE_NAMES[key] || key : "Classic" }), h("div", { class: "note", text: v ? v[1] : "" })),
+    h("button", { class: "link-btn", text: "Change", title: "Voice and speed apply to this script. A new look or language needs a new script.", onclick: () => cStep("idea") }));
+}
 function renderScript() {
-  const sc = S.cScript, box = $("#cScript"), js = $("#cJson");
-  $("#cActions").hidden = !sc;
-  $("#cJsonBtn").hidden = !sc;
+  const sc = S.cScript, box = $("#cScript"), js = $("#cJson"), meta = $("#cMeta");
+  $("#cActions").hidden = $("#cSide").hidden = !sc;
   $("#cJsonBtn").textContent = S.cJson ? "Back to the simple editor" : "Edit as JSON";
-  if (!sc) { box.hidden = false; js.hidden = true; box.replaceChildren(h("div", { class: "empty-big", text: "No script yet. Write one on the left." })); return; }
+  if (!sc) { box.hidden = false; js.hidden = true; meta.replaceChildren(); box.replaceChildren(h("div", { class: "empty-big" }, h("div", { text: "No script yet." }), h("button", { class: "btn", text: "Start with an idea", onclick: () => cStep("idea") }))); return; }
+  renderSum(sc);
   const d = (S.create && S.create.draft) || {};
   $("#cSaved").textContent = S.cDirty ? "Unsaved changes" : (d.edited ? `Saved ${d.edited.replace("T", " ")}` : d.written ? `Written ${d.written.replace("T", " ")}` : "");
-  if (S.cJson) { box.hidden = true; js.hidden = false; if (document.activeElement !== js) js.value = JSON.stringify(sc, null, 1); return; }
+  if (S.cJson) { box.hidden = true; meta.replaceChildren(); js.hidden = false; if (document.activeElement !== js) js.value = JSON.stringify(sc, null, 1); return; }
   box.hidden = false; js.hidden = true;
   const dirty = () => { S.cDirty = true; $("#cSaved").textContent = "Unsaved changes"; };
-  const inp = (val, ph, on) => { const e = h("input", { class: "input", placeholder: ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
-  const area = (val, ph, on, rows = 2) => { const e = h("textarea", { class: "input area", rows, placeholder: ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
-  if (sc.kit === "director") { renderDirector(sc, box, dirty); return; }
-  const kit = !!sc.kit, vault = sc.kit === "vault";
+  if (sc.kit === "director") { renderDirector(sc, box, meta, dirty); return; }
+  const inp = (val, ph, on, cls = "") => { const e = h("input", { class: "input " + cls, placeholder: ph, "aria-label": ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
+  const area = (val, ph, on, rows = 1, cls = "") => { const e = h("textarea", { class: "input area grow " + cls, rows, placeholder: ph, "aria-label": ph, oninput: ev => { on(ev.target.value); fit(e); dirty(); } }); e.value = val || ""; return e; };
+  const field = (label, e) => h("label", { class: "c-field" }, h("span", { class: "note", text: label }), e);
+  const kit = !!sc.kit, vault = sc.kit === "vault", last = sc.scenes.length - 1;
+  const swap = (i, j) => { [sc.scenes[i], sc.scenes[j]] = [sc.scenes[j], sc.scenes[i]]; dirty(); renderScript(); };
+  const tool = (text, label, off, on) => h("button", { class: "btn icon", text, "aria-label": label, title: label, disabled: off, onclick: on });
   const scenes = sc.scenes.map((s, i) => {
     const st = vault ? h("div", { class: "note", text: VAULT_TYPE_NAMES[s.type] || VAULT_TYPE_NAMES.reveal }) : kit
       ? h("select", { class: "input", "aria-label": `Scene ${i + 1} type`, onchange: e => { s.type = e.target.value; dirty(); } },
@@ -563,27 +676,28 @@ function renderScript() {
       : h("select", { class: "input", "aria-label": `Scene ${i + 1} look`, onchange: e => { s.style = e.target.value; dirty(); } },
         ...["illustrated", "motion", "whiteboard"].map(k => h("option", { value: k, text: STYLE_NAMES[k] })));
     if (!vault) st.value = kit ? (s.type || "focus") : (s.style || "illustrated");
-    return h("div", { class: "scene" },
+    return h("article", { class: "scene" },
       h("div", { class: "n", text: i + 1 }),
-      h("div", { class: "body" },
-        vault && s.type === "stop" ? null : inp(s.caption, "On-screen title", v => s.caption = v),
-        area(s.narration, "What the voice says", v => s.narration = v)),
+      vault && s.type === "stop" ? h("div", { class: "cap note", text: "No title on this scene" }) : inp(s.caption, "On-screen title", v => s.caption = v, "cap"),
       h("div", { class: "tools" }, st,
-        vault && s.type !== "reveal" ? null : h("button", { class: "btn", text: "Remove", "aria-label": `Remove scene ${i + 1}`, onclick: () => { sc.scenes.splice(i, 1); dirty(); renderScript(); } })));
+        vault ? null : tool("↑", `Move scene ${i + 1} up`, !i, () => swap(i, i - 1)),
+        vault ? null : tool("↓", `Move scene ${i + 1} down`, i === last, () => swap(i, i + 1)),
+        vault && s.type !== "reveal" ? null : tool("✕", `Remove scene ${i + 1}`, false, () => { sc.scenes.splice(i, 1); dirty(); renderScript(); })),
+      area(s.narration, "What the voice says", v => s.narration = v, 1, "say"));
   });
-  box.replaceChildren(...[
-    sc.trend ? h("div", { class: "trend-pick", text: `🔥 Trending: ${sc.trend}${sc.trend_why ? " | " + sc.trend_why : ""}` }) : null,
-    kit ? h("div", { class: "note", text: `Style kit: ${STYLE_NAMES[sc.kit] || sc.kit} · palette ${sc.palette || "default"}${sc.kit_why ? " · " + sc.kit_why : ""}. Props, list items and numbers: Edit as JSON.` }) : null,
-    vault ? h("div", { class: "setrow" },
-      h("div", {}, h("div", { text: "Secret numbers" }), h("div", { class: "note", text: "The answer. Three different digits, not 6 and 9 together; anything else gets new ones." })),
-      h("div", {}, inp((sc.code || []).join(" "), "4 0 7", v => sc.code = (v.match(/\d/g) || []).map(Number)))) : null,
-    h("div", { class: "cs-head" },
-      inp(sc.title, "Title", v => sc.title = v),
-      area(sc.description, "Description", v => sc.description = v, 2),
-      inp((sc.hashtags || []).join(" "), "Hashtags (space separated)", v => sc.hashtags = v.split(/[\s,#]+/).filter(Boolean)),
-      inp(sc.brand, "Footer text (optional), e.g. your channel name", v => sc.brand = v)),
+  box.replaceChildren(...[ // replaceChildren would print null
+    sc.trend ? h("div", { class: "trend-pick", text: `Trending: ${sc.trend}${sc.trend_why ? " | " + sc.trend_why : ""}` }) : null,
+    h("div", { class: "row-between c-count" }, h("h2", { text: `${sc.scenes.length} scenes` }), h("span", { class: "note", text: "Click any text to change it. Words between *stars* are highlighted." })),
     h("div", { class: "scenes" }, ...scenes),
-    h("button", { class: "link-btn", text: "+ Add scene", onclick: () => { if (vault) sc.scenes.splice(Math.max(0, sc.scenes.findIndex(s => s.type === "cta")), 0, { type: "reveal", caption: "", narration: "", prop: "" }); else sc.scenes.push(kit ? { type: "focus", caption: "", narration: "", prop: "star" } : { style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } })].filter(Boolean)); // replaceChildren would print null
+    h("button", { class: "btn c-add", text: "+ Add scene", onclick: () => { if (vault) sc.scenes.splice(Math.max(0, sc.scenes.findIndex(s => s.type === "cta")), 0, { type: "reveal", caption: "", narration: "", prop: "" }); else sc.scenes.push(kit ? { type: "focus", caption: "", narration: "", prop: "star" } : { style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } })].filter(Boolean));
+  meta.replaceChildren(...[
+    vault ? field("Secret numbers: three different digits, not 6 and 9 together", inp((sc.code || []).join(" "), "4 0 7", v => sc.code = (v.match(/\d/g) || []).map(Number))) : null,
+    field("Title", area(sc.title, "Title", v => sc.title = v.replace(/\n/g, " "))),
+    field("Description", area(sc.description, "Description", v => sc.description = v, 2)),
+    field("Hashtags", inp((sc.hashtags || []).join(" "), "space separated", v => sc.hashtags = v.split(/[\s,#]+/).filter(Boolean))),
+    field("Footer text (optional)", inp(sc.brand, "e.g. your channel name", v => sc.brand = v)),
+    kit ? h("div", { class: "note", text: `Palette ${sc.palette || "default"}${sc.kit_why ? " · " + sc.kit_why.replace(/\.$/, "") : ""}. Props, list items and numbers: Edit as JSON.` }) : null].filter(Boolean));
+  fitAll(box); fitAll(meta);
 }
 
 function cScriptNow() {
@@ -596,22 +710,23 @@ function cScriptNow() {
 }
 
 function bindCreate() {
+  $$("[data-cstep]").forEach(b => b.addEventListener("click", () => cStep(b.dataset.cstep)));
   const body = extra => Object.assign({}, cForm(), directorJobWorld(), extra);
   $("#cWrite").addEventListener("click", run(async () => {
     if (S.cScript && S.cDirty && !await confirmBox("Write a new script?", "Your changes to the current script will be replaced.", "Write new")) return;
     await api("/api/create", body({ action: "script" }));
-    S.cDirty = false; toast("Your AI agent is writing the script: watch the bar at the top."); poll1();
+    S.cDirty = false; S.cJson = false; cStep("script"); poll1();
   }));
   $("#cBoth").addEventListener("click", run(async () => {
     if (!await confirmBox("Write and make the video?", "Your AI agent writes the script and ClipPilot makes the video straight away. Director can also generate missing artwork with your selected image creator. Publish it from Clips when you like it.", "Start")) return;
     await api("/api/create", body({ action: "both" }));
-    toast("Started: watch the bar at the top."); poll1();
+    S.cDirty = false; S.cJson = false; cStep("video"); poll1();
   }));
   const make = upload => run(async () => {
     const script = cScriptNow();
     if (upload && !await confirmBox("Make and post?", "Makes the video, then posts it to the platforms turned on in Settings (YouTube stays private unless you set Public).", "Make + post")) return;
     await api("/api/create", body({ action: "render", script, upload }));
-    S.cDirty = false; toast("Making the video: watch the bar at the top."); poll1();
+    S.cDirty = false; cStep("video"); poll1();
   });
   $("#cMake").addEventListener("click", make(false));
   $("#cMakePost").addEventListener("click", make(true));
@@ -627,21 +742,9 @@ function bindCreate() {
     const f = cForm();
     if (!await confirmBox("Make a video from what's trending?", `ClipPilot reads today's trends and headlines, Claude picks the best topic for a ${f.lang === "ml" ? "Malayalam" : "English"} Short and writes an original script, then the video is made (about 3 minutes). It is NOT posted. The topic box is ignored; extra wishes and the look are used.`, "Start")) return;
     await api("/api/create", body({ action: "both", trending: true, topic: "" }));
-    S.cDirty = false; toast("Reading the trends: watch the bar at the top."); poll1();
+    S.cDirty = false; S.cJson = false; cStep("video"); poll1();
   }));
-  $("#cIdeas").addEventListener("click", run(async () => {
-    const list = $("#cTrendList");
-    list.hidden = false; list.replaceChildren(h("div", { class: "note", text: "Reading the trends…" }));
-    const r = await api("/api/create/trends?lang=" + encodeURIComponent(cForm().lang));
-    list.replaceChildren(...r.items.map(it => h("div", { class: "trend-item" },
-      h("div", {}, h("div", { text: it.title }),
-        h("div", { class: "note", text: [it.source, it.traffic && it.traffic + " searches", it.context].filter(Boolean).join(" · ") })),
-      h("button", { class: "btn", text: "Use", onclick: () => {
-        const f = cForm(); f.topic = it.title + (it.context ? ` (${it.context})` : ""); cKeep(); renderCreate();
-        $("#cTopic").scrollIntoView({ block: "center" }); toast("Topic set: now Write script or Write + make video.");
-      } }))));
-    if (!r.items.length) list.replaceChildren(h("div", { class: "note", text: "Nothing found right now." }));
-  }));
+  $("#cIdeas").addEventListener("click", () => loadTrends(true));
   $("#cJson").addEventListener("input", () => { S.cDirty = true; $("#cSaved").textContent = "Unsaved changes"; });
 }
 

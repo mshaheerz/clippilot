@@ -8,12 +8,15 @@ still available.
 ## Try the included film
 
 1. Restart an idle ClipPilot panel with `ClipPilot.bat`, then open **Create**.
-2. Choose **Director**, choose English or Malayalam, and **Open kitchen example**
-   (2.5D) or **Open 3D set example**.
-3. Open the **World** section to inspect its images and actor/prop positions.
-4. Press **Preview shot** on any shot. The monitor loops that shot silently using
-   the same canvas engine as export. Edit its camera target, zoom, movement, actions
-   or minimum duration, then preview again.
+2. Choose the **Director** look, choose English or Malayalam, and under *Try an example*
+   click **Kitchen, illustrated** (2.5D) or **Film set, 3D**. The page moves to **Script**.
+3. The left side is the stage with a strip of shots under it; click a shot to open it.
+   The right column has four tabs: **Shot** (lines, narration, direction, set, camera,
+   order), **Actions** (who does what, when), **World** (actors, props, places, artwork)
+   and **Film** (title, description, hashtags, footer).
+4. **Play shot** loops the open shot silently using the same canvas engine as export;
+   **Play film** plays every shot in turn. A change in the right column shows on the
+   stage a moment later.
 5. **Make video** adds the selected voice and real word timing. It does not upload.
    **Save changes** persists the draft and saves its world in the world library.
 
@@ -36,7 +39,7 @@ they are not test commands. They never upload.
 
 Choose Director and enter a topic and extra wishes as usual. **Write script** uses
 your configured writing agent to plan concrete shots and define the necessary art.
-The writing agent and the **Image creator** are independent: Claude can direct while
+The writing agent and **Artwork made by** are independent: Claude can direct while
 Codex generates the artwork.
 
 The AI plans the story first (what happens, when, where, with which objects) and builds
@@ -57,30 +60,31 @@ story's own objects from simple shapes.
   installed on this PC (1.5.31); a text test and one generated image (the cafe mural
   in the 3D example) worked on 2026-12-16.
 
-Press **Generate image** for missing art, or **Generate from brief** to request a
+In **World → Artwork**, press **Generate image** for missing art, or **Generate from brief** to request a
 replacement. The previous image stays in use if generation fails. An unchanged
 asset request made during a normal build can reuse saved art; explicitly generating
 one asset requests a fresh result. New worlds need all their images before preview
 or export. A whole-video build generates missing images when a generator is chosen.
 
-To reuse a world, select it from **Saved world** and enable **Reuse this world's sets
-and actors for the next script**. With Current world selected, the same checkbox
+To reuse a world, select it under **World** on the Idea step and enable **Reuse this world's sets
+and actors**. With Current world selected, the same checkbox
 uses the world in the open Director film. The AI receives compact world definitions
 and writes new shots referencing their IDs; it does not receive the image pixels
 inside the text prompt. Existing raster assets are reused.
 
 ## Arrange a shot on the stage
 
-Press **Arrange shot**, then drag directly in the monitor.
+Press **Arrange** (a shot opens ready to arrange), then drag directly on the stage.
 
-- **Tool:** move, scale or rotate an actor/prop, or orbit the camera (3D) / pan it
-  (2.5D). The mouse wheel changes the camera zoom.
-- **Apply placement to:** *This shot* changes only the open shot; *Whole world*
+- **Move, Scale, Rotate, Camera** (buttons beside the stage): move, scale or rotate an
+  actor/prop, or orbit the camera (3D) / pan it (2.5D). The mouse wheel changes the camera zoom.
+- **Exact placement** (under the shot strip): pick the actor/prop and type positions.
+- **Apply placement to** (in Exact placement): *This shot* changes only the open shot; *Whole world*
   changes the shared position that every shot starts from. A shot with its own
   placement keeps it.
 - Exact numbers are below the monitor, with camera position and field of view under
   **Camera placement**. **Pause / scrub shot** shows any moment of the shot.
-- **Undo stage change / Redo** keep the last 30 stage changes until the page reloads.
+- **Undo / Redo** (beside the stage) keep the last 30 stage changes until the page reloads.
 - In a room, dragging stops at the walls. Typed numbers are not limited by the walls.
 - **Check / repair framing** looks at three moments of every shot and, where the
   subject is cut off, pulls the camera back or adjusts the placement. It makes at most
