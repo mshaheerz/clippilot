@@ -87,7 +87,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - PC has an AMD iGPU, no NVIDIA: no local AI video generation. Pexels paused new keys; HF inference not free.
 - Malayalam CC pool is small; Malayalam captions off (Whisper unreliable).
 - YouTube uploads stay private until the Google API audit.
-- OpenCode agent (12-20): 2.x standalone deny of every tool checked once by hand only; not offered as a Director image tool; the Create frame check is skipped for it (image support depends on the chosen model).
+- OpenCode agent (12-20): write-deny checked once only (no file written); Claude/Codex/agy calls still use subprocess.run, so a .cmd shim child could outlive their timeout the same way; not offered as a Director image tool; the Create frame check is skipped for it (image support depends on the chosen model).
 - YouTube bot check: if it lasts longer than the ~4 min of waits the run stops early; no cookies support (it can put the account at risk). Comments and the 144p copy are skipped, not retried. Searches take about a minute longer.
 - Find trending has no minimum views for allow-listed Kick clips (12-12: 6 tries spent on tiny ones).
 - Twitch VOD chat mostly unavailable; Kick clip listing often blocked by Cloudflare.
@@ -116,6 +116,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - Feed back view counts to learn what works; thumbnail/title card; more languages.
 
 ## Change log
+- 2026-12-20: OpenCode timeout fix: calls go through `ai._run_tree`, which kills the whole process tree at the timeout (taskkill /T on Windows). On the PC the npm opencode.cmd shim was killed at 300 s but opencode.exe kept the pipes open and the call hung ~10 min. Live Test with OpenCode passed (3.8 s).
 - 2026-12-20: OpenCode: deny only writing/shell/web/subagent tools, keep read tools (with every tool denied OpenCode's free default model refused with "Free usage limit reached", while opencode itself worked for shaheer).
 - 2026-12-20: OpenCode fix: shaheer's PC has OpenCode 2.6.6 (no `run --dir`, Test showed its help text). ClipPilot now reads the flags from `opencode run --help`: 2.x -> `--standalone --archived` (without --standalone a write test DID create a file despite the deny), 1.x -> `--dir`; every tool denied (`*` + names incl. write/execute/subagent); errors show stderr instead of the help text; 2.x error.message read too (free tier said "Free usage limit reached", 429, on the PC's first tests).
 - 2026-12-20: OpenCode (`opencode` CLI, `npm i -g opencode-ai`) as a 4th AI agent for main or backup (shaheer asked), optional OpenCode model setting (`opencode_model`, e.g. opencode/big-pickle free), docs/AI-SETUP.md Option E. Verified with real opencode 1.19.6 against a local mock model (60k-char prompt via stdin, error surfaced); not yet run on the PC with a signed-in provider. tests/test_agents.py OpenCodeTests. Panel restart needed (Python changed). config.yaml untouched (key defaults to "").

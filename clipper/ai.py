@@ -195,6 +195,37 @@ OPENCODE_READ_ONLY = json.dumps({"permission": {t: "deny" for t in (
 _OPENCODE_FLAGS = {}
 
 
+def _run_tree(cmd, input=None, cwd=None, env=None, timeout=TIMEOUT):
+    """subprocess.run that really stops at the timeout: on Windows an npm .cmd shim starts the real exe as
+    a child that keeps the output pipes open after the shim is killed, so the whole process tree is killed."""
+    win = os.name == "nt"
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd,
+                         env=env, text=True, encoding="utf-8", errors="replace",
+                         **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if win else {"start_new_session": True}))
+    try:
+        out, err = p.communicate(input, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            if win:
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=30)
+            else:
+                import signal
+                os.killpg(p.pid, signal.SIGKILL)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        p.kill()
+        try:
+            p.communicate(timeout=10)
+        except subprocess.TimeoutExpired:   # something still holds the pipes: give up on them
+            for f in (p.stdout, p.stderr):
+                try:
+                    f.close()
+                except OSError:
+                    pass
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
 def _opencode_flags(exe):
     """Which `opencode run` flags this install has (1.x: --dir; 2.x: --standalone, --archived, no --dir).
     Read once per exe from `opencode run --help`."""
@@ -239,8 +270,7 @@ def chat_opencode(prompt, model=None, timeout=TIMEOUT):
         if model:
             cmd += ["-m", model]
         env = {**os.environ, "OPENCODE_CONFIG_CONTENT": OPENCODE_READ_ONLY}
-        r = subprocess.run(cmd, input=prompt, cwd=d, env=env, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=timeout)
+        r = _run_tree(cmd, input=prompt, cwd=d, env=env, timeout=timeout)
     parts, err = {}, ""
     for line in (r.stdout or "").splitlines():
         try:

@@ -113,12 +113,11 @@ class OpenCodeTests(unittest.TestCase):
     def run_oc(self, result, model=None, config=None, help_text=V1_HELP):
         seen = {}
         def fake(cmd, **kw):
-            if cmd[1:] == ["run", "--help"]:
-                return done(out=help_text)
             seen["cmd"], seen["kw"] = cmd, kw
             return result
         with mock.patch.object(ai, "find_exe", return_value="/bin/opencode"), \
-                mock.patch.object(ai.subprocess, "run", side_effect=fake), \
+                mock.patch.object(ai.subprocess, "run", return_value=done(out=help_text)), \
+                mock.patch.object(ai, "_run_tree", side_effect=fake), \
                 mock.patch("clipper.common.load_config", return_value=config or {}):
             return ai.chat_opencode("PROMPT", model=model), seen
 
@@ -171,6 +170,15 @@ class OpenCodeTests(unittest.TestCase):
         with mock.patch.object(ai, "find_exe", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "npm i -g opencode-ai"):
                 ai.chat_opencode("x", model="")
+
+    @unittest.skipIf(ai.os.name == "nt", "uses sh")
+    def test_timeout_kills_the_whole_tree(self):
+        import time
+        t = time.time()
+        # the shell starts a child that keeps stdout open (like opencode.cmd -> opencode.exe)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            ai._run_tree(["sh", "-c", "sleep 30 & sleep 30"], input="", timeout=1)
+        self.assertLess(time.time() - t, 15)
 
     def test_chat_routes_to_opencode(self):
         with mock.patch.object(ai, "chat_opencode", return_value="hi") as m:
