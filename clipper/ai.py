@@ -50,7 +50,7 @@ TRANSCRIPT:
 """
 
 
-from .agents import AGENTS, agent_key, find_exe, agents_info  # noqa: F401  (stdlib-only table)
+from .agents import AGENTS, GATEWAY_ID, agent_key, find_exe, agents_info  # noqa: F401  (stdlib-only table)
 
 TIMEOUT = 900
 AGY_INLINE_MAX = 24000   # longer prompts go to agy as a file (Windows command lines stop near 32k chars)
@@ -186,6 +186,57 @@ def chat_antigravity(prompt, timeout=TIMEOUT):
         return text
 
 
+OPENCODE_READ_ONLY = '{"permission": {"edit": "deny", "bash": "deny", "webfetch": "deny"}}'
+
+
+def _opencode_model():
+    """Settings > AI agent > OpenCode model (provider/model), "" = OpenCode's own default."""
+    try:
+        from .common import load_config
+        m = str(load_config().get("opencode_model") or "").strip()
+    except Exception:  # config missing/broken: OpenCode's default model
+        return ""
+    return m if GATEWAY_ID.fullmatch(m) else ""
+
+
+def chat_opencode(prompt, model=None, timeout=TIMEOUT):
+    """OpenCode CLI (`opencode run`) with whatever provider you signed in to, or a free OpenCode Zen model.
+    Prompt on stdin (no command-line length limit, safe through the npm .cmd shim), an empty working
+    folder, file edits / shell / web fetch denied, answer read from the --format json event stream."""
+    exe = _need_exe("opencode")
+    model = _opencode_model() if model is None else model
+    with tempfile.TemporaryDirectory(prefix="clippilot-opencode-") as d:
+        cmd = [exe, "run", "--format", "json", "--dir", d]
+        if model:
+            cmd += ["-m", model]
+        env = {**os.environ, "OPENCODE_CONFIG_CONTENT": OPENCODE_READ_ONLY}
+        r = subprocess.run(cmd, input=prompt, cwd=d, env=env, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout)
+    parts, err = {}, ""
+    for line in (r.stdout or "").splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        part = ev.get("part") if isinstance(ev.get("part"), dict) else {}
+        if ev.get("type") == "step_start":
+            parts = {}                       # keep only the last step's text (earlier steps may be tool calls)
+        elif ev.get("type") == "text" and isinstance(part.get("text"), str):
+            parts[part.get("id") or len(parts)] = part["text"]
+        elif ev.get("type") == "error":
+            e = ev.get("error") if isinstance(ev.get("error"), dict) else {}
+            data = e.get("data") if isinstance(e.get("data"), dict) else {}
+            err = str(data.get("message") or e.get("name") or "error")
+    text = "".join(parts.values())
+    if r.returncode != 0 or err or not text.strip():
+        if err:
+            r = subprocess.CompletedProcess(r.args, r.returncode, "", (r.stderr or "") + "\n" + err)
+        raise _fail("opencode", r)
+    return text
+
+
 def ai_name(model):
     key = agent_key(model)
     if key:
@@ -204,6 +255,8 @@ def _chat_one(model, prompt, timeout=TIMEOUT):
         return chat_codex(prompt, timeout=timeout)
     if key == "antigravity":
         return chat_antigravity(prompt, timeout=timeout)
+    if key == "opencode":
+        return chat_opencode(prompt, timeout=timeout)
     api_key = os.environ.get("AI_GATEWAY_API_KEY")
     if not api_key:
         raise RuntimeError("AI_GATEWAY_API_KEY missing in .env")

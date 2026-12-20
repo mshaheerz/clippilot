@@ -19,7 +19,7 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 
-const ACTORS = { "yt-dlp": "#FF7A4D", "Whisper": "#8FB8FF", "Claude": "#E0A3FF", "Codex": "#7DE3D3", "Antigravity": "#F2D16B", "ffmpeg": "#7FD8A4",
+const ACTORS = { "yt-dlp": "#FF7A4D", "Whisper": "#8FB8FF", "Claude": "#E0A3FF", "Codex": "#7DE3D3", "Antigravity": "#F2D16B", "OpenCode": "#A5A8FF", "ffmpeg": "#7FD8A4",
   "YouTube API": "#FF6B6B", "Instagram API": "#F59AD8", "Facebook API": "#7FA8FF", "TikTok API": "#9DE5E5",
   "ClipPilot": "#A9B0BD", "Voice": "#F5C46B", "Renderer": "#7FD8A4", "Trends": "#FF9F43" };
 const actorColor = a => ACTORS[a] || (/chat/i.test(a || "") ? "#F5C46B" : "#C3A6FF");
@@ -761,7 +761,7 @@ async function ensureSettings() { if (!S.settings) await loadSettings(true); ret
 
 const SRC_KEYS = ["discovery_mode", "languages", "search_topics", "exclude_keywords", "allowed_creators", ...WEIGHT_ROWS.map(r => r[0])];
 const SET_KEYS = ["clips_per_day", "max_videos_per_run", "upload", "auto_upload", "privacy", "skip_promotional", "min_quality", "min_clip_score",
-  "max_clips_per_channel", "channel_window_days", "creative_commons_only", "llm_model", "llm_fallback"];
+  "max_clips_per_channel", "channel_window_days", "creative_commons_only", "llm_model", "llm_fallback", "opencode_model"];
 function draftFrom(st, which) {
   const c = JSON.parse(JSON.stringify(st.config));
   if (which === "sources") return Object.fromEntries(SRC_KEYS.map(k => [k, c[k]]));
@@ -948,6 +948,10 @@ function renderAgents(d, st, re) {
     (main.installed ? "" : "Not installed on this PC: ") + (main.sees_images ? "also checks Create frames" : "Create frame check is skipped");
   seg($("#fallbackSeg"), [["", "None"], ...list.filter(a => a.key !== d.llm_model).map(a => [a.key, a.name])],
     d.llm_fallback || "", v => { d.llm_fallback = v; re(); });
+  const oc = $("#opencodeModel");
+  $("#opencodeRow").hidden = d.llm_model !== "opencode" && d.llm_fallback !== "opencode";
+  if (document.activeElement !== oc) oc.value = d.opencode_model || "";
+  oc.oninput = () => { d.opencode_model = oc.value.trim(); markDirty(); };
   $("#agentRows").replaceChildren(...list.map(a => {
     const t = AGENT_TESTS[a.key];
     const note = t === "busy" ? "Testing… (up to a minute or two)" :

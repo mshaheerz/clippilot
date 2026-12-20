@@ -1,4 +1,4 @@
-"""AI agents: Claude Code, Codex, Antigravity CLIs, backup agent, Settings validation (no real CLI is run)."""
+"""AI agents: Claude Code, Codex, Antigravity, OpenCode CLIs, backup agent, Settings validation (no real CLI is run)."""
 import json
 import subprocess
 import tempfile
@@ -23,6 +23,8 @@ class AgentKeyTests(unittest.TestCase):
         self.assertEqual(ai.ai_name("antigravity"), "Antigravity")
         self.assertEqual(ai.ai_name("claude-code"), "Claude")
         self.assertEqual(ai.ai_name("openai/gpt-5"), "gpt-5")
+        self.assertEqual(agents.agent_key("opencode-ai"), "opencode")
+        self.assertEqual(ai.ai_name("opencode"), "OpenCode")
 
 
 class CodexTests(unittest.TestCase):
@@ -97,6 +99,58 @@ class AntigravityTests(unittest.TestCase):
                 self.assertEqual(ai.chat_antigravity("x"), "saved")
 
 
+def oc_events(*evs):
+    return "\n".join(json.dumps(e) for e in evs) + "\n"
+
+
+class OpenCodeTests(unittest.TestCase):
+    def run_oc(self, result, model=None, config=None):
+        seen = {}
+        def fake(cmd, **kw):
+            seen["cmd"], seen["kw"] = cmd, kw
+            return result
+        with mock.patch.object(ai, "find_exe", return_value="/bin/opencode"), \
+                mock.patch.object(ai.subprocess, "run", side_effect=fake), \
+                mock.patch("clipper.common.load_config", return_value=config or {}):
+            return ai.chat_opencode("PROMPT", model=model), seen
+
+    def test_prompt_on_stdin_read_only_answer_from_events(self):
+        out = oc_events({"type": "step_start", "part": {"type": "step-start"}},
+                        {"type": "text", "part": {"id": "p1", "type": "text", "text": '{"a": 1}'}},
+                        {"type": "step_finish", "part": {"type": "step-finish"}})
+        text, seen = self.run_oc(done(out=out), config={"opencode_model": "opencode/big-pickle"})
+        self.assertEqual(text, '{"a": 1}')
+        cmd, kw = seen["cmd"], seen["kw"]
+        self.assertEqual(cmd[:4], ["/bin/opencode", "run", "--format", "json"])
+        self.assertEqual(cmd[-2:], ["-m", "opencode/big-pickle"])
+        self.assertEqual(kw["input"], "PROMPT")
+        self.assertNotIn("PROMPT", cmd)
+        perm = json.loads(kw["env"]["OPENCODE_CONFIG_CONTENT"])["permission"]
+        self.assertEqual((perm["edit"], perm["bash"], perm["webfetch"]), ("deny", "deny", "deny"))
+
+    def test_default_model_and_only_last_step(self):
+        out = oc_events({"type": "step_start"}, {"type": "text", "part": {"id": "a", "text": "let me look"}},
+                        {"type": "step_start"}, {"type": "text", "part": {"id": "b", "text": "final"}})
+        text, seen = self.run_oc(done(out=out), config={"opencode_model": "not a model"})
+        self.assertEqual(text, "final")
+        self.assertNotIn("-m", seen["cmd"])
+
+    def test_error_event_raises(self):
+        out = oc_events({"type": "error", "error": {"name": "APIError", "data": {"message": "invalid token"}}})
+        with self.assertRaisesRegex(RuntimeError, "invalid token"):
+            self.run_oc(done(out=out))
+
+    def test_missing_cli_says_how_to_install(self):
+        with mock.patch.object(ai, "find_exe", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "npm i -g opencode-ai"):
+                ai.chat_opencode("x", model="")
+
+    def test_chat_routes_to_opencode(self):
+        with mock.patch.object(ai, "chat_opencode", return_value="hi") as m:
+            self.assertEqual(ai._chat_one("opencode", "p"), "hi")
+        m.assert_called_once()
+
+
 class FallbackTests(unittest.TestCase):
     def test_backup_agent_gets_the_prompt(self):
         calls = []
@@ -130,11 +184,16 @@ class SettingsTests(unittest.TestCase):
             webpanel.VALIDATE["llm_model"]("rm -rf /")
         with self.assertRaises(ValueError):
             webpanel.VALIDATE["llm_fallback"]("gpt")
+        self.assertEqual(webpanel.VALIDATE["llm_fallback"]("opencode"), "opencode")
+        self.assertEqual(webpanel.VALIDATE["opencode_model"](" opencode/big-pickle "), "opencode/big-pickle")
+        self.assertEqual(webpanel.VALIDATE["opencode_model"](""), "")
+        with self.assertRaises(ValueError):
+            webpanel.VALIDATE["opencode_model"]("big pickle; rm")
 
-    def test_agents_info_lists_all_three(self):
+    def test_agents_info_lists_all_four(self):
         with mock.patch.object(agents, "find_exe", return_value=None):  # whatever this PC has installed
             info = agents.agents_info()
-        self.assertEqual([a["key"] for a in info], ["claude-code", "codex", "antigravity"])
+        self.assertEqual([a["key"] for a in info], ["claude-code", "codex", "antigravity", "opencode"])
         self.assertFalse(any(a["installed"] for a in info))
 
 
@@ -152,6 +211,7 @@ class FrameCheckTests(unittest.TestCase):
         from clipper.create import stylekit
         with mock.patch.object(ai, "find_exe", return_value="/bin/agy"):
             self.assertIsNone(stylekit.check({"llm_model": "antigravity"}, ["a.jpg"]))
+            self.assertIsNone(stylekit.check({"llm_model": "opencode"}, ["a.jpg"]))
 
 
 if __name__ == "__main__":

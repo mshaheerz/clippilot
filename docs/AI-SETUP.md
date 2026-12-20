@@ -42,6 +42,22 @@ to read. Known issue: agy sometimes prints nothing when another program runs it;
 agy's saved answer from `~/.gemini/antigravity-cli`. If it still fails, set a Backup AI. The Create
 frame check is skipped with Antigravity.
 
+## Option E: OpenCode CLI (any provider, or free OpenCode Zen models)
+
+`llm_model: opencode`
+
+1. Install: `npm i -g opencode-ai` (needs Node.js), or see https://opencode.ai.
+2. Sign in to a provider with `opencode auth login` (Anthropic, OpenAI, GitHub Copilot, OpenRouter
+   and many more), or skip this and use one of OpenCode Zen's free models.
+3. Optional: pick the model in **Settings > AI agent > OpenCode model** (`opencode_model` in
+   `config.yaml`), written as `provider/model`, e.g. `opencode/big-pickle`. `opencode models` lists
+   what you can use. Empty = OpenCode's own default model.
+4. Check: `opencode run "say hi"` prints a reply.
+
+ClipPilot runs `opencode run --format json` in an empty temp folder with the prompt on stdin, and
+denies file edits, shell commands and web fetches for that run. OpenCode keeps its own session
+history (`opencode session list`). The Create frame check is skipped with OpenCode.
+
 ## Option B: an API key
 
 Pay per use instead of using a plan. In `config.yaml` set a model name, for example

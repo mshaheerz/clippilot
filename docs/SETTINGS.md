@@ -44,8 +44,9 @@ edit `config.yaml` with any text editor. Comments (`# ...`) are fine to keep.
 | `category_id` | "24" | YouTube category (24 = Entertainment, 22 = People & Blogs, 27 = Education, 28 = Science & Technology). |
 | `default_tags` | shorts, clips, viral | YouTube tags added to every upload. |
 | ● `platforms` | YouTube on, others off | Where clips are posted. See below. |
-| `llm_model` | claude-code | Which AI to use: claude-code, codex, antigravity or an AI Gateway model id. See [AI-SETUP.md](AI-SETUP.md). |
-| `llm_fallback` | "" | Backup agent when the main one fails (claude-code, codex, antigravity; empty = none). |
+| `llm_model` | claude-code | Which AI to use: claude-code, codex, antigravity, opencode or an AI Gateway model id. See [AI-SETUP.md](AI-SETUP.md). |
+| `llm_fallback` | "" | Backup agent when the main one fails (claude-code, codex, antigravity, opencode; empty = none). |
+| `opencode_model` | "" | Model OpenCode uses, as provider/model (e.g. opencode/big-pickle). Empty = OpenCode's default. |
 | `whisper_model` | base | Speech model for English: `tiny`, `base`, `small`, `medium`. |
 | `reframe` | auto | `auto`: a clip with a face is cropped to 9:16 following the speaker; a stream with a small face-cam at the side becomes face-cam on top, gameplay below; clips or stretches without a face (gameplay, screen recordings, graphics) keep the blurred-background frame. `blur`: always the blurred frame. |
 

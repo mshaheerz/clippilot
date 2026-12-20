@@ -54,7 +54,7 @@ DEFAULTS = {"clips_per_day": 1, "max_videos_per_run": 6, "upload": True, "auto_u
             "creative_commons_only": True, "skip_promotional": True, "min_quality": 6, "min_clip_score": 7,
             "max_clips_per_channel": 2, "channel_window_days": 7, "discovery_mode": "both",
             "search_topics": [], "exclude_keywords": [], "blocked_channels": [], "allowed_creators": [],
-            "languages": ["en"], "llm_model": "claude-code", "llm_fallback": "", **WEIGHTS}
+            "languages": ["en"], "llm_model": "claude-code", "llm_fallback": "", "opencode_model": "", **WEIGHTS}
 
 
 # ---------------------------------------------------------------- small helpers
@@ -439,7 +439,7 @@ def _as_model(v):
         return key
     if agents.GATEWAY_ID.fullmatch(v):
         return v   # an AI Gateway model id (key in .env)
-    raise ValueError("pick Claude, Codex or Antigravity")
+    raise ValueError("pick Claude, Codex, Antigravity or OpenCode")
 
 
 def _as_fallback(v):
@@ -448,8 +448,15 @@ def _as_fallback(v):
         return ""
     key = agents.agent_key(v)
     if not key:
-        raise ValueError("pick Claude, Codex, Antigravity or none")
+        raise ValueError("pick Claude, Codex, Antigravity, OpenCode or none")
     return key
+
+
+def _as_opencode_model(v):
+    v = str(v or "").strip()
+    if not v or agents.GATEWAY_ID.fullmatch(v):
+        return v   # "" = OpenCode's own default model
+    raise ValueError("write it as provider/model, e.g. opencode/big-pickle, or leave it empty")
 
 
 VALIDATE = {
@@ -458,12 +465,12 @@ VALIDATE = {
     "skip_promotional": _as_bool, "min_quality": _as_int(0, 10), "min_clip_score": _as_int(0, 10),
     "max_clips_per_channel": _as_int(0, 50), "channel_window_days": _as_int(1, 60),
     "discovery_mode": _as_choice("topics", "trending", "both"), "search_topics": _as_words(80, 1),
-    "llm_model": _as_model, "llm_fallback": _as_fallback,
+    "llm_model": _as_model, "llm_fallback": _as_fallback, "opencode_model": _as_opencode_model,
     "exclude_keywords": _as_words(60), "blocked_channels": _as_words(200), "allowed_creators": _as_creators,
     **{k: _as_float(0, 3) for k in WEIGHTS},
     **{f"platforms.{k}": _as_bool for k, _, _ in core.PLATFORMS},
 }
-LABELS = {"llm_model": "AI agent", "llm_fallback": "Backup agent", "search_topics": "Topics", "languages": "Languages", "allowed_creators": "Allowed creators"}
+LABELS = {"llm_model": "AI agent", "llm_fallback": "Backup agent", "opencode_model": "OpenCode model", "search_topics": "Topics", "languages": "Languages", "allowed_creators": "Allowed creators"}
 
 
 def save_settings(body):

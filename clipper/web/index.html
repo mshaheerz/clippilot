@@ -260,6 +260,7 @@
           <div class="note">The AI that screens videos, picks moments, writes titles and Create scripts. It runs on this PC with your own plan, no API key.</div>
           <div class="setrow"><div><div>Main AI</div><div class="note" id="agentNote"></div></div><div class="seg" id="agentSeg" role="radiogroup" aria-label="Main AI"></div></div>
           <div class="setrow"><div><div>Backup AI</div><div class="note">Used when the main one fails or hits its limit</div></div><div class="seg" id="fallbackSeg" role="radiogroup" aria-label="Backup AI"></div></div>
+          <div class="setrow" id="opencodeRow" hidden><div><div>OpenCode model</div><div class="note">provider/model, e.g. opencode/big-pickle (free) or anthropic/claude-sonnet-5-5. Empty = OpenCode's own default. See <code>opencode models</code></div></div><label for="opencodeModel" class="sr">OpenCode model</label><input id="opencodeModel" class="input" placeholder="OpenCode default" autocomplete="off" spellcheck="false"></div>
           <div id="agentRows"></div>
         </section>
         <section class="card">
