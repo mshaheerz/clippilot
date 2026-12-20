@@ -186,11 +186,12 @@ def chat_antigravity(prompt, timeout=TIMEOUT):
         return text
 
 
-# No tools at all: ClipPilot only needs a text answer. "*" covers OpenCode 1.x; the names cover tools
-# that 2.x has (write/execute/subagent) in case its wildcard works differently.
-OPENCODE_READ_ONLY = json.dumps({"permission": {"*": "deny", **{t: "deny" for t in (
+# Read-only, like Codex's read-only sandbox: everything that writes, runs commands, fetches the web or
+# starts subagents is denied; read/glob/grep stay. (Denying every tool made OpenCode's free models answer
+# "Free usage limit reached" on OpenCode 2.6.6, while the same call with read tools worked.)
+OPENCODE_READ_ONLY = json.dumps({"permission": {t: "deny" for t in (
     "edit", "write", "patch", "multiedit", "bash", "execute", "shell", "webfetch", "websearch", "codesearch",
-    "task", "subagent", "skill", "todowrite", "read", "glob", "grep", "list", "lsp")}}})
+    "task", "subagent")}})
 _OPENCODE_FLAGS = {}
 
 

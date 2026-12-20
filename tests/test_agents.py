@@ -135,7 +135,9 @@ class OpenCodeTests(unittest.TestCase):
         self.assertNotIn("PROMPT", cmd)
         self.assertEqual(cmd[cmd.index("--dir") + 1], kw["cwd"])
         perm = json.loads(kw["env"]["OPENCODE_CONFIG_CONTENT"])["permission"]
-        self.assertEqual({perm[k] for k in ("*", "edit", "write", "bash", "execute", "subagent", "webfetch")}, {"deny"})
+        self.assertEqual({perm[k] for k in ("edit", "write", "bash", "execute", "subagent", "webfetch")}, {"deny"})
+        self.assertNotIn("*", perm)
+        self.assertNotIn("read", perm)
 
     def test_opencode_2_uses_standalone_archived_and_no_dir(self):
         out = oc_events({"type": "step_start"}, {"type": "text", "part": {"id": "a", "text": "OK"}})
