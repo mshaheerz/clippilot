@@ -186,7 +186,26 @@ def chat_antigravity(prompt, timeout=TIMEOUT):
         return text
 
 
-OPENCODE_READ_ONLY = '{"permission": {"edit": "deny", "bash": "deny", "webfetch": "deny"}}'
+# No tools at all: ClipPilot only needs a text answer. "*" covers OpenCode 1.x; the names cover tools
+# that 2.x has (write/execute/subagent) in case its wildcard works differently.
+OPENCODE_READ_ONLY = json.dumps({"permission": {"*": "deny", **{t: "deny" for t in (
+    "edit", "write", "patch", "multiedit", "bash", "execute", "shell", "webfetch", "websearch", "codesearch",
+    "task", "subagent", "skill", "todowrite", "read", "glob", "grep", "list", "lsp")}}})
+_OPENCODE_FLAGS = {}
+
+
+def _opencode_flags(exe):
+    """Which `opencode run` flags this install has (1.x: --dir; 2.x: --standalone, --archived, no --dir).
+    Read once per exe from `opencode run --help`."""
+    if exe not in _OPENCODE_FLAGS:
+        try:
+            r = subprocess.run([exe, "run", "--help"], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=60, stdin=subprocess.DEVNULL)
+            text = (r.stdout or "") + (r.stderr or "")
+        except (OSError, subprocess.SubprocessError):
+            text = ""
+        _OPENCODE_FLAGS[exe] = {f for f in ("--dir", "--standalone", "--archived") if f in text}
+    return _OPENCODE_FLAGS[exe]
 
 
 def _opencode_model():
@@ -202,11 +221,20 @@ def _opencode_model():
 def chat_opencode(prompt, model=None, timeout=TIMEOUT):
     """OpenCode CLI (`opencode run`) with whatever provider you signed in to, or a free OpenCode Zen model.
     Prompt on stdin (no command-line length limit, safe through the npm .cmd shim), an empty working
-    folder, file edits / shell / web fetch denied, answer read from the --format json event stream."""
+    folder, every tool denied, answer read from the --format json event stream. OpenCode 2.x runs with
+    --standalone (its background service ignores the per-run permission config) and --archived."""
     exe = _need_exe("opencode")
     model = _opencode_model() if model is None else model
+    flags = _opencode_flags(exe)
     with tempfile.TemporaryDirectory(prefix="clippilot-opencode-") as d:
-        cmd = [exe, "run", "--format", "json", "--dir", d]
+        cmd = [exe, "run"]
+        if "--standalone" in flags:
+            cmd.append("--standalone")
+        if "--archived" in flags:
+            cmd.append("--archived")
+        cmd += ["--format", "json"]
+        if "--dir" in flags:
+            cmd += ["--dir", d]
         if model:
             cmd += ["-m", model]
         env = {**os.environ, "OPENCODE_CONFIG_CONTENT": OPENCODE_READ_ONLY}
@@ -231,8 +259,10 @@ def chat_opencode(prompt, model=None, timeout=TIMEOUT):
             err = str(data.get("message") or e.get("name") or "error")
     text = "".join(parts.values())
     if r.returncode != 0 or err or not text.strip():
-        if err:
-            r = subprocess.CompletedProcess(r.args, r.returncode, "", (r.stderr or "") + "\n" + err)
+        problem = err or (r.stderr or "").strip()   # stderr first: stdout may be a long help text
+        _OPENCODE_FLAGS.pop(exe, None)               # re-read the flags next time (OpenCode may have been updated)
+        if problem:
+            r = subprocess.CompletedProcess(r.args, r.returncode, "", problem)
         raise _fail("opencode", r)
     return text
 

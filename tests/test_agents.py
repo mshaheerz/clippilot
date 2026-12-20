@@ -104,9 +104,17 @@ def oc_events(*evs):
 
 
 class OpenCodeTests(unittest.TestCase):
-    def run_oc(self, result, model=None, config=None):
+    V1_HELP = "opencode run [message..]\n  --format  json\n  --dir  directory to run in\n  --port"
+    V2_HELP = "USAGE opencode run\n  --archived  Create the session archived\n  --standalone  private server\n  --server"
+
+    def setUp(self):
+        ai._OPENCODE_FLAGS.clear()
+
+    def run_oc(self, result, model=None, config=None, help_text=V1_HELP):
         seen = {}
         def fake(cmd, **kw):
+            if cmd[1:] == ["run", "--help"]:
+                return done(out=help_text)
             seen["cmd"], seen["kw"] = cmd, kw
             return result
         with mock.patch.object(ai, "find_exe", return_value="/bin/opencode"), \
@@ -125,8 +133,20 @@ class OpenCodeTests(unittest.TestCase):
         self.assertEqual(cmd[-2:], ["-m", "opencode/big-pickle"])
         self.assertEqual(kw["input"], "PROMPT")
         self.assertNotIn("PROMPT", cmd)
+        self.assertEqual(cmd[cmd.index("--dir") + 1], kw["cwd"])
         perm = json.loads(kw["env"]["OPENCODE_CONFIG_CONTENT"])["permission"]
-        self.assertEqual((perm["edit"], perm["bash"], perm["webfetch"]), ("deny", "deny", "deny"))
+        self.assertEqual({perm[k] for k in ("*", "edit", "write", "bash", "execute", "subagent", "webfetch")}, {"deny"})
+
+    def test_opencode_2_uses_standalone_archived_and_no_dir(self):
+        out = oc_events({"type": "step_start"}, {"type": "text", "part": {"id": "a", "text": "OK"}})
+        text, seen = self.run_oc(done(out=out), config={}, help_text=self.V2_HELP)
+        self.assertEqual(text, "OK")
+        self.assertEqual(seen["cmd"], ["/bin/opencode", "run", "--standalone", "--archived", "--format", "json"])
+
+    def test_error_shows_stderr_not_help_text(self):
+        with self.assertRaisesRegex(RuntimeError, "Unrecognized flag: --dir"):
+            self.run_oc(done(1, out="USAGE ... long help ... --server string", err="ERROR\n  Unrecognized flag: --dir"))
+        self.assertEqual(ai._OPENCODE_FLAGS, {})   # flags are read again next time
 
     def test_default_model_and_only_last_step(self):
         out = oc_events({"type": "step_start"}, {"type": "text", "part": {"id": "a", "text": "let me look"}},

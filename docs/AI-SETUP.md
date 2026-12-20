@@ -55,7 +55,8 @@ frame check is skipped with Antigravity.
 4. Check: `opencode run "say hi"` prints a reply.
 
 ClipPilot runs `opencode run --format json` in an empty temp folder with the prompt on stdin, and
-denies file edits, shell commands and web fetches for that run. OpenCode keeps its own session
+denies every tool (file edits, shell, web, subagents) for that run. OpenCode 2.x is run with
+`--standalone --archived` (its background service ignores per-run permissions); 1.x with `--dir`. OpenCode keeps its own session
 history (`opencode session list`). The Create frame check is skipped with OpenCode.
 
 ## Option B: an API key
