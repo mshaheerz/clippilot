@@ -143,6 +143,11 @@ class OpenCodeTests(unittest.TestCase):
         self.assertEqual(text, "OK")
         self.assertEqual(seen["cmd"], ["/bin/opencode", "run", "--standalone", "--archived", "--format", "json"])
 
+    def test_opencode_2_error_message(self):
+        out = oc_events({"type": "error", "error": {"type": "provider.free-limit", "message": "Free usage limit reached", "status": 429}})
+        with self.assertRaisesRegex(RuntimeError, "Free usage limit reached"):
+            self.run_oc(done(1, out=out), help_text=self.V2_HELP)
+
     def test_error_shows_stderr_not_help_text(self):
         with self.assertRaisesRegex(RuntimeError, "Unrecognized flag: --dir"):
             self.run_oc(done(1, out="USAGE ... long help ... --server string", err="ERROR\n  Unrecognized flag: --dir"))

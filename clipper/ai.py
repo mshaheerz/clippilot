@@ -256,7 +256,7 @@ def chat_opencode(prompt, model=None, timeout=TIMEOUT):
         elif ev.get("type") == "error":
             e = ev.get("error") if isinstance(ev.get("error"), dict) else {}
             data = e.get("data") if isinstance(e.get("data"), dict) else {}
-            err = str(data.get("message") or e.get("name") or "error")
+            err = str(data.get("message") or e.get("message") or e.get("name") or "error")   # 1.x: data.message, 2.x: message
     text = "".join(parts.values())
     if r.returncode != 0 or err or not text.strip():
         problem = err or (r.stderr or "").strip()   # stderr first: stdout may be a long help text
