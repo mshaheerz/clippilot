@@ -1,7 +1,8 @@
 # ClipPilot: implementation state
 
 Read this first in a new chat. Update it after every change (one line per change is enough).
-Last updated: 2026-12-20.
+Last updated: 2026-12-23 by Claude Opus 5.6.
+Every change-log line names the AI agent that did the work, see "Change log".
 
 ## What it is
 Local Python tool (Windows PC, Linux works too). Every day it finds viral videos from other
@@ -116,6 +117,11 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 - Feed back view counts to learn what works; thumbnail/title card; more languages.
 
 ## Change log
+Format: `- DATE [agent and model]: what changed`, new lines on top, e.g. `[Claude Opus 5.6]`, `[Codex, <model>]`,
+`[OpenCode, <model>]`, `[Antigravity, <model>]`, or `[shaheer]` for a change made by hand. Write your own real name and
+model; if you can't tell your model, write only the agent. If two agents did the work, name both. Lines without a
+name are from before 2026-12-23, when this rule started.
+- 2026-12-23 [Claude Opus 5.6]: change-log lines and "Last updated" now name the agent that did the work (shaheer asked); same rule in CLAUDE.md and AGENTS.md. No code changed.
 - 2026-12-20: OpenCode timeout fix: calls go through `ai._run_tree`, which kills the whole process tree at the timeout (taskkill /T on Windows). On the PC the npm opencode.cmd shim was killed at 300 s but opencode.exe kept the pipes open and the call hung ~10 min. Live Test with OpenCode passed (3.8 s).
 - 2026-12-20: OpenCode: deny only writing/shell/web/subagent tools, keep read tools (with every tool denied OpenCode's free default model refused with "Free usage limit reached", while opencode itself worked for shaheer).
 - 2026-12-20: OpenCode fix: shaheer's PC has OpenCode 2.6.6 (no `run --dir`, Test showed its help text). ClipPilot now reads the flags from `opencode run --help`: 2.x -> `--standalone --archived` (without --standalone a write test DID create a file despite the deny), 1.x -> `--dir`; every tool denied (`*` + names incl. write/execute/subagent); errors show stderr instead of the help text; 2.x error.message read too (free tier said "Free usage limit reached", 429, on the PC's first tests).
