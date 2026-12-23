@@ -1,5 +1,5 @@
 """Download, transcribe, and render vertical clips."""
-import os, subprocess
+import json, os, subprocess
 from pathlib import Path
 import yt_dlp
 from . import ytfetch
@@ -124,6 +124,27 @@ def _model(size):
 
 
 def transcribe(audio: Path, model_size="small", allowed_langs=None, model_by_lang=None, ml_max_seconds=900):
+    """_transcribe, remembered next to the audio: a run that kept its work folder (--keep, or stopped
+    halfway) doesn't listen to the same sound again (10+ minutes for Malayalam)."""
+    saved = audio.with_name(audio.stem + ".words.json")
+    key = [model_size, model_by_lang or {}, ml_max_seconds]
+    try:
+        d = json.loads(saved.read_text(encoding="utf-8"))
+        if d["key"] == key and (not allowed_langs or d["lang"] in allowed_langs):
+            progress("using the transcript of the earlier run", f"{len(d['words'])} words", actor="Whisper")
+            return d["words"], d["lang"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    words, lang = _transcribe(audio, model_size, allowed_langs, model_by_lang, ml_max_seconds)
+    try:
+        saved.write_text(json.dumps({"key": key, "lang": lang, "words": [
+            {**w, "start": float(w["start"]), "end": float(w["end"])} for w in words]}, ensure_ascii=False), encoding="utf-8")
+    except OSError as e:
+        log.warning("could not save the transcript: %s", e)
+    return words, lang
+
+
+def _transcribe(audio: Path, model_size="small", allowed_langs=None, model_by_lang=None, ml_max_seconds=900):
     """Returns (words, language); words are {start, end, word}.
     If allowed_langs is set (e.g. ["en", "ml"]), stops right after language detection when
     the video is in another language, so we don't spend minutes transcribing it.

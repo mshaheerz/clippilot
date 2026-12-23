@@ -82,6 +82,71 @@ TRANSCRIPT ([seconds] text):
 """
 
 
+REVIEW = """You are checking a Short that was cut from a longer story video. Its viewers never saw the video.
+Video title: {title}
+The Short is now {now:.0f} seconds; the limit is {most:.0f} seconds.
+Below is the whole transcript in order. KEPT blocks are in the Short, LEFT OUT blocks are not.
+
+{blocks}
+
+Watch the Short in your head, KEPT blocks only, as a new viewer:
+- does every person who appears make sense (who is it, why are they there, why do they feel that way)?
+- is there a jump where something important happened in a LEFT OUT block: somebody arrives, leaves, dies, vanishes,
+  finds or learns something, and the next KEPT block builds on it?
+- is it shown what became of each main character, and is the big reveal or emotional peak in it?
+Fix every such hole: put the missing scene in, from its first to its last needed sentence. Make room by dropping or
+shortening KEPT scenes the story can do without (mood, repeated set-up, side characters). A clear story line matters
+more than any single nice scene. Keep the opening and the real last scene.
+Answer ONLY with JSON: the COMPLETE corrected list of parts in order (all of them, not only the changed ones), at most
+{most:.0f} seconds together. "holes" = what a new viewer would not have understood, empty if the Short was fine:
+{{"holes":["..."],"parts":[{{"start":0.0,"end":14.2,"need":3,"what":"max 10 words, in English"}}]}}
+"""
+
+
+def blocks(parts, words, dur):
+    """The transcript split into KEPT / LEFT OUT blocks, in the order of the video."""
+    from . import media
+    out, at = [], 0.0
+    spans = []
+    for p in parts:
+        spans += [("LEFT OUT", at, p["start"]), ("KEPT", p["start"], p["end"])]
+        at = p["end"]
+    for name, a, b in spans + [("LEFT OUT", at, float(dur) + 1)]:
+        text = media.transcript_lines([w for w in words or [] if a <= (w["start"] + w["end"]) / 2 < b], every=4.0)
+        if text:
+            out.append(f"=== {name} {a:.1f}-{b:.1f} ===\n{text}")
+    return "\n".join(out)[:120_000]
+
+
+def review(cfg, video, words, parts, speech_end, most):
+    """Read the cut like somebody who never saw the video and fill the holes (two rounds at most).
+    An answer that breaks the rules is ignored: the cut stays as it was."""
+    from . import ai
+    who = ai.ai_name(cfg["llm_model"])
+    for _ in range(2):
+        progress("checking that a new viewer can follow the story", f"{len(parts)} parts, {ai._hms(total(parts))}", actor=who)
+        try:
+            data = ai.parse_json(ai.chat(cfg["llm_model"], REVIEW.format(
+                title=video["title"], now=total(parts), most=most, blocks=blocks(parts, words, video["duration"]))))
+        except Exception as e:  # noqa: BLE001 - a check, the cut already tells the story roughly
+            log.warning("story check failed (%s), keeping the cut", e)
+            return parts
+        holes = [str(h) for h in data.get("holes") or []]
+        if not holes:
+            log.info("story check: a new viewer can follow it")
+            return parts
+        log.info("story check: %s", " | ".join(holes)[:600])
+        got = clean(data.get("parts"), video["duration"])
+        bad = problem(got, speech_end, most)
+        if not bad and got[-1]["end"] < parts[-1]["end"] - 5:
+            bad = "it cut the ending off"
+        if bad:
+            log.info("story check: correction ignored, %s", bad)
+            continue
+        parts = fit(got, most)
+    return parts
+
+
 def clean(raw, dur):
     """The AI's parts -> sorted, inside the video, not overlapping, close ones joined."""
     out = []
@@ -206,6 +271,8 @@ def plan(cfg, video, words, lang, lang_rule):
         log.info("story cut: %s", "added the last scene" if parts else "no room for the last scene")
     if not parts:
         return None
+    if not whole:
+        parts = review(cfg, video, words, parts, speech_end, most)
 
     def num(k):
         try:

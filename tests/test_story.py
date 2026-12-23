@@ -25,6 +25,7 @@ def cut(*parts, **kw):
                        "hook": "h", "title": "The whole story", "description": "d", "virality": 8})
 
 
+OK = json.dumps({"holes": []})   # the "new viewer" check is happy
 GOOD = cut((0, 40, 3), (120, 150, 2), (300, 340, 3), (500, 550, 3))
 
 
@@ -34,7 +35,7 @@ class TestPlan(unittest.TestCase):
             return ai.pick_moments({**CFG, **kw.pop("cfg", {})}, video, "[0.0] hi", 2, lang, words=WORDS, **kw), ch
 
     def test_story_gives_one_clip_with_the_ending(self):
-        clips, ch = self.pick([first(), GOOD])
+        clips, ch = self.pick([first(), GOOD, OK])
         self.assertEqual(len(clips), 1)
         self.assertEqual(clips[0]["parts"], [[0, 40], [120, 150], [300, 340], [500, 550]])
         self.assertEqual((clips[0]["start"], clips[0]["end"], clips[0]["seconds"]), (0, 550, 160))
@@ -55,25 +56,34 @@ class TestPlan(unittest.TestCase):
 
     def test_missing_ending_is_asked_again_then_single_moment(self):
         no_end = cut((0, 40, 3), (120, 150, 3))
-        clips, ch = self.pick([first(), no_end, GOOD])
-        self.assertIn("the ending is missing", ch.call_args[0][1])
+        clips, ch = self.pick([first(), no_end, GOOD, OK])
+        self.assertIn("the ending is missing", ch.call_args_list[2][0][1])
         self.assertEqual(clips[0]["end"], 550)
         clips, _ = self.pick([first(), no_end, "not json {,}", no_end])
         self.assertEqual([c["title"] for c in clips], ["moment"])
 
     def test_scenes_after_the_last_part_must_be_explained(self):
         early = [(0, 40, 3), (120, 150, 2), (430, 475, 3)]   # 475 of 560 s: the outcome comes after it
-        clips, ch = self.pick([first(), cut(*early), GOOD])
-        self.assertIn("[475.0]", ch.call_args[0][1])          # shown what it left out
+        clips, ch = self.pick([first(), cut(*early), GOOD, OK])
+        self.assertIn("[475.0]", ch.call_args_list[2][0][1])  # shown what it left out
         self.assertEqual(clips[0]["end"], 550)
-        clips, ch = self.pick([first(), cut(*early, outro_only=True), cut(*early, outro_only=True)])
-        self.assertEqual((ch.call_count, clips[0]["end"]), (3, 475))   # said twice: really an outro
-        clips, _ = self.pick([first()] + [cut(*early)] * 3)
+        clips, ch = self.pick([first(), cut(*early, outro_only=True), cut(*early, outro_only=True), OK])
+        self.assertEqual((ch.call_count, clips[0]["end"]), (4, 475))   # said twice: really an outro
+        clips, _ = self.pick([first()] + [cut(*early)] * 3 + [OK])
         self.assertEqual(clips[0]["parts"][-1], [529.8, 559.8])        # the last scene is added
+
+    def test_holes_in_the_middle_are_filled(self):
+        fixed = cut((0, 40, 3), (300, 340, 3), (430, 470, 3), (500, 550, 3), holes=["who is the mother?"])
+        clips, ch = self.pick([first(), GOOD, fixed, OK])
+        self.assertEqual(clips[0]["parts"], [[0, 40], [300, 340], [430, 470], [500, 550]])
+        self.assertIn("=== LEFT OUT 340.0-500.0 ===", ch.call_args_list[2][0][1])
+        for broken in (cut((0, 40, 3), holes=["x"]), "no json"):   # a bad correction changes nothing
+            clips, _ = self.pick([first(), GOOD, broken, OK])
+            self.assertEqual(clips[0]["parts"][1], [120, 150])
 
     def test_too_long_drops_the_least_needed_middle(self):
         clips, _ = self.pick([first(), cut((0, 50, 1), (100, 130, 1), (200, 260, 3), (300, 340, 2), (500, 550, 1),
-                                          outro_only=True)])
+                                          outro_only=True), OK])
         self.assertEqual(clips[0]["parts"], [[0, 50], [200, 260], [500, 550]])
 
     def test_story_that_fits_is_used_whole(self):
@@ -113,6 +123,18 @@ class TestTimes(unittest.TestCase):
             self.assertAlmostEqual(dur, clip["seconds"], delta=0.25)
 
 
+class TestTranscriptKept(unittest.TestCase):
+    def test_same_audio_is_heard_once(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, \
+                mock.patch.object(media, "_transcribe", return_value=(WORDS[:3], "ml")) as tr:
+            a = Path(d) / "audio.m4a"
+            self.assertEqual(media.transcribe(a, "base", ["ml"]), (WORDS[:3], "ml"))
+            self.assertEqual(media.transcribe(a, "base", ["ml"]), (WORDS[:3], "ml"))
+            self.assertEqual(tr.call_count, 1)
+            media.transcribe(a, "small", ["ml"])   # another model listens again
+            self.assertEqual(tr.call_count, 2)
+
+
 class TestRun(unittest.TestCase):
     def test_story_is_joined_after_an_earlier_moment_and_only_once(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
@@ -129,7 +151,7 @@ class TestRun(unittest.TestCase):
                     mock.patch.object(cmain.history, "used_videos", return_value=set()), \
                     mock.patch.object(cmain.history, "remember"), \
                     mock.patch.object(cmain, "_listen", return_value=(WORDS, "en", [], [], [], hype)) as ls, \
-                    mock.patch.object(ai, "chat", side_effect=[first(), GOOD]), \
+                    mock.patch.object(ai, "chat", side_effect=[first(), GOOD, OK]), \
                     mock.patch.object(media, "download_video", return_value=Path("full.mp4")), \
                     mock.patch.object(media, "download_section") as sec, \
                     mock.patch.object(story, "build", return_value=Path(d) / "raw1.mp4") as build, \
