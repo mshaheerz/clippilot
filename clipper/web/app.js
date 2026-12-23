@@ -382,7 +382,7 @@ function bindPlayer() {
 /* ---------------------------------------------------------------- create */
 const STYLE_NAMES = { mix: "Mix", illustrated: "Illustrated", motion: "Motion text", whiteboard: "Whiteboard",
   auto: "Auto (AI picks)", lowpoly: "3D Low-Poly", glow: "Flat Glow", sketch: "Sketchbook",
-  map: "3D Map", pixel: "HD-2D Pixel", space: "Glossy Space", stick: "Stick Figures", vault: "Vault Game", director: "Director", story3d: "3D Story" };
+  map: "3D Map", pixel: "HD-2D Pixel", space: "Glossy Space", stick: "Stick Figures", vault: "Vault Game", director: "Director", story3d: "3D Story", toon: "Toon Story" };
 const STYLE_NOTES = { mix: "The AI picks per scene", illustrated: "Flat cartoon scenes: places, people, weather",
   motion: "Big bold words, emoji, counters, colour", whiteboard: "Line drawings drawn by a pencil",
   auto: "The AI picks the style kit that suits the topic", lowpoly: "3D island world, trees, water, a little character, slow camera",
@@ -392,9 +392,10 @@ const STYLE_NOTES = { mix: "The AI picks per scene", illustrated: "Flat cartoon 
   space: "Glossy rim-lit planets, glass orbs, warp jumps between scenes",
   stick: "A stick figure on a white page: points, shrugs, cheers, walks; wobbly hand-drawn lines",
   vault: "A 3D bank vault hides your topic's secret. The dial stops on three numbers the voice never says; viewers comment them",
+  toon: "Cartoon short film with big-headed people, moonlit places, speaking faces and real sound effects: mystery, horror, folk tales",
   story3d: "Any story acted out in one 3D world: people, animals and things that walk, fight, build and change, with a film camera",
   director: "Build a film: reusable illustrated sets, actors, props, camera shots and actions" };
-const KIT_KEYS = ["story3d", "director", "auto", "lowpoly", "glow", "sketch", "map", "pixel", "space", "stick", "vault"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
+const KIT_KEYS = ["toon", "story3d", "director", "auto", "lowpoly", "glow", "sketch", "map", "pixel", "space", "stick", "vault"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
 const KIT_TYPES = ["title", "focus", "list", "compare", "stat", "journey", "outro"];
 const KIT_TYPE_NAMES = { title: "Title / hook", focus: "Focus on a prop", list: "List", compare: "A vs B", stat: "Big number", journey: "Steps / path", outro: "Call to action" };
 /* Vault Game: these scenes are always there, in this order; only the reveals can be added, removed or left out */
@@ -438,7 +439,7 @@ function costNote(f) {
 function lengthNote(f) {
   const auto = f.seconds === "auto", s = auto ? 0 : Number(f.seconds);
   if (f.style === "vault") return auto ? "The AI picks 2 to 8 facts for the vault: about 25 to 60 seconds." : s > 60 ? "Vault Game holds 8 facts at most, about a minute." : "";
-  if (f.style === "story3d") return (auto ? "The story decides: from 20 seconds to 2:45." : s > 120 ? "About 2:45. A YouTube Short ends at 3 minutes." : "") + " Every frame is a 3D picture: drawing takes longer than the video itself.";
+  if (["story3d", "toon"].includes(f.style)) return (auto ? "The story decides: from 20 seconds to 2:45." : s > 120 ? "About 2:45. A YouTube Short ends at 3 minutes." : "") + " Every frame is a 3D picture: drawing takes longer than the video itself.";
   if (f.style === "director") return auto ? "The story decides: from 20 seconds to 2 minutes." : s > 120 ? "Director films are 2 minutes at most." : "";
   const slow = f.style === "lowpoly" && (auto || s > 60) ? " Low-Poly draws slowly: 10 to 20 minutes for each minute of video." : "";
   return (auto ? "The story decides: a quick fact stays short, a big story gets up to 2:45." : s > 120 ? "About 2:45. A YouTube Short ends at 3 minutes." : "") + slow;
@@ -719,7 +720,7 @@ function renderScript() {
   const inp = (val, ph, on, cls = "") => { const e = h("input", { class: "input " + cls, placeholder: ph, "aria-label": ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
   const area = (val, ph, on, rows = 1, cls = "") => { const e = h("textarea", { class: "input area grow " + cls, rows, placeholder: ph, "aria-label": ph, oninput: ev => { on(ev.target.value); fit(e); dirty(); } }); e.value = val || ""; return e; };
   const field = (label, e) => h("label", { class: "c-field" }, h("span", { class: "note", text: label }), e);
-  const kit = !!sc.kit, vault = sc.kit === "vault", story = sc.kit === "story3d", last = sc.scenes.length - 1;
+  const kit = !!sc.kit, vault = sc.kit === "vault", story = ["story3d", "toon"].includes(sc.kit), last = sc.scenes.length - 1;
   const swap = (i, j) => { [sc.scenes[i], sc.scenes[j]] = [sc.scenes[j], sc.scenes[i]]; dirty(); renderScript(); };
   const tool = (text, label, off, on) => h("button", { class: "btn icon", text, "aria-label": label, title: label, disabled: off, onclick: on });
   const scenes = sc.scenes.map((s, i) => {

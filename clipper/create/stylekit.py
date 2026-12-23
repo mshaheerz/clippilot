@@ -52,7 +52,7 @@ KITS = {
 }
 TYPES = ("title", "focus", "list", "compare", "stat", "journey", "outro")
 CAMERAS = ("orbit", "dolly", "pan", "rise", "static")
-FORMATS = ("vault", "director", "story3d")  # own script schemas; never picked by Auto
+FORMATS = ("vault", "director", "story3d", "toon")  # own script schemas; never picked by Auto
 CHOICES = ("auto",) + tuple(KITS) + FORMATS
 GL_KITS = ("lowpoly", "map")  # three.js pages: need WebGL (software SwiftShader without a GPU)
 
@@ -503,8 +503,8 @@ def is_kit_script(s):
 def tidy(s):
     """clean() for whatever this script is: a style kit's scenes or a format of its own."""
     if s.get("kit") in FORMATS:
-        from . import director, story3d, vault
-        return {"director": director, "vault": vault, "story3d": story3d}[s["kit"]].clean(s)
+        from . import director, story3d, toonstory, vault
+        return {"director": director, "vault": vault, "story3d": story3d, "toon": toonstory}[s["kit"]].clean(s)
     return clean(s, s.get("kit"))
 
 

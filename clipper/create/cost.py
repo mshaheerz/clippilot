@@ -16,7 +16,7 @@ PRICE_DATE = "2026-12-23"
 REFERENCE = "claude-sonnet-5.6"      # what a plan's tokens are compared with
 TOKENS_PER_WORD = {"en": 1.4, "ml": 7.0}  # Malayalam script takes several tokens for a word
 META = {"en": 330, "ml": 620}        # title, description, hashtags, search keywords
-SCENE = {"story3d": 130, "vault": 25, "mix": 300, "illustrated": 380, "motion": 170, "whiteboard": 330}  # JSON of one scene without its words
+SCENE = {"story3d": 130, "toon": 135, "vault": 25, "mix": 300, "illustrated": 380, "motion": 170, "whiteboard": 330}  # JSON of one scene without its words
 CAPTION_WORDS = 4
 CHECK = (5000, 120)                  # three frames looked at (about 1,600 tokens each) and the verdict
 VAULT_SECONDS = 60                   # longest vault game
@@ -29,13 +29,15 @@ def tokens(text):
 def _prompts(style, lang):
     """-> (tokens of the script prompt, tokens in and out of the usual extra drawing call)"""
     from ..tagging import CATEGORY_HINT
-    from . import director, script, story3d, stylekit, vault
+    from . import director, script, story3d, stylekit, toonstory, vault
     topic = "x" * 60
     draw = (tokens(stylekit.DRAW_PROMPT) + 80, 700)
     if style == "director":
         return tokens(director.build_prompt({"topic": topic, "lang": lang, "seconds": "auto"})), (0, 0)
     if style == "story3d":
         return tokens(story3d.build_prompt(topic, lang, 0)), (tokens(story3d.MODEL_PROMPT) + 60, 1300)
+    if style == "toon":
+        return tokens(toonstory.build_prompt(topic, lang, 0)), (tokens(story3d.MODEL_PROMPT) + 60, 700)
     if style == "vault":
         return tokens(vault.PROMPT) + tokens(", ".join(stylekit.PROPS)) + tokens(CATEGORY_HINT), draw
     if style in stylekit.CHOICES:

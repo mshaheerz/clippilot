@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .. import tagging
 from ..common import DATA, OUT, WORK, load_config, log, progress
-from . import blender, director, director_quality, moves, render, script, story3d, stylekit, trends, vault, voice
+from . import blender, director, director_quality, moves, render, script, story3d, stylekit, toonstory, trends, vault, voice
 
 CREATE = DATA / "create"
 DRAFT = CREATE / "draft.json"
@@ -56,6 +56,8 @@ def make_script(cfg, job):
         s = vault.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("seconds"), job.get("notes", ""), trends=trend_text)
     elif job.get("style") == "story3d":
         s = story3d.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("seconds"), job.get("notes", ""), trends=trend_text)
+    elif job.get("style") == "toon":
+        s = toonstory.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("seconds"), job.get("notes", ""), trends=trend_text)
     elif job.get("style") in stylekit.CHOICES:  # a style kit (or "auto": the AI picks the kit)
         s = stylekit.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style"),
                            job.get("seconds"), job.get("notes", ""), trends=trend_text)
@@ -84,6 +86,10 @@ def _read_scenes(s, job, v, wd):
         scenes.append({**sc, "start": round(t, 3), "end": round(t + dur, 3), "speech_end": round(secs, 3),
                        "words": [{"t": w["t"], "text": w["text"]} for w in words]})
         if s.get("kit") == "director" and (sc.get("speaker") or any(a["type"] == "talk" for a in sc["actions"])):
+            scenes[-1]["envelope"] = director.motion.envelope(mp3, secs)
+        if s.get("kit") == "toon":  # the drawn mouths follow the voice, and a character speaks in a voice of their own
+            if sc.get("speaker"):
+                mp3 = toonstory.speak_as(mp3, s["cast"][sc["speaker"]]["kind"], v)
             scenes[-1]["envelope"] = director.motion.envelope(mp3, secs)
         files.append((mp3, dur))
         t += dur
@@ -152,6 +158,11 @@ def build(cfg, s, job, wd: Path):
         moves.plan(spec)
     if s.get("kit") == "story3d":
         story3d.plan(spec, s)
+    if s.get("kit") == "toon":  # cuts and camera; then steps, doors, rain and music from the same plan
+        from . import toonsound
+        progress("making the sound", "steps, doors, night air, music", actor="Renderer")
+        toonstory.plan(spec, s)
+        audio = toonsound.mix(spec, audio, wd / "toon_mix.m4a")
     if s.get("kit") == "director":
         spec["world"] = s["world"]
         spec = director.attach_images(spec)
@@ -223,14 +234,14 @@ def render_video(cfg, s, job):
                 took = _blender(cfg, spec, audio, out, wd, tick, engine, args, fps, job)
             if not took:
                 took = render.render(spec, audio, out, tick, engine=engine, args=args, fps=fps,
-                                     crew=render.workers() if kit == "story3d" else 1)
+                                     crew=render.workers() if kit in ("story3d", "toon") else 1)
         else:
             took = render.render(spec, audio, out, tick)
         log.info("created video ready: %s (%.0f s video, rendered in %.0f s)", out, spec["duration"], took)
         gate = None
         if kit:  # quality gate: 3 stills + contact sheet, and an AI look when it can see images
             try:
-                checker = {"director": director, "vault": vault, "story3d": story3d}.get(kit, stylekit)
+                checker = {"director": director, "vault": vault, "story3d": story3d, "toon": toonstory}.get(kit, stylekit)
                 gate = stylekit.stills(out, OUT / "stills", times=checker.check_times(spec) if kit in stylekit.FORMATS else None)
                 gate["check"] = stylekit.check(cfg, gate["stills"], checker.expected(spec))
                 if kit == "director" and job.get("auto_repair", True) and gate["check"] and not gate["check"]["ok"]:
@@ -314,6 +325,8 @@ def run_job(job_file, no_upload=False):
             s = director.clean(raw)
         elif raw.get("kit") == "story3d":
             s = story3d.clean(story3d.build_missing(cfg, raw))
+        elif raw.get("kit") == "toon":
+            s = toonstory.clean(toonstory.build_missing(cfg, raw))
         elif stylekit.is_kit_script(raw):  # a prop name typed in "Edit as JSON" may need drawing too
             s = stylekit.tidy(stylekit.draw_missing(cfg, raw, raw["kit"]))
         else:
