@@ -52,6 +52,7 @@ WEIGHTS = {"weight_heatmap": 1.0, "weight_comments": 0.6, "weight_chat": 0.8,
            "weight_loudness": 0.4, "weight_laughter": 0.5, "weight_scenes": 0.3}
 DEFAULTS = {"clips_per_day": 1, "max_videos_per_run": 6, "upload": True, "auto_upload": True, "privacy": "private",
             "creative_commons_only": True, "skip_promotional": True, "min_quality": 6, "min_clip_score": 7,
+            "keep_stories": True, "story_max_seconds": 170,
             "max_clips_per_channel": 2, "channel_window_days": 7, "discovery_mode": "both",
             "search_topics": [], "exclude_keywords": [], "blocked_channels": [], "allowed_creators": [],
             "languages": ["en"], "llm_model": "claude-code", "llm_fallback": "", "opencode_model": "", **WEIGHTS}
@@ -463,6 +464,7 @@ VALIDATE = {
     "clips_per_day": _as_int(1, 3), "max_videos_per_run": _as_int(1, 20), "upload": _as_bool, "auto_upload": _as_bool,
     "privacy": _as_choice("private", "public"), "languages": _as_langs, "creative_commons_only": _as_bool,
     "skip_promotional": _as_bool, "min_quality": _as_int(0, 10), "min_clip_score": _as_int(0, 10),
+    "keep_stories": _as_bool, "story_max_seconds": _as_int(30, 175),
     "max_clips_per_channel": _as_int(0, 50), "channel_window_days": _as_int(1, 60),
     "discovery_mode": _as_choice("topics", "trending", "both"), "search_topics": _as_words(80, 1),
     "llm_model": _as_model, "llm_fallback": _as_fallback, "opencode_model": _as_opencode_model,

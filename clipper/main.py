@@ -1,7 +1,7 @@
 """Daily run: find -> transcribe -> AI picks moments -> render 9:16 -> upload."""
 import argparse, datetime, json, re, shutil, sys
 from .common import load_config, db, log, OUT, WORK, DATA, now_iso, progress, progress_reset
-from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging, cuts, reframe, thumbpick, ytfetch
+from . import discover, media, ai, platforms, runlock, history, signals, creators, blocklist, linkqueue, audiosig, tagging, cuts, reframe, thumbpick, ytfetch, story
 
 # Load every module of the run now (uploaders included), not hours later when posting: a long
 # run must use one consistent version of the code even if files are updated meanwhile.
@@ -11,12 +11,13 @@ platforms.load_all()
 def build_description(clip, v):
     tags = tagging.description_tags({"moment": clip, "source": v})
     where = creators.LABEL.get(v.get("platform") or "youtube", "")
+    short = "A shortened version of the story: watch the original for all of it.\n" if len(clip.get("parts") or ()) > 1 else ""
     return (f"{clip.get('description', '')}\n\n"
             f"Original {'stream/clip' if v.get('allowlisted') else 'video'}: \"{v['title']}\" by {v['channel']}"
             f"{' on ' + where if where and where != 'YouTube' else ''}\n{v['url']}\n"
             f"Credit: {v['channel']} {v.get('channel_url') or ''}\n"
             f"License: {v['license'] or 'see original'}\n"
-            f"Clip edited with captions and commentary.\n\n{tags}")
+            f"{short}Clip edited with captions and commentary.\n\n{tags}")
 
 
 def run(args):
@@ -170,7 +171,8 @@ def _run(args, con):
                      cuts.describe(prev, ai._hms))
             progress(f"already clipped {len(prev)} time(s): looking for a different moment",
                      "earlier cuts: " + cuts.describe(prev, ai._hms))
-            if (v.get("duration") or 0) <= cfg["clip_max_seconds"] + 5:  # a short clip is used whole
+            if ((v.get("duration") or 0) <= cfg["clip_max_seconds"] + 5  # a short clip is used whole
+                    or story.told(cfg, v, prev)):  # its whole story is already a Short
                 _all_done(v, prev, queued)
                 continue
         wd = WORK / re.sub(r"[^A-Za-z0-9_-]", "_", key)[:60]
@@ -182,13 +184,20 @@ def _run(args, con):
             words, lang, windows, used_sig, notes, hype = _listen(cfg, v, wd)
             moments = ai.pick_moments(cfg, v, media.transcript_lines(words),
                                       max(2, target - len(made)) + min(len(prev), 3), lang,
-                                      windows, used_sig, notes, words, hype["strict"], avoid=prev)
+                                      windows, used_sig, notes, words, hype["strict"], avoid=prev,
+                                      whole=hype.get("whole", True))
             found = len(moments)
-            moments = [m for m in moments if not cuts.overlaps(m["start"], m["end"], prev)]
+            # the whole story is a new clip even when one moment of it was cut before
+            moments = [m for m in moments if m.get("parts") or not cuts.overlaps(m["start"], m["end"], prev)]
             for m in moments:
                 m["signals"] = used_sig or ["transcript only"]
-                m["hype_score"], m["hype_parts"] = signals.moment_score(hype["parts"], m["start"], m["end"],
-                                                                        m.get("score"))
+                if m.get("parts"):
+                    story.snap(m, wd / "audio.m4a", v.get("duration") or m["end"])
+                    m["hype_score"], m["hype_parts"] = signals.moment_score(
+                        story.splice(hype["parts"], m["parts"]), 0, m["seconds"], m.get("score"))
+                else:
+                    m["hype_score"], m["hype_parts"] = signals.moment_score(hype["parts"], m["start"], m["end"],
+                                                                            m.get("score"))
                 log.info("hype score %s for %s-%s (%s)", m["hype_score"], ai._hms(m["start"]), ai._hms(m["end"]),
                          ", ".join(f"{k} {val:g}" for k, val in m["hype_parts"].items()) or "no signals")
             moments.sort(key=lambda m: m.get("hype_score") or 0, reverse=True)
@@ -213,17 +222,25 @@ def _run(args, con):
                 break
             n = len(made) + 1
             try:
-                pad = 0.25
-                raw = media.download_section(v["url"], max(0, m["start"] - pad), m["end"] + pad,
-                                             wd / f"raw{n}.mp4", f"downloading clip {n} of {target}")
+                parts = m.get("parts")  # the whole story: several parts joined into one Short
+                pad = 0 if parts else 0.25
+                seconds = m["seconds"] if parts else m["end"] - m["start"] + 2 * pad
+                if parts:
+                    full = media.download_video(v["url"], wd, f"downloading the video for clip {n} of {target}")
+                    raw = story.build(full, parts, wd / f"raw{n}.mp4")
+                else:
+                    raw = media.download_section(v["url"], max(0, m["start"] - pad), m["end"] + pad,
+                                                 wd / f"raw{n}.mp4", f"downloading clip {n} of {target}")
                 ass = wd / f"subs{n}.ass"
                 # Malayalam: the transcript is an English translation, so no spoken captions
                 cap_words, c0, c1 = (words if lang != "ml" else []), m["start"] - pad, m["end"] + pad
+                if parts:
+                    cap_words, c0, c1 = story.remap(cap_words, parts), 0.0, seconds
                 if lang != "ml":
                     try:  # time the captions on the cut itself: the long transcript can drift ~1 s
                         cw = media.clip_words(raw, cfg.get("whisper_model", "base"), lang)
                         if cw:
-                            cap_words, c0, c1 = cw, 0.0, m["end"] - m["start"] + 2 * pad
+                            cap_words, c0, c1 = cw, 0.0, seconds
                     except Exception as e:  # noqa: BLE001 - fall back to the long transcript
                         log.warning("caption re-timing failed, using the full transcript: %s", e)
                 plan = reframe.plan_for(raw, cfg.get("reframe", "auto"))
@@ -232,7 +249,7 @@ def _run(args, con):
                                 media.caption_layout(plan))
                 out = _free_name(today, n, v["id"])  # a 2nd cut of the same video on the same day
                 media.render_vertical(raw, ass, out, f"rendering clip {n} of {target} (9:16 + captions)",
-                                      m["end"] - m["start"] + 2 * pad, cfg.get("reframe", "auto"), plan)
+                                      seconds, cfg.get("reframe", "auto"), plan)
             except Exception as e:
                 if ytfetch.is_temporary(e):
                     later = e
@@ -247,7 +264,8 @@ def _run(args, con):
             meta = {"file": str(out), "title": m["title"], "description": desc, "source": src, "moment": m}
             try:  # cover: the sharpest, most expressive frame near the clip's hype peak -> <clip>.jpg
                 progress(f"picking the thumbnail of clip {n}")
-                curve = thumbpick.hype_curve(hype.get("parts"), m["start"] - pad, m["end"] + pad)
+                curve = (thumbpick.hype_curve(story.splice(hype.get("parts"), parts), 0, seconds) if parts else
+                         thumbpick.hype_curve(hype.get("parts"), m["start"] - pad, m["end"] + pad))
                 th = thumbpick.make_cover(out, curve)
                 if th:
                     if curve:
@@ -383,7 +401,8 @@ def _scan_long(cfg, v, wd, dur, nwin):
 def _listen(cfg, v, wd):
     """Viewer + sound / picture signals + transcript.
     Returns (words, lang, hype windows, signals used, notes, hype) where hype = {"parts": per-second
-    signals for the 0-100 score, "strict": True when viewer signals exist (clips must hit them)}.
+    signals for the 0-100 score, "strict": True when viewer signals exist (clips must hit them),
+    "whole": True when the transcript covers the full video}.
     Short clips (Twitch/Kick top clips) are used whole; long streams only around the hype."""
     short = (v.get("duration") or 0) <= cfg["clip_max_seconds"] + 5
     windows, used, notes, parts = [], [], [], []
@@ -412,7 +431,8 @@ def _listen(cfg, v, wd):
     # Malayalam is only listened to for ml_max_minutes (slow): with hype windows, listen around
     # them instead of to the start, so peaks late in the video are not missed
     ml_long = bool(windows) and "ml" in (langs or []) and dur > int(cfg.get("ml_max_minutes", 15) * 60)
-    if dur > cfg["max_video_minutes"] * 60 or ml_long:  # long stream: only around the spikes
+    whole = not (dur > cfg["max_video_minutes"] * 60 or ml_long)  # the transcript covers the full video
+    if not whole:  # long stream: only around the spikes
         local = None
         if not windows:
             if v.get("found_by") != "your link" and not v.get("asked"):  # the daily search has others to try
@@ -464,7 +484,7 @@ def _listen(cfg, v, wd):
         log.info("too little speech, skipping")
         raise StopIteration
     strict = any(k in signals.VIEWER for k, _, _ in parts)
-    return words, lang, windows, used, notes, {"parts": parts, "strict": strict}
+    return words, lang, windows, used, notes, {"parts": parts, "strict": strict, "whole": whole}
 
 
 def main():

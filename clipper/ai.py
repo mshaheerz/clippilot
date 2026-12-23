@@ -40,10 +40,10 @@ Also judge the whole video:
   (selling something, prices, dealers, "buy/contact us"), false for real content
 - "content_quality": 1-10, how much scroll-stopping material it has (entertainment, drama, humor
   and reactions count fully; 1 = boring, spammy, low effort, unwatchable audio/video)
-- "reason": max 12 words, in English
+{story_ask}- "reason": max 12 words, in English
 
 {lang_rule}
-Answer ONLY with JSON: {{"source":{{"is_promotional":false,"content_quality":7,"reason":"..."}},"clips":[{{"start":12.3,"end":55.0,"hook":"...","title":"...","description":"...","hashtags":["..."],"tags":["..."],"category":"gaming","hook_strength":8,"virality":8,"reason":"..."}}]}}
+Answer ONLY with JSON: {{"source":{{"is_promotional":false,"content_quality":7,{story_json}"reason":"..."}},"clips":[{{"start":12.3,"end":55.0,"hook":"...","title":"...","description":"...","hashtags":["..."],"tags":["..."],"category":"gaming","hook_strength":8,"virality":8,"reason":"..."}}]}}
 
 TRANSCRIPT:
 {transcript}
@@ -520,7 +520,10 @@ def avoid_text(cuts):
 
 
 def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), notes=(), words=None, strict=True,
-                 avoid=()):
+                 avoid=(), whole=True):
+    """The best moments as clip dicts. whole = the transcript covers the full video: a video that tells
+    one story then gives a single clip with the whole story in "parts" (see story.py)."""
+    from . import story
     # keep the prompt a reasonable size for long videos
     transcript = transcript[:120_000]
     short = video.get("duration", 0) <= cfg["clip_max_seconds"] + 5
@@ -529,9 +532,13 @@ def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), no
         "strongest part (it may be shorter than the usual minimum).\n")
     sig += avoid_text(avoid)
     from .tagging import CATEGORY_HINT
-    prompt = PROMPT.format(title=video["title"], channel=video["channel"], n=n, signals=sig, categories=CATEGORY_HINT,
+    can_tell = story.possible(cfg, video, lang, whole) and not story.told(cfg, video, avoid)
+    lang_rule = LANG_RULES.get(lang, "Write hook, title and description in English.")
+    prompt = PROMPT.format(title=video["title"], channel=video["channel"], n=n, signals=sig,
+                           story_ask=story.ASK if can_tell else "", story_json='"is_story":false,' if can_tell else "",
+                           categories=CATEGORY_HINT,
                            min_s=cfg["clip_min_seconds"], max_s=cfg["clip_max_seconds"],
-                           lang_rule=LANG_RULES.get(lang, "Write hook, title and description in English."),
+                           lang_rule=lang_rule,
                            transcript=transcript)
     who = ai_name(cfg["llm_model"])
     progress("reading the transcript, picking the best moments and writing titles",
@@ -552,6 +559,13 @@ def pick_moments(cfg, video, transcript, n, lang="en", windows=None, used=(), no
         log.info("AI: skip, content quality %s < %s: %s (%s)", quality, min_q, video["title"], why)
         progress(f"skipped: quality {quality}/10 is below {min_q}", why, actor=who)
         return []
+    if can_tell and src.get("is_story") is True:
+        clip = story.plan(cfg, video, words, lang, lang_rule)
+        if clip:
+            log.info("AI: whole story in %d parts, %s: %s", len(clip["parts"]), _hms(clip["seconds"]), clip["title"])
+            return [clip]
+        log.info("AI: could not fit the whole story, using a single moment: %s", video["title"])
+        progress("the whole story didn't fit: using a single moment", video["title"], actor=who)
     min_score = int(cfg.get("min_clip_score", 7) or 0)
     clips = _valid_clips(data, cfg, video, short)
     top = list(windows or [])[:TOP_WINDOWS] if (strict and not short) else []

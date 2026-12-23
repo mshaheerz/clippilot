@@ -51,6 +51,22 @@ def download_section(src, start, end, out: Path, label="downloading the clip"):
     return out
 
 
+def download_video(src, workdir: Path, label="downloading the video"):
+    """The full video (up to 1080p) as one file, for a Short joined from several parts of it."""
+    f = next((p for p in workdir.glob("full.*") if p.suffix in (".mp4", ".mkv", ".webm")), None)
+    if f:
+        return f
+    progress(label, "up to 1080p, all of it", actor="yt-dlp")
+    opts = {**ytfetch.PAUSE, "progress_hooks": [ytdlp_hook(label)], "quiet": True,
+            "format": "bv*[height<=1080]+ba/b[height<=1080]/b", "merge_output_format": "mp4",
+            "outtmpl": str(workdir / "full.%(ext)s")}
+    _download(opts, src)
+    f = next((p for p in workdir.glob("full.*") if p.suffix in (".mp4", ".mkv", ".webm")), None)
+    if not f:
+        raise RuntimeError("the video was not found after the download")
+    return f
+
+
 def download_lowres(src, workdir: Path):
     """The smallest video-only stream (about 144p, a few MB) for counting scene cuts, or None."""
     label = "downloading a tiny 144p copy (scene cuts)"

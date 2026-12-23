@@ -38,6 +38,7 @@ The PC folder `C:\Users\Sunu\Videos\ai-clipper` is the source of truth.
 | YouTube bot check / 429: 1 s between requests, 2 s between yt-dlp calls; needed downloads wait 60 s and 180 s and retry; after 2 refused videos in a row the run stops. A video whose download failed for a temporary reason (refused, 403, network) is not marked as used and a queued link stays queued | retry covered by tests (12-12); not yet seen against a real refusal | ytfetch.py, main.py |
 | Tags, hashtags, category | working | tagging.py |
 | Never reuse a video; max 2 clips/channel per 7 days; blocked channels; ad/promo skip | working | history.py, blocklist.py |
+| Whole stories (`keep_stories`): when the AI says the video tells ONE story, a second AI question picks the scenes with beginning, turning points and ending; cuts move to the nearest quiet spot, the parts are joined into one Short up to `story_max_seconds` (170), one that already fits is used whole; asked again once if the ending is missing or it is too long, else a single moment. Only when the full video was transcribed (20 min, Malayalam 15). An earlier single moment does not block the story; after the story the video counts as used up | new 12-23, tests with real ffmpeg joins | story.py, ai.py `pick_moments`, main.py, tests/test_story.py |
 | Per-video cut history: same link again -> next best moment, skip only when exhausted | working (new 12-10) | cuts.py, table `cuts` |
 | Paste a link: Clip it now / Add to queue (queue runs first in the daily run) | working | linkqueue.py |
 | "Find trending" button (ignores topic settings) | working (new 12-10) | main.py `--trending` |
@@ -91,6 +92,7 @@ max_videos_per_run 6; privacy private; only YouTube enabled; whisper base (ml: s
 ## Known gaps
 - Create panel (12-17): the Video step reads its 6 stills in the browser on each visit and always shows the newest created video (others open from Created videos); Director shot pictures are kept until the page reloads; the Trending now chips show the same India-wide list as before, so Malayalam mode can show Hindi/Kannada/Tamil titles; the new layout has not been tried on a real phone.
 - PC has an AMD iGPU, no NVIDIA: no local AI video generation. Pexels paused new keys; HF inference not free.
+- Whole stories: the AI reads only the transcript, so a silent scene that matters can be left out; Malayalam goes through a rough English translation; background music jumps at the joins. A Short over 60 s with a copyright claim is blocked by YouTube.
 - Malayalam CC pool is small; Malayalam captions off (Whisper unreliable).
 - YouTube uploads stay private until the Google API audit.
 - OpenCode agent (12-20): write-deny checked once only (no file written); Claude/Codex/agy calls still use subprocess.run, so a .cmd shim child could outlive their timeout the same way; not offered as a Director image tool; the Create frame check is skipped for it (image support depends on the chosen model).
@@ -128,6 +130,7 @@ Format: `- DATE [agent and model]: what changed`, new lines on top, e.g. `[Claud
 `[OpenCode, <model>]`, `[Antigravity, <model>]`, or `[shaheer]` for a change made by hand. Write your own real name and
 model; if you can't tell your model, write only the agent. If two agents did the work, name both. Lines without a
 name are from before 2026-12-23, when this rule started.
+- 2026-12-23 [Claude Opus 5.6]: Whole stories: story videos become one Short with the ending instead of one moment (shaheer: the bus stop horror clip broke the story). New clipper/story.py, `media.download_video`, Settings > Keep whole stories. Panel restart needed.
 - 2026-12-23 [Claude Opus 5.6]: Blender render of 3D Story: same brightness and colours as the built-in one (neutral film curve, thinner air, lit grass and windows).
 - 2026-12-23 [Claude Opus 5.6]: 3D Story camera and staging after the first real video: body sizes measured on the body itself, long rows seen at an angle, the lead never tiny or cut off, room made before a body grows, hunters behind their prey, small ones drawn larger beside giants, meteors that cross the sky and hit, climbing on a real tree, buildings farther back, no second campfire in the cave.
 - 2026-12-23 [Claude Opus 5.6]: Create movement (shaheer chose "keep today's engine, add variety"): 23 story actions timed to a spoken word, camera cuts/moves/shake, 8 scene changes, second views for lists/steps/A vs B/numbers, reacting characters in Stick/Low-Poly/Pixel; new create/moves.py, kits/moves.js, tests/test_moves.py. Panel restart needed.

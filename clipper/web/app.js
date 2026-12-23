@@ -814,7 +814,7 @@ async function loadSettings(force) {
 async function ensureSettings() { if (!S.settings) await loadSettings(true); return S.settings; }
 
 const SRC_KEYS = ["discovery_mode", "languages", "search_topics", "exclude_keywords", "allowed_creators", ...WEIGHT_ROWS.map(r => r[0])];
-const SET_KEYS = ["clips_per_day", "max_videos_per_run", "upload", "auto_upload", "privacy", "skip_promotional", "min_quality", "min_clip_score",
+const SET_KEYS = ["clips_per_day", "max_videos_per_run", "upload", "auto_upload", "privacy", "skip_promotional", "min_quality", "min_clip_score", "keep_stories", "story_max_seconds",
   "max_clips_per_channel", "channel_window_days", "creative_commons_only", "llm_model", "llm_fallback", "opencode_model"];
 function draftFrom(st, which) {
   const c = JSON.parse(JSON.stringify(st.config));
@@ -982,6 +982,8 @@ function renderSettings() {
   toggle($("#skipAds"), d.skip_promotional, v => { d.skip_promotional = v; re(); });
   rng($("#minQ"), $("#minQv"), d, "min_quality");
   rng($("#minC"), $("#minCv"), d, "min_clip_score");
+  toggle($("#storyOn"), d.keep_stories !== false, v => { d.keep_stories = v; re(); });
+  num($("#storySec"), d, "story_max_seconds");
   num($("#chanMax"), d, "max_clips_per_channel");
   num($("#chanDays"), d, "channel_window_days");
   toggle($("#ccOn"), d.creative_commons_only, run(async v => {

@@ -17,6 +17,9 @@ edit `config.yaml` with any text editor. Comments (`# ...`) are fine to keep.
 | ● `skip_promotional` | true | Skip ads / product promotions: sales words + phone/WhatsApp in the description, ad words in the title, and Claude's check. |
 | ● `min_quality` | 6 | Claude rates each video 1-10 (from its title/description, then from the transcript); lower ones are skipped. 0 = off. |
 | ● `min_clip_score` | 7 | Clips Claude scores below this (1-10) are dropped. 0 = off. |
+| ● `keep_stories` | true | A video that tells one story (cartoon story, horror tale, short film) becomes one Short with the beginning, the middle and the ending, joined from several parts, instead of one cut-out moment. The AI decides if it is a story; other videos work as before. If the story can't be fitted, a single moment is used. |
+| ● `story_max_seconds` | 170 | The longest such a Short may be (30-175; YouTube allows 3 minutes). YouTube blocks a Short over 60 seconds worldwide while it has a copyright claim: use 59 to stay under that. |
+| `story_max_minutes` | 20 | Longer videos are never told whole (Malayalam: also not over `ml_max_minutes`). |
 | ● `max_clips_per_channel` | 2 | At most this many clips from one channel within `channel_window_days` (counted from the database and the clips in `output/`). Also: at most one video per channel per run. 0 = no limit. Replaces the old `channel_cooldown_days`; if only that old key is set, it is used as the window. |
 | `channel_window_days` | 7 | The window for `max_clips_per_channel`. |
 | `widen_search` | true | When fewer usable videos are found than needed, search a second time, wider: your topics over the last year plus everyday queries in your languages (e.g. Malayalam comedy, vlogs, interviews), still Creative Commons only. Use your own list instead with `extra_queries: [...]`. `--discover-only` lists why every candidate was skipped. |
