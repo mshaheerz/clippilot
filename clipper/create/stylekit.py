@@ -6,7 +6,8 @@ fills a small spec; this module checks and clamps it, and falls back to safe val
   {"kit": "lowpoly"|"glow"|"sketch"|"map"|"pixel"|"space"|"stick", "palette": "...", "title", "description", "hashtags", "tags", "category",
    "scenes": [{"type": "title"|"focus"|"list"|"compare"|"stat"|"journey"|"outro", "caption": "headline",
                "narration": "what the voice says", "prop": "drop", "items": [{"text", "prop"}],
-               "stat": {"value": 35, "prefix": "", "suffix": " g", "label": "..."}, "camera": "orbit"}],
+               "stat": {"value": 35, "prefix": "", "suffix": " g", "label": "..."}, "camera": "orbit",
+               "move": "hit", "with": "rock", "cue": "crashed", "feel": "scared"}],   (movement: see moves.py)
    "custom_props": {"x_snake_boat": {"parts": [SVG paths], "solids": [simple 3D shapes]}}}
 A prop the library does not have is drawn by the AI for that video (draw_missing): plain shape data that is
 checked number by number here and only ever drawn, never run as code.
@@ -19,7 +20,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import length
+from . import length, moves
 
 KITS_DIR = Path(__file__).resolve().parent / "kits"
 KITS = {
@@ -208,6 +209,8 @@ def missing(data):
         if not isinstance(sc, dict):
             continue
         use = [(sc.get("prop"), sc.get("caption") or sc.get("narration"))]
+        if sc.get("move") in moves.DUO:
+            use.append((sc.get("with"), sc.get("narration")))
         use += [(i.get("prop"), i.get("text")) for i in (sc.get("items") if isinstance(sc.get("items"), list) else [])
                 if isinstance(i, dict)]
         for name, where in use:
@@ -311,6 +314,7 @@ anyone knows: never a surface, a texture, an inside view or a part of a building
 bamboo ceiling take the library's bamboo). The opening scene shows the story's main subject itself. At most {max_custom} such names per video, only for things
 the story is really about; no real people, brands or logos. Always in English, whatever the narration language.
 "caption" is the on-screen headline, max 6 words; put *stars* around the ONE key word, e.g. "Why is the *ocean* salty?".
+{move_rule}
 {camera_rule}
 Answer ONLY with JSON:
 {{{trend_fields}{kit_field}"palette": "{palette_hint}",
@@ -321,8 +325,8 @@ Answer ONLY with JSON:
   "tags": ["...", "..."],       (8-12 YouTube search keywords people really type)
   "category": "{categories}",
   "scenes": [{{"type": "title", "caption": "...", "narration": "...", "prop": "...",
-               "items": [{{"text": "...", "prop": "..."}}], "stat": {{...}}, "camera": "..."}}]}}
-(items only for list/compare/journey, stat only for stat). The narration must read naturally out loud
+               "items": [{{"text": "...", "prop": "..."}}], "stat": {{...}}, "move": "...", "with": "...", "cue": "...", "feel": "...", "camera": "..."}}]}}
+(items only for list/compare/journey, stat only for stat, move/with/cue only for title/focus). The narration must read naturally out loud
 (numbers as words a voice can read).
 """
 LANGS = {"ml": "Malayalam (Malayalam script; everyday spoken Malayalam, common English words may stay English; write the "
@@ -347,7 +351,7 @@ def build_prompt(topic, lang, kit, seconds, notes="", trends_prompt=None, trend_
     extra = f"EXTRA WISHES from the creator: {notes.strip()}\n" if notes and notes.strip() else ""
     return PROMPT.format(topic=trends_prompt or topic, lang=LANGS.get(lang, LANGS["en"]), length=length.rule(seconds, lang, 6),
                          kit_rule=kit_rule, extra=extra, props=", ".join(PROPS), max_custom=MAX_CUSTOM,
-                         camera_rule=camera_rule, kit_field=kit_field, trend_fields=trend_fields, palette_hint=pal, categories=CATEGORY_HINT)
+                         move_rule=moves.rule(), camera_rule=camera_rule, kit_field=kit_field, trend_fields=trend_fields, palette_hint=pal, categories=CATEGORY_HINT)
 
 
 def write(cfg, topic, lang="en", kit="auto", seconds=0, notes="", trends=None):
@@ -450,6 +454,9 @@ def clean_scene(sc, i, n, kit, custom=()):
             out["type"] = "focus"
     if kit == "lowpoly" and sc.get("camera") in CAMERAS:
         out["camera"] = sc["camera"]
+    if out["type"] in moves.STAGE:  # the scenes built around a picture act out the story
+        second = prop(sc["with"], "", custom) if sc.get("with") else None
+        out.update(moves.clean(sc, second))
     if typ == "outro" and sc.get("cta"):
         out["cta"] = str(sc["cta"]).strip()[:30]
     return out
@@ -474,7 +481,7 @@ def clean(data, kit="auto"):
     search = [str(t).strip()[:60] for t in (data.get("tags") or []) if str(t).strip()][:15]
     if search:
         keep["tags"] = search
-    used = {p for s in scenes for p in [s["prop"], *(i["prop"] for i in s.get("items", []))]}
+    used = {p for s in scenes for p in [s["prop"], s.get("with"), *(i["prop"] for i in s.get("items", []))]}
     if used & set(custom):
         keep["custom_props"] = {k: v for k, v in custom.items() if k in used}
     title = str(data.get("title") or scenes[0]["caption"].replace("*", "") or "Short").strip()[:100]

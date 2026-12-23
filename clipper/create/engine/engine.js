@@ -442,17 +442,25 @@ function progressBar(t) { if (!S.progress_bar) return; x.fillStyle = "rgba(255,2
 function drawScene(i, t) {
   const sc = S.scenes[i], lt = t - sc.start, dur = sc.end - sc.start;
   x.save();
+  if (sc.shots) MV.far(x, MV.cam(sc, lt, dur, sc.style === "illustrated"), sc.style === "illustrated" ? .9 : .5);  /* the camera planned by moves.py */
   if (sc.style === "motion") drawMotion(sc, lt, dur, i);
   else if (sc.style === "whiteboard") drawBoard(sc, lt, dur);
   else drawIllustrated(sc, lt, dur, i);
   x.restore();
   titleCard(sc, lt, i); subtitles(sc, lt);
 }
+let before = null, beforeOf = -1;  /* the last frame of the scene before, for the transitions of moves.js */
 function drawFrame(t) {
   x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
   let i = S.scenes.findIndex(s => t >= s.start && t < s.end); if (i < 0) i = t < 0 ? 0 : S.scenes.length - 1;
-  const sc = S.scenes[i], fade = .4;
-  if (i > 0 && t - sc.start < fade) { drawScene(i - 1, Math.min(t, S.scenes[i - 1].end - .001)); x.save(); x.globalAlpha = ease((t - sc.start) / fade); drawScene(i, t); x.restore(); }
+  const sc = S.scenes[i], fade = .4, own = !sc.trans || sc.trans === "own", len = own || !i ? 0 : MV.length(sc.trans);
+  if (len && t - sc.start < len) {
+    if (beforeOf !== i) {
+      if (!before) { before = document.createElement("canvas"); before.width = W; before.height = H; }
+      drawScene(i - 1, sc.start - .001); before.getContext("2d").drawImage(cv, 0, 0); beforeOf = i; x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
+    }
+    drawScene(i, t); MV.transition(x, cv, before, sc.trans, (t - sc.start) / len, i % 2 ? 1 : -1, col((S.theme || {}).accent, "#ffd76a"));
+  } else if (own && i > 0 && t - sc.start < fade) { drawScene(i - 1, Math.min(t, S.scenes[i - 1].end - .001)); x.save(); x.globalAlpha = ease((t - sc.start) / fade); drawScene(i, t); x.restore(); }
   else drawScene(i, t);
   footer(sc); progressBar(t);
   const out = S.duration - t; if (out < .5) { x.fillStyle = `rgba(0,0,0,${clamp(1 - out / .5)})`; x.fillRect(0, 0, W, H); }
@@ -467,7 +475,7 @@ function groups(ws) {
 }
 
 window.loadSpec = async spec => {
-  S = spec; S.scenes.forEach(sc => { sc.words = sc.words || []; sc._groups = groups(sc.words); });
+  S = spec; beforeOf = -1; S.scenes.forEach(sc => { sc.words = sc.words || []; sc._groups = groups(sc.words); });
   try { await Promise.all([document.fonts.load(font(60)), document.fonts.load(font(60, "900")), document.fonts.load(`60px ${EMOJI}`)]); } catch (e) { }
   S.scenes.filter(sc => sc.style === "whiteboard").forEach(prepBoard);
   return { scenes: S.scenes.length, duration: S.duration };

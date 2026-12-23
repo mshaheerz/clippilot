@@ -156,21 +156,39 @@ function headline(x, sc, lt) {
 const CAP = { family: HEAD, weight: "900", px: 80, minPx: 54, maxW: 920, fill: "#ffffff", active: null, stroke: "rgba(2,4,20,.85)", strokeW: 14, upper: true, activeScale: 1.08, futureAlpha: .45 };
 
 /* ------------------------------------------------------------------ scene types */
+const actor = (x, prop, U) => orb(x, 0, 0, U * .5, prop, P.a, 1);
+const actOut = (x, sc, lt, dur, t, cy, U) => MV.stage(x, sc, lt, dur, t, W / 2, cy, U, (x, prop, u, k, p) => orb(x, 0, 0, u * .5, prop, p.p ? P.b : P.a, 1), { ink: "#dfe8ff", hot: P.c });
+const stopsOf = n => Array.from({ length: n }, (_, j) => [j % 2 ? 760 : 320, 640 + j * (560 / (n - 1))]);
+const camOf = (sc, lt) => sceneCamera(sc, lt, sc.type === "journey" ? stopsOf(Math.max(2, Math.min(4, sc.items.length))).map(([a, y]) => [a < W / 2 ? 500 : 580, y]) : sc.type === "compare" ? [[290, 930], [790, 930]] : null, sc.type === "compare" ? 1.4 : 1.28);
+let CAMNOW = null;
+const near = y => CAMNOW ? MV.room(CAMNOW, y) : 1;
+function soloLabel(x, text, cx, k, j) {
+  const c = [P.a, P.b, P.c, P.a][j], fit = fitText(x, text, 780, 2, 74, 44, HEAD, "900"), h = fit.lines.length * fit.px * 1.14 + 50; setFont(x, fit.px, HEAD, "900");
+  const w = Math.max(...fit.lines.map(l => x.measureText(l).width)) + 100, s = lerp(.6, 1, outBack(k));
+  x.save(); x.translate(cx, 1225); x.scale(s, s); glass(x, -w / 2, -h / 2, w, h, 40, c); setFont(x, fit.px, HEAD, "900"); x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle";
+  fit.lines.forEach((l, li) => x.fillText(l, 0, (li - (fit.lines.length - 1) / 2) * fit.px * 1.14 + 4)); x.restore();
+  glossText(x, String(j + 1), 150, 640, 130, c);
+}
 const DRAW = {
   title(x, sc, lt, dur, t, i) {
     const cy = 900, r = 320;
+    if (sc.act) {  /* the planet waits behind, the props play in front */
+      planet(x, W / 2 + (sc.flip ? -1 : 1) * 270, 760, r * .56 * lerp(.9, 1, outCubic(lt / 1.2)), i, t, { ring: true });
+      actOut(x, sc, lt, dur, t, cy + 20, 380); return;
+    }
     planet(x, W / 2, cy, r * lerp(.9, 1, outCubic(lt / 1.2)), i, t, { ring: true });
     const a = t * .7, ox = Math.cos(a) * 420, oy = Math.sin(a) * 110, front = Math.sin(a) > 0;
     orb(x, W / 2 + ox, cy + 60 + oy, 120 * (front ? 1 : .8), sc.prop, P.a, outBack(lt / .7));
   },
   focus(x, sc, lt, dur, t, i) {
-    planet(x, 160, 1560, 560, i + 1, t, { la: -1.2, spin: .5 });
+    planet(x, sc.flip ? W - 160 : 160, 1560, 560, i + 1, t, { la: -1.2, spin: .5 });
     const cy = 840 + Math.sin(t * 1.2) * 14;
     for (let q = 0; q < 2; q++) { x.save(); x.translate(W / 2, cy); x.rotate(t * (q ? -.4 : .3)); x.strokeStyle = rgba(q ? P.b : P.a, .55); x.lineWidth = 3; x.setLineDash([4, 16]); x.beginPath(); x.ellipse(0, 0, 300 + q * 60, 300 + q * 60, 0, 0, Math.PI * 2 * outCubic(lt / 1)); x.stroke(); x.restore(); }
-    orb(x, W / 2, cy, 210, sc.prop, P.a, outBack(lt / .7));
+    if (sc.act) actOut(x, sc, lt, dur, t, cy, 420); else orb(x, W / 2, cy, 210, sc.prop, P.a, outBack(lt / .7));
   },
   list(x, sc, lt, dur, t, i) {
     planet(x, 990, 1330, 210, i, t, { ring: true, la: -2.6 });
+    if (sc.view === "solo") { soloList(x, sc, lt, 860, 420, actor, soloLabel); return; }
     const items = sc.items.slice(0, 4), n = Math.max(1, items.length), gap = 30, top = 640, total = 660, ch = Math.min(180, (total - gap * (n - 1)) / n);
     const y0 = top + (total - (ch * n + gap * (n - 1))) / 2;
     items.forEach((it, j) => {
@@ -208,7 +226,7 @@ const DRAW = {
     if (vk > 0) { x.save(); x.translate(W / 2, 880); x.scale(vk, vk); glossText(x, "VS", 0, 0, 96, P.c); x.restore(); }
   },
   stat(x, sc, lt, dur, t, i) {
-    const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.4), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
+    const st = sc.stat || {}, v = Number(st.value) || 0, k = statCount(sc, lt, Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.4)), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
     const cy = 900, r = 260;
     planet(x, W / 2, cy, r, i, t, { la: -2.0 });
     x.save(); x.lineCap = "round"; x.globalCompositeOperation = "lighter";
@@ -217,7 +235,7 @@ const DRAW = {
     const ang = -Math.PI / 2 + Math.PI * 2 * clamp(k); x.fillStyle = "#fff"; x.beginPath(); x.arc(W / 2 + Math.cos(ang) * (r + 70), cy + Math.sin(ang) * (r + 70), 14, 0, Math.PI * 2); x.fill();
     x.restore();
     const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`;
-    const fit = fitText(x, txt, 2 * r - 40, 1, 200, 70, HEAD, "900"), pk = outBack((lt - .1) / .5);
+    const fit = fitText(x, txt, 2 * r - 40, 1, 200, 70, HEAD, "900"), pk = statSize(sc, lt, outBack((lt - .1) / .5));
     x.save(); x.translate(W / 2, cy); x.scale(pk, pk); x.fillStyle = "rgba(2,4,20,.35)"; x.beginPath(); x.ellipse(0, 0, fit.px * 2, fit.px * .7, 0, 0, Math.PI * 2); x.fill(); glossText(x, txt, 0, 0, fit.px, P.c); x.restore();
     if (st.label) {
       const lk = outCubic((lt - .9) / .5), lf = fitText(x, st.label, 820, 2, 52, 34, BODY, "bold");
@@ -229,7 +247,7 @@ const DRAW = {
   },
   journey(x, sc, lt, dur, t, i) {
     const items = sc.items.slice(0, 4), n = Math.max(2, items.length);
-    const pts = Array.from({ length: n }, (_, j) => [j % 2 ? 760 : 320, 640 + j * (560 / (n - 1))]);
+    const pts = stopsOf(n);
     let d = `M${pts[0][0]} ${pts[0][1]}`;
     for (let j = 1; j < n; j++) { const [ax, ay] = pts[j - 1], [bx, by] = pts[j]; d += ` C${ax + (bx - ax) * .1} ${(ay + by) / 2 + 40} ${bx - (bx - ax) * .1} ${(ay + by) / 2 - 40} ${bx} ${by}`; }
     const info = pathInfo(d), times = sc._times;
@@ -240,11 +258,11 @@ const DRAW = {
     x.setLineDash([info.len * prog + .01, info.len + 10]); x.strokeStyle = P.c; x.shadowColor = P.c; x.shadowBlur = 24; x.lineWidth = 8; x.stroke(info.p2d); x.restore();
     items.forEach((it, j) => {
       const at = times[j] ?? j, k = outBack((lt - at) / .5), [px, py] = pts[j], on = k > 0;
-      x.save(); x.globalAlpha *= on ? 1 : .45; planet(x, px, py, 78, i + j, t, { la: -2.2 }); x.restore();
+      x.save(); x.globalAlpha *= (on ? 1 : .45) * near(py); planet(x, px, py, 78, i + j, t, { la: -2.2 }); x.restore();
       if (on) {
-        orb(x, px + (j % 2 ? -72 : 72), py - 56, 46, it.prop || sc.prop, [P.a, P.b, P.c, P.a][j], clamp(k, 0, 1.2));
+        x.save(); x.globalAlpha *= near(py); orb(x, px + (j % 2 ? -72 : 72), py - 56, 46, it.prop || sc.prop, [P.a, P.b, P.c, P.a][j], clamp(k, 0, 1.2)); x.restore();
         const right = px < W / 2, tx = right ? px + 120 : px - 120, fit = fitText(x, it.text, 380, 2, 50, 32, BODY, "bold");
-        x.save(); x.globalAlpha *= clamp(k); setFont(x, fit.px, BODY, "bold"); x.fillStyle = "#fff"; x.textAlign = right ? "left" : "right"; x.textBaseline = "middle"; x.shadowColor = "rgba(0,0,0,.8)"; x.shadowBlur = 12;
+        x.save(); x.globalAlpha *= clamp(k) * near(py); setFont(x, fit.px, BODY, "bold"); x.fillStyle = "#fff"; x.textAlign = right ? "left" : "right"; x.textBaseline = "middle"; x.shadowColor = "rgba(0,0,0,.8)"; x.shadowBlur = 12;
         fit.lines.forEach((l, li) => x.fillText(l, tx, py + 20 + (li - (fit.lines.length - 1) / 2) * fit.px * 1.12)); x.restore();
       }
     });
@@ -272,6 +290,7 @@ const DRAW = {
 
 /* ------------------------------------------------------------------ frame */
 setupKit({
+  accent: () => P.b,
   load(spec) {
     P = SP_PALETTES[spec.palette] || SP_PALETTES.deep;
     const seed = hash(spec.title || "space"), R = rnd(seed);
@@ -282,8 +301,8 @@ setupKit({
   },
   draw(x, t) {
     const { i, sc, lt } = sceneAt(t), dur = sc.end - sc.start, l = lt + (i === 0 ? HOOK_PREROLL : 0);
-    const zoom = 1 + .05 * ease(clamp(l / dur)), warp = i > 0 && lt < .45 ? 1 - lt / .45 : 0;
-    backdrop(x, t, i, zoom);
+    const c = CAMNOW = camOf(sc, lt), zoom = c ? 1 : 1 + .05 * ease(clamp(l / dur)), warp = i > 0 && lt < .45 && ownChange(i) ? 1 - lt / .45 : 0;
+    x.save(); if (c) MV.far(x, c, .35); backdrop(x, t, i, zoom); x.restore();
     if (warp > 0) {  /* warp jump: stars stretch toward the centre */
       const R = rnd(i * 77);
       x.save(); x.globalCompositeOperation = "lighter"; x.lineCap = "round";
@@ -293,6 +312,7 @@ setupKit({
     const io = inOut(lt, dur, .45, .3);
     x.save(); x.globalAlpha = io.o * (warp > 0 ? 1 - warp * .9 : 1);
     x.translate(W / 2, H / 2); x.scale(zoom * (1 + warp * .25), zoom * (1 + warp * .25)); x.translate(-W / 2, -H / 2);
+    if (c) MV.apply(x, c);
     (DRAW[sc.type] || DRAW.focus)(x, sc, l, dur, t, i);
     x.restore();
     x.save(); x.globalAlpha = io.o; headline(x, sc, l); x.restore();

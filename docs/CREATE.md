@@ -129,6 +129,17 @@ a headline (one `*key*` word is highlighted), the narration, a **prop** from the
 coconut, phone, trophy…, about 450 word aliases; about 110 of them have a real 3D model in Low-Poly, `lowpoly/models.js`) and, for lists / A vs B / steps / numbers, its items or number. ClipPilot checks it and
 replaces anything odd with safe defaults. List items and steps appear when the voice says them.
 
+**Movement that follows the story.** For every picture scene the AI also picks what *happens*: one of 17 actions for
+one picture (drop, grow, fall, fly, run, burst, multiply, vanish, shake…) or 6 for two pictures (one hits, chases,
+throws, meets, circles or turns into the other), and the word of the narration at which it strikes. The little character
+(Low-Poly, Pixel, Stick) runs in, watches and reacts: cheers, jumps, hides, hangs its head. ClipPilot adds the camera:
+a cut about every 2.5 seconds between phrases (wide, middle, close-up, tilted, low, high; pushing in, pulling back,
+gliding, rolling), a shake when something hits, and 8 ways to change scenes besides the look's own. Lists, steps, A vs B
+and numbers each have two ways to be shown, used in turn. Neighbouring scenes never repeat an action, a camera move or a
+change of scene, and the same script always gives the same video. The Classic looks get the camera and the scene changes.
+To change it by hand: **Edit as JSON**, `"move"`, `"with"` (second picture), `"cue"` (the word) and `"feel"`; all names
+are in `clipper/create/moves.py`.
+
 **Pictures the library does not have.** When the story needs something else (a pangolin, a snake boat), Claude draws
 it: one more AI call per video, up to 6 pictures, in the same style and colours as the library. The drawing is
 plain data (shapes and colours), checked number by number, never run as code; if it does not work out, the closest

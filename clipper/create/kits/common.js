@@ -37,7 +37,10 @@ function sceneAt(t) {
   return { i, sc: s, lt: t - s.start, dur: s.end - s.start, speak: s.speech_end || (s.end - s.start) };
 }
 /* a 0..1 "in" factor at the start of a scene and an "out" factor at its end */
-function inOut(lt, dur, inT = .45, outT = .28) { return { a: outCubic(lt / inT), o: 1 - inCubic((lt - (dur - outT)) / outT) }; }
+let HOLD = false;  /* the next scene arrives with a transition of moves.js: stay on screen until then */
+function inOut(lt, dur, inT = .45, outT = .28) { return { a: outCubic(lt / inT), o: HOLD ? 1 : 1 - inCubic((lt - (dur - outT)) / outT) }; }
+/* does scene i arrive with the kit's own change of scene (glide, warp, page slide ...)? */
+const ownChange = i => !S.scenes[i]?.trans || S.scenes[i].trans === "own";
 
 /* When each list item should appear: find the item's main word in the narration, else spread evenly. */
 function itemTimes(sc) {
@@ -183,20 +186,63 @@ function pathInfo(d, step = 2.5) {
   return info;
 }
 
+/* ------------------------------------------------------------------ movement (planned by moves.py, see moves.js) */
+/* The camera of a scene. pts: where its items stand, for the views that go from item to item; null = no plan, no camera */
+function sceneCamera(sc, lt, pts = null, zoom = 1.3) {
+  if (!sc.shots || typeof MV === "undefined") return null;
+  const dur = sc.end - sc.start;
+  if (pts && (sc.view === "follow" || sc.view === "turns")) return MV.follow(sc, lt, dur, pts, zoom);
+  const c = MV.cam(sc, lt, dur, ["title", "focus", "outro"].includes(sc.type));
+  if (sc.view === "slam" && lt > .3 && lt < .9) { const a = lt - .3, e = Math.exp(-7 * a); c.x += Math.sin(a * 71) * 24 * e; c.y += Math.cos(a * 83) * 28 * e; }
+  return c;
+}
+/* a list told one item at a time: the prop fills the stage, its words stand below. draw as in MV.stage, label(x, text, cx, k, j) */
+function soloList(x, sc, lt, cy, U, draw, label) {
+  MV.solo(sc, lt).forEach(p => {
+    const it = sc.items[p.j];
+    x.save(); x.globalAlpha *= p.o; x.translate(W / 2 + p.x, cy + p.y); x.rotate(p.r); x.scale(p.s, p.s); draw(x, it.prop || sc.prop, U, clamp(p.age / .5), p); x.restore();
+    x.save(); x.globalAlpha *= p.o; label(x, it.text, W / 2 + p.x * .6, clamp(p.age / .35), p.j); x.restore();
+  });
+}
+/* what a little character does: before the action strikes it waits (or walks in), after it reacts as the scene "feels" */
+const REACT = { happy: "cheer", proud: "cheer", sad: "sad", scared: "scared", angry: "angry", surprised: "surprised", thinking: "think" };
+function reaction(sc, lt) {
+  const h = (sc.hit ?? 1) + (sc._pre || 0), n = hash(sc.caption || sc.narration || "");
+  if (lt < h) return { pose: sc.feel === "scared" ? "scared" : ["point", "think", "idle", "point"][n % 4], age: lt, after: false };
+  return { pose: REACT[sc.feel] || (["fall", "hit", "burst", "vanish", "drop"].includes(sc.act) ? "surprised" : ["cheer", "surprised", "shrug", "point"][n % 4]), age: lt - h, after: true };
+}
+const walksIn = sc => !sc._pre && hash(sc.narration || "") % 2 === 0;
+/* the number of a "stat": how far it has counted, and its size. View "slam": it lands at once, big, instead of counting */
+const statCount = (sc, lt, k) => sc.view === "slam" ? 1 : k;
+const statSize = (sc, lt, k) => sc.view !== "slam" ? k : lt < .32 ? lerp(3.4, 1, inCubic(lt / .32)) : 1 + .1 * MV.wob(lt - .32, 18, 7);
+
 /* ------------------------------------------------------------------ frame loop */
 let OUT = null, OX = null;
 function setupKit(kit) {
   OUT = document.getElementById("c"); OX = OUT.getContext("2d");
   window.loadSpec = async spec => {
-    S = spec; registerCustom(spec);
+    S = spec; beforeOf = -1; registerCustom(spec);
     S.scenes.forEach(sc => { sc.words = sc.words || []; sc.items = sc.items || []; sc._groups = captionGroups(sc.words); sc._times = itemTimes(sc); });
+    if (S.scenes[0]) S.scenes[0]._pre = kit.preroll ?? HOOK_PREROLL;
     try { await document.fonts.ready; } catch (e) { /* no fonts api */ }
     if (kit.load) await kit.load(spec);
     return { scenes: S.scenes.length, duration: S.duration };
   };
+  let before = null, beforeOf = -1;  /* the last frame of the scene before, for the transitions */
+  const paint = (x, t) => {
+    const i = sceneAt(t).i;
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = "source-over"; x.filter = "none";
+    HOLD = i + 1 < S.scenes.length && !ownChange(i + 1);
+    kit.draw(x, t);
+  };
   const frame = t => {
-    OX.setTransform(1, 0, 0, 1, 0, 0); OX.globalAlpha = 1; OX.globalCompositeOperation = "source-over"; OX.filter = "none";
-    kit.draw(OX, t);
+    const { i, sc, lt } = sceneAt(t), len = i > 0 && typeof MV !== "undefined" ? MV.length(sc.trans) : 0;
+    if (len && lt < len && beforeOf !== i) {
+      if (!before) { before = document.createElement("canvas"); before.width = W; before.height = H; }
+      paint(before.getContext("2d"), sc.start - .001); beforeOf = i;
+    }
+    paint(OX, t);
+    if (len && lt < len) MV.transition(OX, OUT, before, sc.trans, lt / len, i % 2 ? 1 : -1, kit.accent ? kit.accent() : "#ffd84a");
     OX.setTransform(1, 0, 0, 1, 0, 0); OX.globalAlpha = 1;
     const out = S.duration - t;
     if (out < .45 && (!S.shot_mode || S.last_shot)) { OX.fillStyle = `rgba(0,0,0,${clamp(1 - out / .45)})`; OX.fillRect(0, 0, W, H); }

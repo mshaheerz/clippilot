@@ -158,8 +158,22 @@ const CAP = { family: UI, weight: "bold", px: 74, minPx: 52, maxW: 860, fill: "#
 /* ------------------------------------------------------------------ scenes (low-res stage drawing) */
 const camX = i => 200 + i * 300;  /* world x each scene looks at (screen centre) */
 function bloom(cx, cy, r, c, a) { return { cx, cy, r, c, a }; }
+const ON_ALTAR = ["float", "grow", "shrink", "beat", "spin", "swing", "shake", "vanish", "burst", "multiply", "become", "orbit"];
+const actor = size => (x, prop) => { const s = sprite(prop, size); x.imageSmoothingEnabled = false; x.drawImage(s, -s.width / 2, -s.height / 2); };
+/* the props act on (or beside) the stone altar while the little hero watches and reacts */
+function playScene(x, sc, lt, t, glows, size) {
+  const dur = sc.end - sc.start, dir = sc.flip ? -1 : 1, X = v => dir > 0 ? v : LW - v, up = ON_ALTAR.includes(sc.act), cx = X(210), cy = up ? GY - 38 - size / 2 : GY - size / 2 + 4;
+  if (up) altar(x, cx, GY);
+  glows.push(bloom(cx, cy, 190, P.light, .13));
+  MV.stage(x, sc, lt, dur, t, cx, cy, size, actor(size), { ink: "#ffffff", hot: P.accent, mirror: dir > 0 });
+  const r = reaction(sc, lt), wk = walksIn(sc) ? clamp(lt / .9) : 1, q = wk >= 1 ? r.pose : "walk";
+  const jump = q === "cheer" ? Math.round(Math.abs(Math.sin(t * 7)) * 14) : q === "surprised" ? Math.round(Math.max(0, Math.sin(clamp(r.age / .3) * Math.PI)) * 12) : 0, dx = q === "scared" ? (Math.floor(t * 16) % 2) * 2 : 0;
+  hero(x, X(lerp(-20, 72, wk)) + dx, GY + 6 - jump, t, q === "walk" || q === "scared", q === "scared" || q === "sad" ? -dir : dir, q === "cheer");
+  if (r.after && (q === "surprised" || q === "scared")) { px(x, "#1a1020", X(72) - 3, GY - 78, 7, 20); px(x, P.accent, X(72) - 2, GY - 77, 5, 12); px(x, P.accent, X(72) - 2, GY - 63, 5, 4); }
+}
 const DRAW = {
   title(x, sc, lt, t, ox, glows) {
+    if (sc.act) { playScene(x, sc, lt, t, glows, 110); return; }
     const cx = LW / 2, top = GY - 40;
     altar(x, cx + 30, GY); const s = sprite(sc.prop, 110), bob = Math.round(Math.sin(t * 2) * 3);
     if (lt > .2) x.drawImage(s, Math.round(cx + 30 - s.width / 2), top - 130 + bob);
@@ -168,12 +182,18 @@ const DRAW = {
     sparkle(x, cx + 30, top - 74, 66, t, clamp(lt / .6));
   },
   focus(x, sc, lt, t, ox, glows) {
+    if (sc.act) { playScene(x, sc, lt, t, glows, 116); return; }
     const cx = LW / 2 + 30; altar(x, cx, GY);
     const s = sprite(sc.prop, 120), bob = Math.round(Math.sin(t * 1.8) * 4);
     x.drawImage(s, Math.round(cx - s.width / 2), GY - 190 + bob); glows.push(bloom(cx, GY - 128 + bob, 200, P.light, .13));
     hero(x, cx - 110, GY + 6, t, false, 1); sparkle(x, cx, GY - 128, 76, t, 1);
   },
-  list() {},  /* drawn in full-res UI */
+  list(x, sc, lt, t, ox, glows) {  /* "stack" is drawn in full-res UI */
+    if (sc.view !== "solo") return;
+    altar(x, LW / 2, GY); glows.push(bloom(LW / 2, GY - 100, 190, P.light, .13));
+    MV.solo(sc, lt).forEach(p => { x.save(); x.globalAlpha = p.o; x.translate(LW / 2 + p.x / SC, GY - 98 + p.y / SC); x.rotate(p.r); x.scale(p.s, p.s); actor(120)(x, sc.items[p.j].prop || sc.prop); x.restore(); });
+    hero(x, 60, GY + 6, t, false, 1, true);
+  },
   compare(x, sc, lt, t, ox, glows) {
     const items = sc.items.length >= 2 ? sc.items : [{ prop: sc.prop }, { prop: "question" }];
     [0, 1].forEach(j => {
@@ -216,6 +236,14 @@ function journeyState(sc, lt) {
   return { n, reached, u, walking: reached >= 0 && reached < n - 1 && u % 1 > .02 && u % 1 < .98 };
 }
 const STOP_GAP = 140;
+/* the camera zooms the finished low-res picture, so it may never look past its edges */
+function zoomOf(sc, lt) {
+  const c = sceneCamera(sc, lt); if (!c) return null;
+  if (sc.view === "follow") c.z *= 1.2;
+  const mx = W / 2 - W / 2 / c.z, my = H / 2 - H / 2 / c.z;
+  if (c.shot?.frame === "close") c.x += (sc.flip ? -1 : 1) * 80;
+  return { z: c.z, r: 0, x: clamp(c.x, -mx, mx), y: clamp(c.y - 20, -my, my) };
+}
 function sceneCam(i, lt) {
   const sc = S.scenes[i];
   if (sc.type === "journey") { const js = journeyState(sc, lt); return camX(i) - STOP_GAP * 1.5 + js.u * STOP_GAP; }
@@ -232,6 +260,7 @@ function drawWorld(cam, t) {
   return o;
 }
 setupKit({
+  accent: () => P.accent,
   load(spec) {
     P = PX_PALETTES[spec.palette] || PX_PALETTES.lantern;
     LR = cv(LW, LH); LX = LR.getContext("2d");
@@ -242,7 +271,7 @@ setupKit({
   draw(x, t) {
     const { i, sc, lt } = sceneAt(t), dur = sc.end - sc.start, l = lt + (i === 0 ? HOOK_PREROLL : 0), pan = .7;
     let cam = sceneCam(i, l);
-    if (i > 0 && lt < pan) { const prev = S.scenes[i - 1]; cam = lerp(sceneCam(i - 1, prev.end - prev.start), cam, ease(lt / pan)); }
+    if (i > 0 && lt < pan && ownChange(i)) { const prev = S.scenes[i - 1]; cam = lerp(sceneCam(i - 1, prev.end - prev.start), cam, ease(lt / pan)); }
     const o = drawWorld(cam, t), glows = [];
     /* the stage of this scene, in world space on the street */
     const stageX = camX(i) - o - LW / 2;
@@ -259,15 +288,16 @@ setupKit({
     LX.restore();
     glows.forEach(g => { if (sc.type !== "journey") g.cx += stageX; });
     /* up-scale with hard pixels */
-    x.imageSmoothingEnabled = false; x.drawImage(LR, 0, 0, W, H); x.imageSmoothingEnabled = true;
+    const zc = zoomOf(sc, lt), look = (c, k) => { if (zc) { c.scale(k, k); MV.apply(c, zc, W / 2, H / 2); c.scale(1 / k, 1 / k); } };
+    x.save(); look(x, 1); x.imageSmoothingEnabled = false; x.drawImage(LR, 0, 0, W, H); x.imageSmoothingEnabled = true; x.restore();
     /* tilt-shift: blurred copy faded in at the top and bottom */
-    TSX.filter = "blur(4px)"; TSX.drawImage(LR, 0, 0, 540, 960); TSX.filter = "none";
+    TSX.save(); look(TSX, .5); TSX.filter = "blur(4px)"; TSX.drawImage(LR, 0, 0, 540, 960); TSX.filter = "none"; TSX.restore();
     TS2X.globalCompositeOperation = "copy"; TS2X.drawImage(TS, 0, 0); TS2X.globalCompositeOperation = "destination-in";
     const m = TS2X.createLinearGradient(0, 0, 0, 960); m.addColorStop(0, "rgba(0,0,0,1)"); m.addColorStop(.3, "rgba(0,0,0,0)"); m.addColorStop(.7, "rgba(0,0,0,0)"); m.addColorStop(.86, "rgba(0,0,0,1)");
     TS2X.fillStyle = m; TS2X.fillRect(0, 0, 540, 960); TS2X.globalCompositeOperation = "source-over";
     x.drawImage(TS2, 0, 0, W, H);
     /* bloom: lanterns and glowing props */
-    x.save(); x.globalCompositeOperation = "lighter";
+    x.save(); look(x, 1); x.globalCompositeOperation = "lighter";
     LAMPS.forEach(L => {
       const sx = (L.x - Math.round(o * L.layer) - (L.layer < 1 ? 60 : 0)) * SC, sy = L.y * SC;
       if (sx < -200 || sx > W + 200) return;
@@ -301,7 +331,10 @@ function itemWin(x, text, cx, cy, w, k, num = null, active = true, t = 0) {
 }
 function ui(x, sc, lt, t) {
   const items = sc.items || [], times = sc._times || [];
-  if (sc.type === "list") {
+  if (sc.type === "list" && sc.view === "solo") {
+    const j = items.slice(0, 4).reduce((m, _, q) => lt >= (times[q] ?? q) - .1 ? q : m, -1);
+    if (j >= 0) itemWin(x, items[j].text, W / 2, 1365, 820, (lt - (times[j] ?? j) + .1) / .25, String(j + 1), true, t);
+  } else if (sc.type === "list") {
     const n = Math.min(4, items.length), rowH = 132, h = n * rowH + 60, top = 560;
     win(x, 90, top, W - 180, h, clamp(lt / .3));
     const act = items.reduce((m, _, j) => lt >= (times[j] ?? j) ? j : m, -1);
@@ -323,8 +356,8 @@ function ui(x, sc, lt, t) {
     if (vk > 0) { x.save(); x.translate(W / 2, 830); x.scale(vk, vk); pixText(x, [{ w: "VS", em: true }], 0, 0, 120, { fill: "#fff", em: P.accent }); x.restore(); }
   }
   if (sc.type === "stat") {
-    const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.3), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
-    const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`, pk = outBack(lt / .45);
+    const st = sc.stat || {}, v = Number(st.value) || 0, k = statCount(sc, lt, Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.3)), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
+    const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`, pk = statSize(sc, lt, outBack(lt / .45));
     x.save(); x.translate(W / 2, 680 - Math.max(0, 1 - lt / .45) * 60); x.scale(pk, pk);
     let p0 = 240; setFont(PTX, p0 / 2, UIB, "900"); while (p0 > 100 && PTX.measureText(txt).width > 470) { p0 -= 10; setFont(PTX, p0 / 2, UIB, "900"); }
     pixText(x, [{ w: txt, em: true }], 0, 0, p0, { fill: "#fff", em: P.accent }); x.restore();

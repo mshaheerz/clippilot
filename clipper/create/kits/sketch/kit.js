@@ -43,6 +43,7 @@ function makePaper(seed) {
 function inkLine(x, pts, k, width, seed, color = P.ink, amp = 1.3) {
   const n = Math.max(2, Math.floor(pts.length * clamp(k)));
   if (k <= 0 || n < 2) return;
+  const a0 = x.globalAlpha;
   for (let pass = 0; pass < 2; pass++) {
     x.beginPath();
     for (let i = 0; i < n; i++) {
@@ -50,15 +51,15 @@ function inkLine(x, pts, k, width, seed, color = P.ink, amp = 1.3) {
       const px = pts[i][0] + j * amp * 2 + (pass ? .9 : 0), py = pts[i][1] + j2 * amp * 2 + (pass ? .6 : 0);
       i ? x.lineTo(px, py) : x.moveTo(px, py);
     }
-    x.strokeStyle = color; x.globalAlpha = pass ? .35 : .92; x.lineWidth = pass ? width * .45 : width; x.stroke();
+    x.strokeStyle = color; x.globalAlpha = a0 * (pass ? .35 : .92); x.lineWidth = pass ? width * .45 : width; x.stroke();
   }
-  x.globalAlpha = 1;
+  x.globalAlpha = a0;
 }
 /* marker hatch inside a Path2D (icon units), revealed left to right with k */
 function markerFill(x, p2d, color, k, seed, box = [0, 0, 100, 100]) {
   if (k <= 0) return;
   x.save(); x.clip(p2d); x.globalCompositeOperation = "multiply";
-  x.strokeStyle = color; x.globalAlpha = .75; x.lineWidth = 11; x.lineCap = "round";
+  x.strokeStyle = color; x.globalAlpha *= .75; x.lineWidth = 11; x.lineCap = "round";
   const [bx, by, bw, bh] = box, R = rnd(seed), end = bx + bw * k + 10;
   x.beginPath();
   for (let sx = bx - 30; sx < end; sx += 9) { x.moveTo(sx, by + bh + 6); x.lineTo(sx + 30 + R() * 6, by - 6); }
@@ -152,18 +153,37 @@ function sparkles(x, cx, cy, r, k, seed) {
     inkLine(x, [[sx - s, sy], [sx + s, sy]], kk, 4, seed + i); inkLine(x, [[sx, sy - s], [sx, sy + s]], clamp(kk * 2 - 1), 4, seed + i + 9);
   }
 }
+/* drawn fast enough to act: the lines are there before the action strikes */
+const actor = (x, prop, U, k) => sketchIcon(x, prop, 0, 0, U, k, hash(prop || "a"));
+const actOut = (x, sc, lt, dur, t, cy, U) => MV.stage(x, sc, lt, dur, t, W / 2, cy, U, actor, { ink: P.ink, hot: "#d2343e", drawn: .9 });
+const stopsOf = n => Array.from({ length: n }, (_, j) => [j % 2 ? 790 : 290, 660 + j * (580 / (Math.max(2, n) - 1))]);
+const camOf = (sc, lt) => sceneCamera(sc, lt, sc.type === "journey" ? stopsOf(Math.min(4, sc.items.length)).map(([a, y]) => [a < W / 2 ? 500 : 580, y]) : sc.type === "compare" ? [[290, 900], [790, 900]] : null, sc.type === "compare" ? 1.45 : 1.28);
+let CAMNOW = null;
+const near = y => CAMNOW ? MV.room(CAMNOW, y) : 1;
+function soloLabel(x, text, cx, k, j) {
+  const fit = fitText(x, text, 820, 2, 84, 46, HAND, "bold"), col = [P.a, P.b, P.c, P.a][j]; setFont(x, fit.px, HAND, "bold");
+  fit.lines.forEach((l, li) => { const y = 1215 + (li - (fit.lines.length - 1) / 2) * fit.px * 1.16; setFont(x, fit.px, HAND, "bold"); const w = x.measureText(l).width; swipe(x, cx - w / 2, y - fit.px * .1, w, fit.px * .5, clamp(k * 1.6 - .4), col, li + 3); writeText(x, l, cx, y, fit.px, k, HAND, "center"); });
+  scribbleCircle(x, 160, 640, 62, 58, k, j + 5, "#d2343e", 6); writeText(x, String(j + 1), 160, 644, 78, k, HAND, "center", "#d2343e");
+}
 const DRAW = {
   title(x, sc, lt, dur, t) {
     const rot = Math.sin(t * .8) * .02, k = clamp(lt / 1.5);
+    if (sc.act) { actOut(x, sc, lt, dur, t, 880, 480); return; }
     sketchIcon(x, sc.prop, W / 2, 880, 470, k, hash(sc.prop || "t"), rot);
     sparkles(x, W / 2, 880, 290, clamp((lt - 1.4) / .6), hash(sc.caption));
   },
   focus(x, sc, lt, dur, t) {
+    if (sc.act) {  /* scribbled lines around whatever happens */
+      actOut(x, sc, lt, dur, t, 880, 440);
+      if (["float", "beat", "grow", "become"].includes(sc.act)) scribbleCircle(x, W / 2, 880, 330, 315, clamp((lt - (sc.hit + (sc._pre || 0)) - .1) / .6), hash(sc.caption || "c"), P.ink, 6);
+      return;
+    }
     sketchIcon(x, sc.prop, W / 2, 880, 400, clamp(lt / 1.4), hash(sc.prop || "f"), Math.sin(t * .7) * .02);
     scribbleCircle(x, W / 2, 880, 300, 290, clamp((lt - 1.1) / .7), hash(sc.caption || "c"), P.ink, 6);
     for (let i = 0; i < 3; i++) { const a = -2.4 + i * .35, r1 = 340, r2 = 400, kk = clamp((lt - 1.6 - i * .1) / .3); inkLine(x, [[W / 2 + Math.cos(a) * r1, 880 + Math.sin(a) * r1], [W / 2 + Math.cos(a) * r2, 880 + Math.sin(a) * r2]], kk, 6, i + 3); }
   },
   list(x, sc, lt, dur, t) {
+    if (sc.view === "solo") { soloList(x, sc, lt, 860, 440, actor, soloLabel); return; }
     const items = sc.items.slice(0, 4), n = Math.max(1, items.length), rowH = Math.min(170, 640 / n), y0 = 640 + (640 - rowH * n) / 2;
     items.forEach((it, j) => {
       const at = sc._times[j] ?? 0, y = y0 + j * rowH + rowH / 2, k = clamp((lt - at) / .6), seed = hash(it.text) + j;
@@ -196,13 +216,14 @@ const DRAW = {
     if (vk > 0) { scribbleCircle(x, W / 2, 900, 70, 64, vk, 77, "#d2343e", 6); writeText(x, "vs", W / 2, 902, 64, clamp(vk * 1.5), HAND, "center", "#d2343e"); }
   },
   stat(x, sc, lt, dur, t) {
-    const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .2) / 1.2);
+    const st = sc.stat || {}, v = Number(st.value) || 0, k = statCount(sc, lt, Math.abs(v) < 10 ? 1 : ease((lt - .2) / 1.2));
     const dec = Math.abs(v) < 10 && v % 1 ? 1 : 0, shown = numText(v * k, dec, v);
     const txt = `${st.prefix || ""}${shown}${st.suffix || ""}`, full = `${st.prefix || ""}${numText(v, dec, v)}${st.suffix || ""}`;
     const fit = fitText(x, full, 760, 1, 250, 100, HAND, "bold");
     setFont(x, fit.px, HAND, "bold"); const tw = x.measureText(full).width;
     swipe(x, W / 2 - tw / 2, 880 - fit.px * .3, tw, fit.px * .6, clamp((lt - .1) / .5), P.a, 5);
-    writeText(x, txt, W / 2, 870, fit.px, 1, HAND, "center");
+    const pk = statSize(sc, lt, 1);
+    x.save(); x.translate(W / 2, 870); x.scale(pk, pk); writeText(x, txt, 0, 0, fit.px, 1, HAND, "center"); x.restore();
     scribbleCircle(x, W / 2, 875, tw / 2 + 110, fit.px * .78, clamp((lt - 1.2) / .6), 11, "#d2343e", 7);
     if (st.label) {
       const lf = fitText(x, st.label, 860, 2, 60, 38, HAND, "bold");
@@ -212,7 +233,7 @@ const DRAW = {
   },
   journey(x, sc, lt, dur, t) {
     const items = sc.items.slice(0, 4), n = Math.max(2, items.length);
-    const pts = items.map((_, j) => [j % 2 ? 790 : 290, 660 + j * (580 / (n - 1))]);
+    const pts = stopsOf(items.length);
     let d = `M${pts[0][0]} ${pts[0][1]}`;
     for (let j = 1; j < pts.length; j++) { const [ax, ay] = pts[j - 1], [bx, by] = pts[j]; d += ` C${ax} ${(ay + by) / 2 + 60} ${bx} ${(ay + by) / 2 - 60} ${bx} ${by}`; }
     if (pts.length > 1) {
@@ -223,6 +244,7 @@ const DRAW = {
     }
     items.forEach((it, j) => {
       const at = sc._times[j] ?? 0, k = clamp((lt - at) / .6), [px, py] = pts[j], seed = hash(it.text) + j;
+      x.save(); x.globalAlpha *= near(py);
       x.save(); x.beginPath(); x.arc(px, py, 98, 0, Math.PI * 2); x.fillStyle = P.paper; x.fill(); x.restore();  /* the dashed path stops at the circle */
       scribbleCircle(x, px, py, 92, 88, clamp(lt / .6 - j * .15), seed, P.ink, 5);
       if (k > 0) {
@@ -231,10 +253,11 @@ const DRAW = {
         const right = px < W / 2, fit = fitText(x, it.text, 400, 2, 52, 34, HAND, "bold");
         fit.lines.forEach((l, li) => writeText(x, l, right ? px + 120 : px - 120, py + (li - (fit.lines.length - 1) / 2) * fit.px * 1.15, fit.px, clamp((lt - at - .1 - li * .25) / .5), HAND, right ? "left" : "right"));
       }
+      x.restore();
     });
   },
   outro(x, sc, lt, dur, t) {
-    sketchIcon(x, sc.prop || "heart", W / 2, 800, 360, clamp(lt / 1.2), 9, Math.sin(t * 1.5) * .04);
+    if (sc.act) actOut(x, sc, lt, dur, t, 800, 370); else sketchIcon(x, sc.prop || "heart", W / 2, 800, 360, clamp(lt / 1.2), 9, Math.sin(t * 1.5) * .04);
     const k = clamp((lt - .6) / .6), label = sc.cta || "Follow for more!";
     const fit = fitText(x, label, 700, 1, 76, 44, HAND, "bold"); setFont(x, fit.px, HAND, "bold"); const tw = x.measureText(label).width;
     swipe(x, W / 2 - tw / 2, 1150 - fit.px * .45, tw, fit.px * .9, k, P.b, 8);
@@ -249,19 +272,24 @@ function drawScene(x, i, t, dx = 0) {
   const lt = lt0 + (i === 0 ? HOOK_PREROLL + .6 : 0);
   x.save(); x.translate(dx, 0);
   const drift = Math.sin(t * .4 + i) * 6; x.translate(0, drift);
+  CAMNOW = camOf(sc, lt0);
+  x.save(); if (CAMNOW) MV.apply(x, CAMNOW);
   (DRAW[sc.type] || DRAW.focus)(x, sc, lt, dur, t);
+  x.restore();
   headline(x, sc, lt);
   x.restore();
   if (!dx) captions(x, sc, lt0);
 }
 setupKit({
+  preroll: HOOK_PREROLL + .6,
+  accent: () => P.a,
   load(spec) {
     P = SK_PALETTES[spec.palette] || SK_PALETTES.classic;
     PAPER = makePaper(hash(spec.title || "paper"));
   },
   draw(x, t) {
     const { i, sc, lt } = sceneAt(t), pan = .5;
-    if (i > 0 && lt < pan) {
+    if (i > 0 && lt < pan && ownChange(i)) {
       /* the camera slides along the sketchbook to the next drawing */
       const k = ease(lt / pan), off = -k * W;
       x.drawImage(PAPER, off, 0); x.drawImage(PAPER, off + W, 0);
@@ -270,7 +298,8 @@ setupKit({
       captions(x, sc, lt);
       return;
     }
-    x.drawImage(PAPER, 0, 0);
+    const c = camOf(sc, lt);
+    x.save(); if (c) MV.far(x, c, .8); x.drawImage(PAPER, 0, 0); x.restore();
     drawScene(x, i, t);
   },
 });

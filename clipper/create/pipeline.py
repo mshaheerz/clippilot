@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .. import tagging
 from ..common import DATA, OUT, WORK, load_config, log, progress
-from . import director, director_quality, render, script, stylekit, trends, vault, voice
+from . import director, director_quality, moves, render, script, stylekit, trends, vault, voice
 
 CREATE = DATA / "create"
 DRAFT = CREATE / "draft.json"
@@ -146,6 +146,8 @@ def build(cfg, s, job, wd: Path):
         spec.update(kit=s["kit"], palette=s.get("palette") or "", title=s.get("title") or "")
         if s.get("custom_props"):
             spec["custom_props"] = s["custom_props"]
+    if s.get("kit") not in stylekit.FORMATS:  # the formats plan their own camera
+        moves.plan(spec)
     if s.get("kit") == "director":
         spec["world"] = s["world"]
         spec = director.attach_images(spec)

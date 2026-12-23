@@ -66,8 +66,8 @@ function paper(seed) {
   return c;
 }
 function ground(x, k = 1) {
-  line(x, [[-20, GROUND + 6], [300, GROUND], [620, GROUND + 5], [1100, GROUND - 2]], 5, 901, k);
-  for (let g = 0; g < 9; g++) { const gx = 60 + g * 120 + (g % 3) * 14; line(x, [[gx, GROUND + 3], [gx + 8, GROUND - 16]], 3, 950 + g, k); line(x, [[gx + 10, GROUND + 3], [gx + 22, GROUND - 12]], 3, 970 + g, k); }
+  line(x, [[-120, GROUND + 6], [300, GROUND], [620, GROUND + 5], [1200, GROUND - 2]], 5, 901, k);
+  for (let g = -1; g < 10; g++) { const gx = 60 + g * 120 + (g % 3) * 14; line(x, [[gx, GROUND + 3], [gx + 8, GROUND - 16]], 3, 950 + g, k); line(x, [[gx + 10, GROUND + 3], [gx + 22, GROUND - 12]], 3, 970 + g, k); }
 }
 
 /* ------------------------------------------------------------------ the stick figure */
@@ -85,6 +85,10 @@ function poseOf(name, t, opt = {}) {
     case "hold": return { la: [-2.45, .55], ra: [2.45, -.55], ll: [-.16, .06], rl: [.16, -.06], lean: 0, bob: br, tilt: Math.sin(t * 1.4) * .06 };
     case "wave": return { ...P0, ra: [1.95, .85 + Math.sin(t * 10) * .4], tilt: -.06 };
     case "surprised": return { la: [-1.15, -.7], ra: [1.15, .7], ll: [-.2, .05], rl: [.2, -.05], lean: -.04, bob: -Math.abs(Math.sin(Math.min(t, .3) * 10)) * 20, tilt: -.08 };
+    case "run": { const q = t * 15; return { la: [-Math.sin(q) * 1.1, 1.2], ra: [Math.sin(q) * 1.1, 1.2], ll: [Math.sin(q) * .85, -Math.max(0, -Math.sin(q)) * 1.1], rl: [-Math.sin(q) * .85, -Math.max(0, Math.sin(q)) * 1.1], lean: dir * .22, bob: -Math.abs(Math.sin(q)) * 16, tilt: 0 }; }
+    case "sad": return { la: [-.08, .05], ra: [.08, -.05], ll: [-.1, .04], rl: [.1, -.04], lean: dir * .1, bob: 8 + br * .5, tilt: dir * (.42 + Math.sin(t * 1.1) * .05) };
+    case "scared": { const q = Math.sin(t * 46) * .05; return { la: [-2.5 + q, 2.05], ra: [2.5 + q, -2.05], ll: [-.1 + q, .25], rl: [.1 + q, -.25], lean: -dir * .1 + q * .5, bob: 10, tilt: q }; }
+    case "angry": return { la: [-.75, -.9 + Math.sin(t * 17) * .1], ra: [.75, .9 + Math.cos(t * 17) * .1], ll: [-.24, .04], rl: [.24, -.04], lean: dir * .12, bob: -Math.abs(Math.sin(t * 8.5)) * 8, tilt: dir * .08 };
     default: return P0;
   }
 }
@@ -115,6 +119,7 @@ function figure(x, fx, fy, s, pose, t, opt = {}) {
   x.lineWidth = 5 * s;
   if (m === "o") { x.beginPath(); x.ellipse(mx, my + 2 * s, 7 * s, 9 * s, 0, 0, Math.PI * 2); x.stroke(); }
   else if (m === "flat") { x.beginPath(); x.moveTo(mx - 12 * s, my); x.lineTo(mx + 12 * s, my + 2 * s); x.stroke(); }
+  else if (m === "frown") { x.beginPath(); x.arc(mx, my + 14 * s, 13 * s, 1.25 * Math.PI, 1.75 * Math.PI); x.stroke(); }
   else { x.beginPath(); x.arc(mx, my - 8 * s, m === "grin" ? 17 * s : 14 * s, .25 * Math.PI, .75 * Math.PI); x.stroke(); }
   x.restore();
   return { head, hr, hands: [LA[2], RA[2]] };
@@ -139,7 +144,7 @@ function headline(x, sc, lt) {
     x.restore();
   });
 }
-const CAP = { family: MARK, weight: "bold", px: 80, minPx: 56, maxW: 920, fill: "#17171c", active: "#ff4b3e", pop: true, activeScale: 1.08, futureAlpha: .3 };
+const CAP = { family: MARK, weight: "bold", px: 80, minPx: 56, maxW: 920, fill: "#17171c", active: "#ff4b3e", stroke: "#fbfaf6", strokeW: 18, pop: true, activeScale: 1.08, futureAlpha: .3 };
 function label(x, text, cx, cy, px, k, maxW = 400, color = P.ink) {
   if (k <= 0 || !text) return;
   const fit = fitText(x, text, maxW, 2, px, 30, HAND, "bold"); setFont(x, fit.px, HAND, "bold");
@@ -163,8 +168,33 @@ function marks(x, cx, cy, k, id, kind = "!") {  /* surprise lines / sparkles nea
 }
 
 /* ------------------------------------------------------------------ scene types */
+const MOUTH = { cheer: "grin", sad: "frown", scared: "o", angry: "frown", surprised: "o", think: "flat", shrug: "flat" };
+const actor = (x, prop, U, k) => icon(x, prop, 0, 0, U, k, hash(prop || "a") % 50 + 3);
+/* the figure stands on one side and reacts to what the props do on the other */
+function playScene(x, sc, lt, dur, t, s) {
+  ground(x);
+  const dir = sc.flip ? -1 : 1, X = v => dir > 0 ? v : W - v, r = reaction(sc, lt), wk = walksIn(sc) ? clamp(lt / .7) : 1;
+  MV.stage(x, sc, lt, dur, t, X(700), 850, 330, actor, { ink: P.ink, hot: P.a, mirror: dir > 0, drawn: .6 });
+  const pose = wk < 1 ? "run" : r.pose, f = figure(x, X(lerp(-120, 235, outCubic(wk))), GROUND, s, pose, pose === "surprised" ? r.age : t, { look: dir, dir, mouth: wk < 1 ? "grin" : MOUTH[pose] || "smile", id: 3 });
+  if (r.after && ["surprised", "scared"].includes(pose)) marks(x, f.head[0] + dir * 80, f.head[1] - 50, clamp(r.age / .25), 31, "!");
+  if (r.after && pose === "cheer") marks(x, f.head[0], f.head[1] - 40, clamp(r.age / .25), 35, "*");
+}
+function soloLabel(x, text, cx, k, j) {
+  const fit = fitText(x, text, 780, 2, 80, 44, MARK, "bold"); setFont(x, fit.px, MARK, "bold");
+  const w = Math.max(...fit.lines.map(l => x.measureText(l).width)) + 80, h = fit.lines.length * fit.px * 1.2 + 36;
+  box(x, cx - w / 2, 1240 - h / 2, w, h, 6, 700 + j, "#ffffff", k); label(x, text, cx, 1242, fit.px, k, 780);
+  circle(x, 150, 640, 62, 7, 710 + j, P.b, k); label(x, String(j + 1), 150, 644, 84, k, 120);
+}
+/* close-ups go to the figure's face or to the prop, in turn */
+function camOf(sc, lt) {
+  const xs = n => Array.from({ length: n }, (_, j) => [lerp(170, 910, j / (n - 1)), 900]);
+  const c = sceneCamera(sc, lt, sc.type === "journey" ? xs(Math.max(2, Math.min(4, sc.items.length))) : sc.type === "compare" ? [[270, 850], [810, 850]] : null, sc.type === "compare" ? 1.45 : 1.3);
+  if (c?.shot?.frame === "close" && (sc.type === "title" || sc.type === "focus")) { const face = c.shot.side > 0 && !c.strikes, v = face ? 330 : 745; c.x += (sc.flip ? W - v : v) - W / 2; c.y += face ? -70 : -20; }
+  return c;
+}
 const DRAW = {
   title(x, sc, lt, dur, t) {
+    if (sc.act) { playScene(x, sc, lt, dur, t, 1.25); return; }
     ground(x);
     const k = clamp(lt / .9), bob = Math.sin(t * 2.2) * 10;
     icon(x, sc.prop, 720, 820 + bob, 330, k, 3, Math.sin(t * 1.5) * .05);
@@ -172,6 +202,7 @@ const DRAW = {
     marks(x, f.head[0] + 80, f.head[1] - 50, clamp((lt - .3) / .3), 31, "!");
   },
   focus(x, sc, lt, dur, t) {
+    if (sc.act) { playScene(x, sc, lt, dur, t, 1.2); return; }
     ground(x);
     const bob = Math.sin(t * 2) * 12;
     circle(x, 690, 830 + bob, 210, 5, 77, P.soft, clamp(lt / .5));
@@ -179,6 +210,10 @@ const DRAW = {
     figure(x, 230, GROUND, 1.25, "point", t, { look: 1, mouth: "smile", id: 3 });
   },
   list(x, sc, lt, dur, t) {
+    if (sc.view === "solo") {
+      ground(x); soloList(x, sc, lt, 830, 400, actor, soloLabel);
+      const j = sc._times.reduce((m, at, q) => lt >= at ? q : m, 0); figure(x, 900, GROUND, .8, ["point", "shrug", "cheer", "surprised"][j % 4], t, { look: -1, dir: -1, mouth: "grin", id: 5 }); return;
+    }
     const items = sc.items.slice(0, 4), n = Math.max(1, items.length), bx = 320, bw = 640, by = 600, rowH = Math.min(150, 520 / n), bh = rowH * n + 60;
     /* a whiteboard on legs */
     line(x, [[bx + 60, by + bh], [bx + 30, GROUND]], 7, 201); line(x, [[bx + bw - 60, by + bh], [bx + bw - 30, GROUND]], 7, 202);
@@ -219,7 +254,7 @@ const DRAW = {
   },
   stat(x, sc, lt, dur, t) {
     ground(x);
-    const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.4), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
+    const st = sc.stat || {}, v = Number(st.value) || 0, k = statCount(sc, lt, Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.4)), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
     const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`;
     const pk = outBack(lt / .5);
     figure(x, 540, GROUND, 1.1, "hold", t, { mouth: "grin", id: 7, hold: (l, r) => {
@@ -251,7 +286,7 @@ const DRAW = {
   },
   outro(x, sc, lt, dur, t) {
     ground(x);
-    icon(x, sc.prop || "bell", 760, 760 + Math.sin(t * 2.5) * 12, 240, clamp(lt / .8), 12, Math.sin(t * 6) * .12);
+    if (sc.act) MV.stage(x, sc, lt, dur, t, 760, 780, 260, actor, { ink: P.ink, hot: P.a, mirror: true }); else icon(x, sc.prop || "bell", 760, 760 + Math.sin(t * 2.5) * 12, 240, clamp(lt / .8), 12, Math.sin(t * 6) * .12);
     figure(x, 290, GROUND, 1.3, "wave", t, { look: 1, mouth: "grin", id: 9 });
     const k = outBack((lt - .5) / .6);
     if (k > 0) {
@@ -267,21 +302,27 @@ const DRAW = {
 function drawScene(x, i, t, dx = 0) {
   const sc = S.scenes[i], lt0 = t - sc.start, dur = sc.end - sc.start, lt = lt0 + (i === 0 ? HOOK_PREROLL + .6 : 0);
   x.save(); x.translate(dx, 0);
+  const c = camOf(sc, lt0);
+  x.save(); if (c) MV.apply(x, c);
   (DRAW[sc.type] || DRAW.focus)(x, sc, lt, dur, t);
+  x.restore();
   headline(x, sc, lt);
   x.restore();
 }
 setupKit({
+  preroll: HOOK_PREROLL + .6,
+  accent: () => P.a,
   load(spec) {
     P = ST_PALETTES[spec.palette] || ST_PALETTES.classic;
     PAPER = paper(hash(spec.title || "stick"));
-    CAP.fill = P.ink; CAP.active = P.a;
+    CAP.fill = P.ink; CAP.active = P.a; CAP.stroke = P.paper;
   },
   draw(x, t) {
     BOIL = Math.floor(t * 8);
     const { i, sc, lt } = sceneAt(t), pan = .45;
-    x.drawImage(PAPER, 0, 0);
-    if (i > 0 && lt < pan) {  /* comic-strip slide to the next panel */
+    const c = camOf(sc, lt);
+    x.save(); if (c) MV.far(x, c, .8); x.drawImage(PAPER, 0, 0); x.restore();
+    if (i > 0 && lt < pan && ownChange(i)) {  /* comic-strip slide to the next panel */
       const k = ease(lt / pan), off = -k * W;
       drawScene(x, i - 1, S.scenes[i - 1].end - .001, off);
       line(x, [[off + W + 10, 0], [off + W - 6, H]], 10, 990);

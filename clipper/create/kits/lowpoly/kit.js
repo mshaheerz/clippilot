@@ -242,6 +242,7 @@ function buildScene(sc, i) {
     return holder;
   };
   const items = sc.items || [];
+  if (sc.act && ["title", "focus", "outro"].includes(sc.type)) { g.visible = false; SCENE.add(g); return { g, slots, play: buildPlay(sc, i, g) }; }
   if (sc.type === "list") items.slice(0, 4).forEach((it, j, a) => add(it.prop || sc.prop, (j - (a.length - 1) / 2) * 2.45, -Math.abs(j - (a.length - 1) / 2) * 1.2, .62));
   else if (sc.type === "compare") { const two = items.length >= 2 ? items : [{ prop: sc.prop }, { prop: "question" }]; add(two[0].prop || sc.prop, -2.15, 0, .64); add(two[1].prop || "question", 2.15, 0, .64); }
   else if (sc.type === "journey") {
@@ -254,8 +255,57 @@ function buildScene(sc, i) {
   return { g, slots };
 }
 
+/* the props of a scene that acts something out: one holder for each copy the action needs, turning around its middle */
+const ON_STAND = ["float", "grow", "shrink", "beat", "spin", "swing", "shake", "vanish", "burst", "multiply", "become", "orbit"];
+function buildPlay(sc, i, g) {
+  const n = { burst: 9, multiply: 8 }[sc.act] || 1, U = MV.DUO[sc.act] ? 2.4 : n > 1 ? 2.7 : 3, stand = ON_STAND.includes(sc.act);
+  const make = name => {
+    const p = makeProp(name, i * 10 + 1), bb = new THREE.Box3().setFromObject(p), sz = bb.getSize(V(0, 0, 0)), k = U / Math.max(sz.x, sz.y, .1), mid = bb.getCenter(V(0, 0, 0));
+    const inner = new THREE.Group(); p.position.sub(V(mid.x, bb.min.y + U / 2 / k, 0)); inner.add(p); inner.scale.setScalar(k);
+    const holder = new THREE.Group(); holder.add(inner); holder.userData.prop = p; g.add(holder); return holder;
+  };
+  if (stand) { const p = pedestal(); p.position.y = STAGE_Y; g.add(p); }
+  const sh = shadowBlob(1.5); sh.position.y = STAGE_Y + (stand ? .68 : .03); g.add(sh);
+  return { U, y: STAGE_Y + (stand ? .66 : 0) + U / 2, main: Array.from({ length: n }, () => make(sc.prop)), other: sc.with ? [make(sc.with)] : [], shadow: sh };
+}
+function posePlay(L, sc, lt, dur, t) {
+  const p = L.play, { a, fx } = MV.act(sc, lt, dur, t), m = sc.flip ? -1 : 1, left = [[...p.main], [...p.other]], turn = sc.act === "spin" || sc.act === "become";
+  p.main.concat(p.other).forEach(h => h.visible = false);
+  a.forEach((q, n) => {
+    const h = (left[q.p] || []).shift(); if (!h) return;
+    const s = Math.max(.001, q.s * (q.o < 1 ? .1 + .9 * q.o : 1));
+    h.visible = s > .01; h.position.set(m * q.x * p.U, p.y - q.y * p.U, sc.act === "orbit" && q.p ? Math.sin(t * 1.9) * p.U * .7 : n * .04);
+    h.rotation.set(0, turn ? Math.acos(clamp(q.sx, -1, 1)) : Math.sin(t * .7) * .25, -m * q.r); h.scale.set(s * (turn ? 1 : q.sx), s * q.sy, s);
+    animProp(h.userData.prop, t);
+  });
+  const f = a[a.length - 1]; p.shadow.position.x = f ? m * f.x * p.U : 0; p.shadow.visible = !!f && f.y < .9; if (f) p.shadow.scale.setScalar(Math.max(.05, f.s * clamp(1 + f.y * .5, .2, 1)));
+  return { fx: fx.map(e => ({ ...e, x: e.x * m, d: e.d && e.d * m })), U: p.U, y: p.y };
+}
 /* camera for a scene at local time lt: {pos, look} */
+/* the planned camera: cuts, frames and moves around the stage */
 function cameraFor(sc, k, lt, j) {
+  const cam = baseCamera(sc, k, lt, j); if (!sc.shots) return aim(cam);
+  const l0 = lt - (sc._pre || 0), dur = sc.end - sc.start, free = !!SCN[S.scenes.indexOf(sc)]?.play;
+  if (["solo", "turns", "follow"].includes(sc.view) && j.slots.length > 1) {
+    const f = MV.follow(sc, l0, dur, j.slots.map(h => [h.position.x, h.position.z]), sc.type === "journey" ? 1.7 : 1.75, cam.look.x, cam.look.z);
+    cam.look.x += f.x; cam.look.z += f.y; cam.look.y += (f.z - 1) * .35; cam.dist /= f.z; cam.el -= (f.z - 1) * .08; cam.az += Math.sin(lt * .6 + 1) * .2 * (f.z - 1) + (j.active % 2 ? -1 : 1) * .3 * (f.z - 1); cam.near = f.z;
+    return aim(cam);
+  }
+  const m = MV.cam(sc, l0, dur, free), q = m.shot || { side: 1, frame: "wide" };
+  if (free) {
+    if (S.scenes.indexOf(sc) > 0 || sc.type !== "title") { cam.az = 0; cam.el = .15; cam.dist = MV.DUO[sc.act] || ["fly", "burst", "multiply", "run"].includes(sc.act) ? 13.2 : 12; }
+    const who = sc.type !== "focus" || !!sc.feel;  /* room for the little person */
+    if (who) cam.dist = Math.max(cam.dist, 14.5);
+    cam.look.set(sc.type === "outro" ? -.95 : who ? (sc.flip ? -1 : 1) * .85 : 0, STAGE_Y + 1.25, 0);
+    cam.az += q.side * ({ wide: .15, mid: .4, close: .3, tilt: .65, low: .45, high: .2 }[q.frame] || 0); cam.el += { low: -.13, high: .32, tilt: .06, close: .02 }[q.frame] || 0;
+    cam.look.x += m.x / 260; cam.look.y -= m.y / 420; cam.az += m.x / 700;
+    cam.roll = m.r * (q.frame === "tilt" ? .8 : 1);
+  } else cam.look.x += m.x / 200;
+  cam.dist /= Math.pow(m.z, free ? 1.2 : 1); cam.el = Math.max(.03, cam.el);
+  return aim(cam);
+}
+function aim({ az, el, dist, look, roll = 0, near = 1 }) { return { pos: V(look.x + Math.sin(az) * Math.cos(el) * dist, look.y + Math.sin(el) * dist, look.z + Math.cos(az) * Math.cos(el) * dist), look, roll, near }; }
+function baseCamera(sc, k, lt, j) {
   const cam = sc.camera || "";
   let az = .15, el = .16, dist = 12, look = V(0, STAGE_Y + 1.5, 0);
   switch (sc.type) {
@@ -271,18 +321,19 @@ function cameraFor(sc, k, lt, j) {
     case "journey": { const p = j.walker; look = V(p.x * .15, STAGE_Y + .8, p.z * .35 - .8); el = .4; dist = 17; az = lerp(-.12, .12, k); break; }
     case "outro": el = lerp(.15, .38, ease(k)); dist = lerp(11, 20, ease(k)); az = lerp(.1, .6, k); break;
   }
+  if (sc.shots) return { az, el, dist, look };  /* "camera" is already part of the plan */
   if (cam === "orbit") az += lerp(-.35, .35, k);
   else if (cam === "pan") look.x += lerp(-1.5, 1.5, k);
   else if (cam === "rise") el += lerp(-.1, .2, k);
   else if (cam === "dolly") dist *= lerp(1.15, .9, ease(k));
-  const pos = V(look.x + Math.sin(az) * Math.cos(el) * dist, look.y + Math.sin(el) * dist, look.z + Math.cos(az) * Math.cos(el) * dist);
-  return { pos, look };
+  return { az, el, dist, look };
 }
 
 /* what a scene's props do at lt -> extra info for the camera */
 function poseScene(i, lt, t) {
   const sc = S.scenes[i], L = SCN[i], dur = sc.end - sc.start, info = { slots: L.slots, active: -1, walker: V(0, 0, 0) };
   const times = sc._times || [];
+  if (L.play) info.play = posePlay(L, sc, lt, dur, t);
   L.slots.forEach((h, j) => {
     let at = 0;
     if (["list", "compare", "journey"].includes(sc.type)) at = times[j] ?? j * .8;
@@ -304,10 +355,26 @@ function poseScene(i, lt, t) {
     CHAR.visible = true;
     if (sc.type === "outro") { CHAR.position.set(-2.9, STAGE_Y, .6); CHAR.rotation.y = .6; } else { CHAR.position.set(2.2, STAGE_Y, .9); CHAR.rotation.y = -.5; } animCharacter(CHAR, t, false, true);
   } else CHAR.visible = false;
+  if (L.play && (sc.type === "title" || sc.feel) && sc.type !== "outro") {  /* the little person watches, then reacts */
+    const m = sc.flip ? -1 : 1, r = reaction(sc, lt), wk = walksIn(sc) ? clamp(lt / .8) : 1;
+    CHAR.visible = true; CHAR.position.set(m * lerp(6, 2.45, wk), STAGE_Y, 1); CHAR.rotation.set(0, wk < 1 ? -m * 1.5 : -m * .55, 0);
+    animCharacter(CHAR, t, wk < 1); feelCharacter(CHAR, wk < 1 ? "" : r.pose, r.age, t);
+  } else feelCharacter(CHAR, "", 0, t);
   /* after a camera glide the character pops in (it could stand right in front of the moving camera) */
-  const pop = i === 0 ? 1 : outBack((lt - .55) / .4);
+  const pop = i === 0 || !ownChange(i) ? 1 : outBack((lt - .55) / .4);
   CHAR.scale.setScalar(Math.max(.001, pop)); if (pop <= 0) CHAR.visible = false;
   return info;
+}
+function feelCharacter(c, pose, age, t) {
+  const { A1, A2 } = c.userData.limbs, head = [c.children[1], c.children[2]], q = Math.sin(t * 45) * .05;
+  A1.rotation.z = 0; head.forEach(h => { h.rotation.x = 0; h.position.z = h === c.children[2] ? -.02 : 0; }); c.rotation.z = 0;
+  if (pose === "cheer") { A1.rotation.z = -2.6 + Math.sin(t * 9) * .2; A2.rotation.z = 2.6 - Math.sin(t * 9) * .2; c.position.y = STAGE_Y + Math.abs(Math.sin(t * 6.5)) * .55; }
+  else if (pose === "surprised") { A1.rotation.z = -1.5; A2.rotation.z = 1.5; c.position.y = STAGE_Y + Math.max(0, Math.sin(clamp(age / .35) * Math.PI)) * .5; }
+  else if (pose === "scared") { A1.rotation.z = -2.7 + q; A2.rotation.z = 2.7 + q; c.rotation.z = q * .7; }
+  else if (pose === "sad") head.forEach(h => { h.rotation.x = .5; h.position.z += .14; });
+  else if (pose === "angry") { A1.rotation.z = -.6; A2.rotation.z = .6; c.position.y = STAGE_Y + Math.abs(Math.sin(t * 9)) * .12; }
+  else if (pose === "point") A1.rotation.z = -1.6 + Math.sin(t * 3) * .05;
+  else if (pose === "shrug") { A1.rotation.z = -.9; A2.rotation.z = .9; }
 }
 function animProp(p, t) {
   p.traverse(o => {
@@ -359,14 +426,19 @@ function label(x, text, cx, cy, px, k, color = "#1d2333", bg = "rgba(255,255,255
 }
 function overlay(x, sc, lt, dur, t, info) {
   const items = sc.items || [], times = sc._times || [];
+  if (info.play) {
+    const o = V(0, info.play.y, 0), [ox, oy] = project(o), U = Math.abs(project(V(0, info.play.y + info.play.U, 0))[1] - oy);
+    x.save(); x.translate(ox, oy); info.play.fx.forEach(e => MV.effect(x, e, U, "#ffffff", P.accent)); x.restore();
+  }
+  const alone = (info.near || 1) > 1.08;
   if (sc.type === "list" && info.active >= 0) {
     info.slots.forEach((h, j) => { if (lt < (times[j] ?? 0)) return; const [px0, py0] = project(h.position.clone().add(V(0, 4.3, 0))), px = clamp(px0, 60, W - 60), py = clamp(py0, 600, 1150); x.save(); x.fillStyle = j === info.active ? P.accent : "rgba(255,255,255,.9)"; x.beginPath(); x.arc(px, py, 38, 0, Math.PI * 2); x.fill(); setFont(x, 44, HEAD, "900"); x.fillStyle = "#1d2333"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(j + 1, px, py + 2); x.restore(); });
     const j = info.active; label(x, items[j]?.text, W / 2, 1215, 54, (lt - (times[j] ?? 0)) / .35, "#1d2333", "rgba(255,255,255,.94)", String(j + 1));
   }
   if (sc.type === "compare") {
     const two = items.length >= 2 ? items : [{ text: items[0]?.text }, { text: "" }];
-    info.slots.forEach((h, j) => { const [px] = project(h.position); label(x, two[j]?.text, clamp(px, 270, W - 270), 1215, 46, (lt - (times[j] ?? j * .8)) / .35); });
-    const vk = outBack((lt - (times[1] ?? .8)) / .5);
+    info.slots.forEach((h, j) => { const [px] = project(h.position); if (!alone || j === info.active) label(x, two[j]?.text, alone ? W / 2 : clamp(px, 270, W - 270), 1215, alone ? 58 : 46, (lt - (times[j] ?? j * .8)) / .35); });
+    const vk = alone ? 0 : outBack((lt - (times[1] ?? .8)) / .5);
     if (vk > 0) { x.save(); x.translate(W / 2, 860); x.scale(vk, vk); x.fillStyle = P.accent; x.beginPath(); x.arc(0, 0, 68, 0, Math.PI * 2); x.fill(); setFont(x, 60, HEAD, "900"); x.fillStyle = "#1d2333"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("VS", 0, 4); x.restore(); }
   }
   if (sc.type === "journey") {
@@ -375,9 +447,9 @@ function overlay(x, sc, lt, dur, t, info) {
     const j = info.active; if (j >= 0 && items[j]) label(x, items[j].text, W / 2, 1215, 54, (lt - (times[j] ?? 0)) / .35, "#1d2333", "rgba(255,255,255,.94)", String(j + 1));
   }
   if (sc.type === "stat") {
-    const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .2) / 1.3), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
+    const st = sc.stat || {}, v = Number(st.value) || 0, k = statCount(sc, lt, Math.abs(v) < 10 ? 1 : ease((lt - .2) / 1.3)), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
     const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`;
-    const fit = fitText(x, txt, 900, 1, 240, 90, HEAD, "900"), pk = outBack(lt / .5);
+    const fit = fitText(x, txt, 900, 1, 240, 90, HEAD, "900"), pk = statSize(sc, lt, outBack(lt / .5));
     x.save(); x.translate(W / 2, 700); x.scale(pk, pk); setFont(x, fit.px, HEAD, "900"); x.textAlign = "center"; x.textBaseline = "middle";
     x.shadowColor = "rgba(0,0,0,.4)"; x.shadowBlur = 30; x.shadowOffsetY = 10; x.lineJoin = "round"; x.strokeStyle = "#141826"; x.lineWidth = 18; x.strokeText(txt, 0, 0); x.shadowColor = "transparent";
     x.fillStyle = P.accent; x.fillText(txt, 0, 0); x.restore();
@@ -399,9 +471,11 @@ function camState(i, t) {
   const sc = S.scenes[i], lt = t - sc.start + (i === 0 ? HOOK_PREROLL : 0), dur = sc.end - sc.start;
   SCN.forEach((L, k) => L.g.visible = k === i);
   const info = poseScene(i, lt, t);
-  return { ...cameraFor(sc, clamp(lt / dur), lt, info), info, lt };
+  const cam = cameraFor(sc, clamp(lt / dur), lt, info); info.near = cam.near;
+  return { ...cam, info, lt };
 }
 setupKit({
+  accent: () => P.accent,
   load(spec) {
     P = LP_PALETTES[spec.palette] || LP_PALETTES.meadow;
     GL = document.getElementById("gl");
@@ -416,14 +490,15 @@ setupKit({
     const { i, sc, lt } = sceneAt(t), dur = sc.end - sc.start;
     let st = camState(i, t);
     const blend = .55;
-    if (i > 0 && lt < blend) {
+    if (i > 0 && lt < blend && ownChange(i)) {
       /* glide from where the last scene's camera ended */
       const prev = S.scenes[i - 1], pt = prev.end - .001, k = ease(lt / blend);
       const ps = cameraFor(prev, 1, pt - prev.start, poseScene(i - 1, pt - prev.start, pt));
       st = camState(i, t);
       st.pos = ps.pos.clone().lerp(st.pos, k); st.look = ps.look.clone().lerp(st.look, k);
     }
-    CAM.position.copy(st.pos); CAM.lookAt(st.look);
+    CAM.position.copy(st.pos); CAM.lookAt(st.look); if (st.roll) CAM.rotateZ(st.roll);
+    CAM.updateMatrixWorld();
     /* water + clouds move */
     const wp = WATER.geometry.attributes.position, b = WATER.userData.base;
     for (let k = 0; k < wp.count; k++) wp.setY(k, Math.sin(b[k * 3] * .25 + t * 1.2) * .18 + Math.cos(b[k * 3 + 2] * .3 + t * .9) * .15);

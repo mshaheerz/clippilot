@@ -138,7 +138,24 @@ function routeOf(pts) {
 }
 
 /* ------------------------------------------------------------------ camera */
+/* the planned camera (cuts, frames, moves), put into the flight over the land */
 function camFor(sc, i, lt, dur) {
+  const st = baseCam(sc, i, lt, dur), l0 = lt - (sc._pre || 0), c = SPOTS[i], pts = scenePoints(sc, i);
+  if (!sc.shots) return st;
+  if ((sc.view === "solo" || sc.view === "follow" || sc.view === "turns") && pts.length > 1) {
+    const f = MV.follow(sc, l0, dur, pts.map(p => [p.x, p.z]), sc.type === "compare" ? 1.55 : 1.5, c.x, c.z);
+    st.look.set(c.x + f.x, Math.max(0, groundY(c.x + f.x, c.z + f.y)), c.z + f.y + (f.z - 1) * .6); st.dist /= f.z; st.el -= (f.z - 1) * .3; st.az += Math.sin(lt * .5) * .12; st.near = f.z;
+    return st;
+  }
+  const free = ["title", "focus", "outro"].includes(sc.type), m = MV.cam(sc, l0, dur, free), q = m.shot || { side: 1, frame: "wide" };
+  if (sc.type === "title" && i > 0) { st.dist = 17; st.el = .9; st.az = 0; }
+  if (sc.type === "focus") st.az = 0;
+  st.dist /= Math.pow(m.z, 1.25);
+  st.az += m.x / 420 + (free ? q.side * ({ wide: .1, mid: .3, close: .2, tilt: .6, low: .4, high: 0 }[q.frame] || 0) : 0) + m.r * 1.5;
+  st.el = clamp(st.el - m.y / 260 + (free ? { low: -.28, high: .25, tilt: -.12 }[q.frame] || 0 : 0), .5, 1.35);
+  return st;
+}
+function baseCam(sc, i, lt, dur) {
   const k = clamp(lt / dur), c = SPOTS[i], look = V(c.x, groundY(c.x, c.z), c.z);
   let dist = 20, el = .95, az = lerp(-.12, .12, k);
   switch (sc.type) {
@@ -212,6 +229,13 @@ function strokePts(x, pts, col, w, dash = null, glow = 0) {
   if (glow) { x.shadowColor = col; x.shadowBlur = glow; }
   x.strokeStyle = col; x.lineWidth = w; x.stroke(); x.restore();
 }
+/* a prop as a paper cut-out standing on the land */
+function sticker(x, prop, U) {
+  const cols = ICOLS(), s = U / 100;
+  x.save(); x.scale(s, s); x.translate(-50, -50); x.lineJoin = "round"; x.lineCap = "round"; x.strokeStyle = "#ffffff"; x.fillStyle = "#ffffff"; x.lineWidth = 15; x.shadowColor = "rgba(0,0,0,.35)"; x.shadowBlur = 14; x.shadowOffsetY = 8;
+  ICONS[iconName(prop)].forEach(p => { const d = pathInfo(p.d).p2d; x.stroke(d); if (p.f) x.fill(d); }); x.restore();
+  flatIcon(x, prop, 0, 0, U, cols, "#1d2333", 5, 1);
+}
 function compass(x, t) {
   const cx = 960, cy = 1650, r = 62, a = CAM.AZ || 0;
   x.save(); x.translate(cx, cy); x.globalAlpha = .9;
@@ -255,7 +279,12 @@ function overlay(x, sc, i, lt, dur, t) {
   const big = (p, s) => s * pxScale(p);
   if (sc.type === "title" || sc.type === "focus" || sc.type === "outro") {
     const s = big(pts[0], sc.type === "title" ? 210 : sc.type === "focus" ? 190 : 170);
-    pin(x, scr[0][0], scr[0][1], s, (lt - (sc.type === "title" ? .2 : .35)) / .55, sc.prop || (sc.type === "outro" ? "bell" : "pin"), t);
+    if (sc.act && sc.type !== "outro") {
+      const U = big(pts[0], 330), [gx, gy] = scr[0];
+      for (let q = 0; q < 2; q++) { const p = ((t * .7 + q * .5) % 1); ring(x, gx, gy, U * (.3 + p * .6), P.pin, (1 - p) * .5, 4); }
+      x.save(); x.fillStyle = "rgba(0,0,0,.25)"; x.beginPath(); x.ellipse(gx, gy, U * .36, U * .36 * Math.sin(CAM.EL || 1) * .6, 0, 0, Math.PI * 2); x.fill(); x.restore();
+      MV.stage(x, sc, lt, dur, t, gx, gy - U * .47, U, sticker, { ink: P.glow ? "#ffffff" : P.ink, hot: P.route, mirror: sc.flip });
+    } else pin(x, scr[0][0], scr[0][1], s, (lt - (sc.type === "title" ? .2 : .35)) / .55, sc.prop || (sc.type === "outro" ? "bell" : "pin"), t);
   }
   if (sc.type === "list") {
     const act = items.reduce((m, _, j) => lt >= (times[j] ?? j) ? j : m, -1);
@@ -264,23 +293,23 @@ function overlay(x, sc, i, lt, dur, t) {
     if (act >= 0) card(x, items[act].text, W / 2, 1300, 56, (lt - times[act]) / .35, { num: String(act + 1) });
   }
   if (sc.type === "compare") {
-    const vk = clamp((lt - (times[1] ?? .8)) / .9);
+    const alone = (CAM.NEAR || 1) > 1.08, cur = lt >= (times[1] ?? .8) ? 1 : 0, vk = alone ? 0 : clamp((lt - (times[1] ?? .8)) / .9);
     if (vk > 0) {  /* a flight arc from A to B */
       const arc = []; for (let s = 0; s <= 40; s++) { const u = s / 40 * vk, p = pts[0].clone().lerp(pts[1], u); p.y += Math.sin(u * Math.PI) * 4; arc.push(project(p)); }
       strokePts(x, arc, P.route, 7, [18, 14], P.glow ? 20 : 0);
     }
-    scr.forEach((p, j) => { pin(x, p[0], p[1], big(pts[j], 175), (lt - (times[j] ?? j * .8)) / .5, items[j]?.prop || sc.prop, t + j, { col: j ? P.accent === P.pin ? "#3a7bd5" : P.accent : P.pin }); card(x, items[j]?.text, j ? 790 : 290, 1225, 50, (lt - (times[j] ?? j * .8)) / .35, { maxW: 400 }); });
-    const ok = outBack((lt - (times[1] ?? .8)) / .5);
+    scr.forEach((p, j) => { pin(x, p[0], p[1], big(pts[j], 175), (lt - (times[j] ?? j * .8)) / .5, items[j]?.prop || sc.prop, t + j, { col: j ? P.accent === P.pin ? "#3a7bd5" : P.accent : P.pin }); if (!alone || j === cur) card(x, items[j]?.text, alone ? W / 2 : j ? 790 : 290, 1225, alone ? 62 : 50, (lt - (times[j] ?? j * .8)) / .35, { maxW: alone ? 760 : 400 }); });
+    const ok = alone ? 0 : outBack((lt - (times[1] ?? .8)) / .5);
     if (ok > 0) { const m = project(pts[0].clone().lerp(pts[1], .5).add(V(0, 4, 0))); x.save(); x.translate(m[0], m[1]); x.scale(ok, ok); x.fillStyle = P.card; x.beginPath(); x.arc(0, 0, 80, 0, Math.PI * 2); x.fill(); x.lineWidth = 7; x.strokeStyle = P.route; x.stroke(); x.font = `italic bold 70px ${SERIF}`; x.fillStyle = P.route; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("vs", 0, 0); x.restore(); }
   }
   if (sc.type === "stat") {
-    const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.4), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
+    const st = sc.stat || {}, v = Number(st.value) || 0, k = statCount(sc, lt, Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.4)), dec = Math.abs(v) < 10 && v % 1 ? 1 : 0;
     const area = clamp((lt - .2) / 1.4);
     for (let q = 0; q < 3; q++) ring(x, scr[0][0], scr[0][1], big(pts[0], 140 + q * 120) * ease(area), P.route, .8 - q * .22, 6 - q);
     x.save(); x.globalAlpha = .18 * area; x.fillStyle = P.route; x.beginPath(); x.ellipse(scr[0][0], scr[0][1], big(pts[0], 380) * ease(area), big(pts[0], 380) * ease(area) * Math.sin(CAM.EL), 0, 0, Math.PI * 2); x.fill(); x.restore();
     pin(x, scr[0][0], scr[0][1], big(pts[0], 130), (lt - .1) / .5, sc.prop, t);
     const txt = `${st.prefix || ""}${numText(v * k, dec, v)}${st.suffix || ""}`;
-    const fit = fitText(x, txt, 900, 1, 220, 90, BOLD, "900"), pk = outBack(lt / .5);
+    const fit = fitText(x, txt, 900, 1, 220, 90, BOLD, "900"), pk = statSize(sc, lt, outBack(lt / .5));
     x.save(); x.translate(W / 2, 640); x.scale(pk, pk); setFont(x, fit.px, BOLD, "900"); x.textAlign = "center"; x.textBaseline = "middle";
     x.shadowColor = "rgba(0,0,0,.4)"; x.shadowBlur = 30; x.shadowOffsetY = 10; x.lineJoin = "round"; x.strokeStyle = "#141826"; x.lineWidth = 18; x.strokeText(txt, 0, 0); x.shadowColor = "transparent";
     x.fillStyle = P.accent; x.fillText(txt, 0, 0); x.restore();
@@ -317,6 +346,7 @@ function camAt(i, t) {
   return { st: camFor(sc, i, lt, dur), lt };
 }
 setupKit({
+  accent: () => P.route,
   load(spec) {
     P = MAP_PALETTES[spec.palette] || MAP_PALETTES.parchment;
     R3 = new THREE.WebGLRenderer({ canvas: document.getElementById("gl"), antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
@@ -327,17 +357,17 @@ setupKit({
   draw(x, t) {
     const { i, sc, lt } = sceneAt(t), dur = sc.end - sc.start, fly = .9;
     let { st, lt: llt } = camAt(i, t);
-    if (i > 0 && lt < fly) {  /* fly from the last place to this one, rising a little on the way */
+    if (i > 0 && lt < fly && ownChange(i)) {  /* fly from the last place to this one, rising a little on the way */
       const prev = S.scenes[i - 1], ps = camFor(prev, i - 1, prev.end - prev.start, prev.end - prev.start), k = ease(lt / fly);
       st = { look: ps.look.clone().lerp(st.look, k), dist: lerp(ps.dist, st.dist, k) * (1 + .45 * Math.sin(k * Math.PI)), el: lerp(ps.el, st.el, k), az: lerp(ps.az, st.az, k) };
     }
-    placeCam(st); CAM.AZ = st.az;
+    placeCam(st); CAM.AZ = st.az; CAM.NEAR = st.near || 1;
     CLOUDS.forEach(c => c.position.x = c.userData.x0 + Math.sin(t * .05 + c.userData.v * 9) * 3 + t * c.userData.v);
     R3.render(SCENE, CAM);
     x.drawImage(R3.domElement, 0, 0, W, H);
     shade(x);
     const io = inOut(lt, dur, .4, .3);
-    x.save(); x.globalAlpha = io.o * (i > 0 ? clamp((lt - fly * .7) / .3) : 1); overlay(x, sc, i, llt, dur, t); x.restore();
+    x.save(); x.globalAlpha = io.o * (i > 0 && ownChange(i) ? clamp((lt - fly * .7) / .3) : 1); overlay(x, sc, i, llt, dur, t); x.restore();
     x.save(); x.globalAlpha = io.o; headline(x, sc, llt); x.restore();
     compass(x, t);
     if (S.lang && S.lang !== "en") CAP.upper = false;

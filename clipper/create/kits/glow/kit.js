@@ -43,7 +43,7 @@ function background(x, t) {
 /* ------------------------------------------------------------------ neon pieces */
 /* a neon icon centred at (cx, cy), size px wide; k = draw-on progress 0..1 */
 function glowIcon(x, name, cx, cy, size, k = 1, tint = null, glow = 1) {
-  const parts = ICONS[iconName(name)], s = size / 100;
+  const parts = ICONS[iconName(name)], s = size / 100, a0 = x.globalAlpha;
   x.save(); x.translate(cx - size / 2, cy - size / 2); x.scale(s, s); x.lineCap = "round"; x.lineJoin = "round";
   parts.forEach((pt, i) => {
     const info = pathInfo(pt.d), c = NEON[pt.f] || tint || slot(pt.f || "a", i), kk = clamp(k * 1.25 - i * .25 / parts.length);
@@ -54,8 +54,8 @@ function glowIcon(x, name, cx, cy, size, k = 1, tint = null, glow = 1) {
     }
     const lw = 4.2 * (pt.w || 1);
     x.setLineDash([info.len * kk + .01, info.len + 10]);
-    x.strokeStyle = c; x.lineWidth = lw * 1.6; x.shadowColor = c; x.shadowBlur = 34 * glow; x.globalAlpha = .55; x.stroke(info.p2d);
-    x.globalAlpha = 1; x.shadowBlur = 14 * glow; x.lineWidth = lw; x.stroke(info.p2d);
+    x.strokeStyle = c; x.lineWidth = lw * 1.6; x.shadowColor = c; x.shadowBlur = 34 * glow; x.globalAlpha = a0 * .55; x.stroke(info.p2d);
+    x.globalAlpha = a0; x.shadowBlur = 14 * glow; x.lineWidth = lw; x.stroke(info.p2d);
     x.shadowBlur = 0; x.strokeStyle = mix(c, "#ffffff", .7); x.lineWidth = lw * .38; x.stroke(info.p2d);
   });
   x.restore();
@@ -110,11 +110,23 @@ function captions(x, sc, lt) {
 }
 
 /* ------------------------------------------------------------------ scene types */
+const actor = (x, prop, U, k) => glowIcon(x, prop, 0, 0, U, k, null, 1.1);
+const actOut = (x, sc, lt, dur, t, cy, U) => MV.stage(x, sc, lt, dur, t, W / 2, cy, U, actor, { ink: P.a, hot: P.c });
+const stopsOf = n => Array.from({ length: n }, (_, j) => [j % 2 ? 790 : 290, 660 + j * (580 / (Math.max(2, n) - 1))]);
+let CAMNOW = null;
+const near = y => CAMNOW ? MV.room(CAMNOW, y) : 1;
+function soloLabel(x, text, cx, k, j) {
+  const c = [P.a, P.b, P.c, P.a][j], fit = fitText(x, text, 780, 2, 76, 44, HEAD_FONT, "900"), h = fit.lines.length * fit.px * 1.14 + 50;
+  setFont(x, fit.px, HEAD_FONT, "900"); const w = Math.max(...fit.lines.map(l => x.measureText(l).width)) + 90;
+  x.save(); x.translate(cx, 1225); x.scale(lerp(.6, 1, outBack(k)), lerp(.6, 1, outBack(k))); neonRect(x, -w / 2, -h / 2, w, h, 34, c, 1, .16);
+  setFont(x, fit.px, HEAD_FONT, "900"); x.fillStyle = "#ffffff"; x.textAlign = "center"; x.textBaseline = "middle"; fit.lines.forEach((l, li) => x.fillText(l, 0, (li - (fit.lines.length - 1) / 2) * fit.px * 1.14 + 4)); x.restore();
+  neonText(x, String(j + 1), 150, 640, 120, c);
+}
 const DRAW = {
   title(x, sc, lt, dur, t) {
     const k = outCubic(lt / 1.1), cy = 880 + Math.sin(t * 1.3) * 14;
     rings(x, W / 2, cy, 300, t, P.a);
-    glowIcon(x, sc.prop, W / 2, cy, lerp(360, 480, outBack(lt / .8)), k, null, 1.1);
+    if (sc.act) actOut(x, sc, lt, dur, t, cy, 480); else glowIcon(x, sc.prop, W / 2, cy, lerp(360, 480, outBack(lt / .8)), k, null, 1.1);
   },
   focus(x, sc, lt, dur, t) {
     const cy = 880 + Math.sin(t * 1.1) * 12, r = 300;
@@ -122,9 +134,10 @@ const DRAW = {
     x.beginPath(); x.arc(0, 0, r * outCubic(lt / .7), 0, Math.PI * 2); x.stroke(); x.setLineDash([]);
     for (let i = 0; i < 3; i++) { const a = t * .8 + i * 2.09; x.fillStyle = [P.a, P.b, P.c][i]; x.shadowColor = x.fillStyle; x.beginPath(); x.arc(Math.cos(a) * r, Math.sin(a) * r, 14, 0, Math.PI * 2); x.fill(); }
     x.restore();
-    glowIcon(x, sc.prop, W / 2, cy, 400, outCubic(lt / 1.2));
+    if (sc.act) actOut(x, sc, lt, dur, t, cy, 430); else glowIcon(x, sc.prop, W / 2, cy, 400, outCubic(lt / 1.2));
   },
   list(x, sc, lt, dur, t) {
+    if (sc.view === "solo") { rings(x, W / 2, 860, 270, t, P.a); soloList(x, sc, lt, 860, 430, actor, soloLabel); return; }
     const items = sc.items.slice(0, 4), n = Math.max(1, items.length), gap = 26;
     const top = 620, total = 640, ch = Math.min(190, (total - gap * (n - 1)) / n);
     const y0 = top + (total - (ch * n + gap * (n - 1))) / 2;
@@ -170,7 +183,7 @@ const DRAW = {
     }
   },
   stat(x, sc, lt, dur, t) {
-    const st = sc.stat || {}, v = Number(st.value) || 0, k = Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.3);
+    const st = sc.stat || {}, v = Number(st.value) || 0, k = statCount(sc, lt, Math.abs(v) < 10 ? 1 : ease((lt - .25) / 1.3));
     const dec = Math.abs(v) < 10 && v % 1 ? 1 : 0, shown = numText(v * k, dec, v);
     const cy = 880, r = 330;
     x.save(); x.lineCap = "round";
@@ -179,7 +192,7 @@ const DRAW = {
     x.restore();
     const txt = `${st.prefix || ""}${shown}${st.suffix || ""}`;
     const fit = fitText(x, txt, 560, 1, 230, 90, HEAD_FONT, "900");
-    x.save(); const pk = outBack((lt - .1) / .5); x.translate(W / 2, cy); x.scale(pk, pk);
+    x.save(); const pk = statSize(sc, lt, outBack((lt - .1) / .5)); x.translate(W / 2, cy); x.scale(pk, pk);
     neonText(x, txt, 0, -10, fit.px, P.c); x.restore();
     if (st.label) {
       const lk = outCubic((lt - .9) / .5); x.save(); x.globalAlpha *= lk;
@@ -192,7 +205,7 @@ const DRAW = {
   },
   journey(x, sc, lt, dur, t) {
     const items = sc.items.slice(0, 4), n = Math.max(2, items.length);
-    const pts = items.map((_, j) => [j % 2 ? 790 : 290, 660 + j * (580 / (n - 1))]);
+    const pts = stopsOf(items.length);
     let d = `M${pts[0][0]} ${pts[0][1]}`;
     for (let j = 1; j < pts.length; j++) { const [ax, ay] = pts[j - 1], [bx, by] = pts[j]; d += ` C${ax} ${(ay + by) / 2} ${bx} ${(ay + by) / 2} ${bx} ${by}`; }
     const info = pts.length > 1 ? pathInfo(d) : null;
@@ -211,14 +224,14 @@ const DRAW = {
     items.forEach((it, j) => {
       const at = sc._times[j] ?? 0, k = outBack((lt - at) / .5);
       const [px, py] = pts[j], c = [P.a, P.b, P.c, P.a][j], on = k > 0;
-      x.save(); x.globalAlpha *= on ? 1 : .35;
+      x.save(); x.globalAlpha *= (on ? 1 : .35) * near(py);
       x.fillStyle = P.bg[0]; x.beginPath(); x.arc(px, py, 92, 0, Math.PI * 2); x.fill();
       x.strokeStyle = on ? c : rgba(c, .5); x.lineWidth = 6; x.shadowColor = c; x.shadowBlur = on ? 30 : 0; x.stroke(); x.shadowBlur = 0;
       if (on) glowIcon(x, it.prop || sc.prop, px, py, 112 * clamp(k, 0, 1.2), outCubic((lt - at) / .7), c, .7);
       x.restore();
       if (on) {
         const right = px < W / 2, tx = right ? px + 120 : px - 120, fit = fitText(x, it.text, 400, 2, 50, 32, BODY_FONT, "bold");
-        x.save(); x.globalAlpha *= clamp(k); setFont(x, fit.px, BODY_FONT, "bold"); x.fillStyle = "#fff"; x.textAlign = right ? "left" : "right"; x.textBaseline = "middle";
+        x.save(); x.globalAlpha *= clamp(k) * near(py); setFont(x, fit.px, BODY_FONT, "bold"); x.fillStyle = "#fff"; x.textAlign = right ? "left" : "right"; x.textBaseline = "middle";
         fit.lines.forEach((l, li) => x.fillText(l, tx, py + (li - (fit.lines.length - 1) / 2) * fit.px * 1.12)); x.restore();
       }
     });
@@ -226,7 +239,7 @@ const DRAW = {
   outro(x, sc, lt, dur, t) {
     const cy = 820 + Math.sin(t * 1.4) * 10;
     rings(x, W / 2, cy, 240, t, P.b);
-    glowIcon(x, sc.prop || "bell", W / 2, cy, 360, outCubic(lt / 1), null, 1.1);
+    if (sc.act) actOut(x, sc, lt, dur, t, cy, 370); else glowIcon(x, sc.prop || "bell", W / 2, cy, 360, outCubic(lt / 1), null, 1.1);
     const k = outBack((lt - .5) / .6);
     if (k > 0) {
       const pulse = 1 + .04 * Math.sin(t * 6);
@@ -241,18 +254,21 @@ const DRAW = {
 };
 
 /* ------------------------------------------------------------------ frame */
+const camOf = (sc, lt) => sceneCamera(sc, lt, sc.type === "journey" ? stopsOf(Math.min(4, sc.items.length)).map(([a, y]) => [a < W / 2 ? 500 : 580, y]) : sc.type === "compare" ? [[290, 900], [790, 900]] : null, sc.type === "compare" ? 1.45 : 1.28);
 function drawScene(x, i, t) {
   const sc = S.scenes[i], lt0 = t - sc.start, dur = sc.end - sc.start, io = inOut(lt0, dur, .4, .3);
   const lt = lt0 + (i === 0 ? HOOK_PREROLL : 0);  /* the very first frame already shows the hook */
   x.save(); x.globalAlpha = io.o;
   const zoom = 1 + .025 * clamp(lt / dur);
-  x.translate(W / 2, H / 2); x.scale(zoom, zoom); x.translate(-W / 2, -H / 2);
+  CAMNOW = camOf(sc, lt0);
+  if (CAMNOW) MV.apply(x, CAMNOW); else { x.translate(W / 2, H / 2); x.scale(zoom, zoom); x.translate(-W / 2, -H / 2); }
   (DRAW[sc.type] || DRAW.focus)(x, sc, lt, dur, t);
   x.restore();
   x.save(); x.globalAlpha = io.o; headline(x, sc, lt); x.restore();
   captions(x, sc, lt0);
 }
 setupKit({
+  accent: () => P.a,
   load(spec) {
     P = GLOW_PALETTES[spec.palette] || GLOW_PALETTES.cyber;
     const R = rnd(hash(spec.title || "glow"));
@@ -260,11 +276,11 @@ setupKit({
     spec.scenes.forEach(sc => { pathInfo; Object.values(ICONS[iconName(sc.prop)]).forEach(p => pathInfo(p.d)); });
   },
   draw(x, t) {
-    background(x, t);
-    const { i, sc, lt } = sceneAt(t);
+    const { i, sc, lt } = sceneAt(t), c = camOf(sc, lt);
+    x.save(); if (c) MV.far(x, c); background(x, t); x.restore();
     drawScene(x, i, t);
     /* light sweep on a scene change */
-    if (i > 0 && lt < .35) {
+    if (i > 0 && lt < .35 && ownChange(i)) {
       const k = lt / .35, sx = lerp(-400, W + 400, k);
       const g = x.createLinearGradient(sx - 200, 0, sx + 200, 0); g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(.5, rgba(P.a, .22)); g.addColorStop(1, "rgba(255,255,255,0)");
       x.fillStyle = g; x.fillRect(0, 0, W, H);
