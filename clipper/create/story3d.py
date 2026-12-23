@@ -469,8 +469,10 @@ ACTORS of a scene (0-4, the most important first): "id", "do" = what it does fro
 {acts}.
 - "with": the actor id or thing it does it to or with (chase, fight, attack, throw, push, give, hug, ride, talk ...); "holds": a thing in its hand;
   "become" needs "into": the cast id it turns into (any kind can become any other, before your eyes; go on with that id in the next scene);
+  show with "do" what the words say: "it climbed the trees" is "climb" (a tree is there by itself), a hunter is "chase" with "with";
   "count": 5 makes a group; "at": {at}; "face": left | right | camera | away; "label": a name tag, only when needed.
 THINGS of a scene (0-3): "name", "do" (and "then" at the cue): {does}; "size": tiny | small | big | huge; "count"; "at"; "label".
+  A meteor that hits: "meteor", "do": "fall", "then": "explode". A building that gets built: "do": "build" (it goes up at the cue).
 - names: {things}
 - Is the thing the story needs not in the list? Give it a short English name of one concrete object ("snake boat", "clay oven", "steam engine"): it is then
   built specially. At most {max_models} such names per video. Never a person or an animal (those are cast), never a place.
