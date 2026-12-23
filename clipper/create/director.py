@@ -13,7 +13,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import assets, director_motion as motion
+from . import assets, director_motion as motion, length
 
 ROOT = Path(__file__).resolve().parents[2]
 WORLDS = ROOT / "data" / "create" / "worlds"
@@ -33,6 +33,7 @@ KINDS = ("image", "actor", "table", "cup", "biscuit", "tin", "plant", "model")
 # Ready-made 3D objects, drawn by kits/director/props3d.js.
 PROPS_3D = ("tree", "bush", "rock", "mountain", "cloud", "house", "door", "boat", "horse", "chair", "throne", "bed", "grave",
             "lamp", "fire", "sword", "staff", "torch", "crown", "book")
+MAX_SHOTS, MAX_FILM, SHOT = 20, 120, 7  # shots, seconds of a film, seconds of a usual shot
 
 
 def _id(v):
@@ -77,7 +78,7 @@ def clean_world(raw):
             assets.resolve(a["ref"])
             item["ref"] = a["ref"]
         out["assets"][key] = item
-    for key, s in list(_mapping(raw, "sets").items())[:8]:
+    for key, s in list(_mapping(raw, "sets").items())[:12]:
         if not isinstance(s, dict) or (s.get("background") not in out["assets"] and (view != "3d" or s.get("background"))):
             raise ValueError("Each set must reference a background asset.")
         out["sets"][_id(key)] = {"name": _text(s.get("name"), 100), "background": s.get("background") or "",
@@ -90,7 +91,7 @@ def clean_world(raw):
                                          sun_power=_num(s.get("sun_power"), .1, 1.5, 1))
     if not out["sets"]:
         raise ValueError("Add at least one set.")
-    for key, e in list(_mapping(raw, "entities").items())[:60]:
+    for key, e in list(_mapping(raw, "entities").items())[:100]:
         if not isinstance(e, dict) or e.get("set") not in out["sets"]:
             raise ValueError("Each actor or prop must belong to an existing set.")
         kind = e.get("kind") if e.get("kind") in KINDS + (PROPS_3D if view == "3d" else ()) else "image"
@@ -150,7 +151,7 @@ def clean(raw):
     if not isinstance(raw.get("scenes"), list):
         raise ValueError("scenes must be a list of shots.")
     scenes, used = [], set()
-    for i, sc in enumerate((raw.get("scenes") or [])[:12]):
+    for i, sc in enumerate((raw.get("scenes") or [])[:MAX_SHOTS]):
         if not isinstance(sc, dict) or not _text(sc.get("narration")):
             continue
         sid = _id(sc.get("id") or f"shot_{i + 1:02d}")
@@ -332,6 +333,7 @@ def _recent(limit=4):
 def build_prompt(job, reuse=None):
     view = reuse["view"] if reuse else job.get("director_mode", "2d")
     three, tea = view == "3d", _wants_tea(job)
+    seconds = length.clean(job.get("seconds"), most=MAX_FILM)
     guide = {"story": {"idea": "<one sentence>", "beats": [{"when_where": "<time and place>", "happens": "<visible event>",
                                                              "objects": ["<object this event needs>"]}]},
              "title": "<title>", "description": "<1-2 sentences>", "hashtags": ["<tag>"], "tags": ["<search phrase>"]}
@@ -341,15 +343,16 @@ def build_prompt(job, reuse=None):
     prompt = ("Direct an original short animated film, not a slideshow of icons. Return JSON ONLY.\n"
               f"Topic: {job.get('topic') or 'an everyday moment with a surprising visual payoff'}. "
               f"Narration language: {'spoken Malayalam in Malayalam script' if job.get('lang') == 'ml' else 'English'}. "
-              f"About {job.get('seconds', 30)} seconds. Wishes: {job.get('notes', '')}\n"
-              "PLAN THE STORY FIRST, in \"story\": what makes THIS topic worth watching, then 4-8 beats, each a visible "
+              f"Wishes: {job.get('notes', '')}\n"
+              f"LENGTH (a scene is one shot): {length.rule(seconds, job.get('lang'), SHOT, MAX_FILM)}.\n"
+              "PLAN THE STORY FIRST, in \"story\": what makes THIS topic worth watching, then the beats the story needs, each a visible "
               "event with its time and place and the objects it needs. A life story, history or journey moves through "
               "different times and places. Two people talking in one spot is not a story unless the topic asks for it. "
               "Only then write the world and shots from those beats: every set, prop and movement must come from a beat. "
               "Do not add props just to fill a table or a hand.\n"
-              "Make 4-8 shots with concrete visible action, varied framing and a payoff; narration complements what "
+              "Make the shots from the beats, with concrete visible action, varied framing and a payoff; narration complements what "
               "happens. Captions, title and names spoken aloud use the narration language; directions and ids stay English. Do not repeat the same movement pattern from shot to shot: choose what the character is doing at "
-              "that moment of the story. Camera zoom 1-3.8. An entity belongs to ONE set: a character seen in two places needs one entity per set, with the same looks (or aged). At most 50 entities. at/until are fractions of shot duration; expressions "
+              "that moment of the story. Camera zoom 1-3.8. An entity belongs to ONE set: a character seen in two places needs one entity per set, with the same looks (or aged). At most 80 entities. at/until are fractions of shot duration; expressions "
               "neutral/curious/surprised/sad/happy/angry. Camera and action targets must exist in the same set as the shot.\n")
     if three:
         prompt += ("THIS IS A TRUE 3D SET, world.view is '3d'. Actors are articulated procedural characters about 3.3 units "

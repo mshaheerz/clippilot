@@ -26,7 +26,7 @@ right stays in view while you scroll and holds the main button of each step.
      also bigger in the right column. See the table below.
    - Right column: **Language** (voice, captions and title), **Voice** (the chosen one with ▶ to
      hear it; **Change** opens every service, its voices and its key box, see *Voices* below),
-     **Length** (30, 45 or 60 seconds), and under *Speaking speed and extra wishes* the speed and
+     **Length** (Auto, or 30 seconds to about 2:45, see *Length* below), and under *Speaking speed and extra wishes* the speed and
      wishes such as *funny tone* or *footer text KERALA KAALAM*.
 2. Click **Write script**. The page moves to **Script** and shows a note while the AI writes; in
    about a minute the script appears. Each scene is one row: on-screen title, what the voice says,
@@ -42,6 +42,20 @@ right stays in view while you scroll and holds the main button of each step.
    and YouTube stays private unless you chose Public.
 
 **Write + make video** does steps 3 and 4 in one go, without the chance to edit.
+
+## Length
+
+**Auto** (the default) lets the story decide: the AI first lists what has to happen, then gives each
+event its own scene. A quick fact stays around 20-35 seconds, a list or explainer 35-60, a story
+60-100, and a life story, history or mystery goes up to about 2:45. Pick 30 s to **Max** to set it yourself.
+
+- A YouTube Short ends at 3 minutes. When the voice runs over that, ClipPilot reads the script once more,
+  a little faster (up to 25%). If that is not enough it stops **before** drawing and asks you to remove a scene.
+- Director films go up to 2 minutes. Vault Game holds 2 to 8 facts, about a minute at most.
+- Drawing time grows with the length. 3D Low-Poly needs 10-20 minutes per minute of video on a laptop
+  without a graphics card; the other looks need about 1-5.
+- Over one minute, YouTube blocks a Short that has a copyright claim. Create's own voice, pictures and
+  sounds are fine; be careful when you add music in the editor.
 
 ## Trending → Create
 
@@ -175,10 +189,10 @@ python -m clipper.main --create job.json --no-upload
 
 ```json
 {"action": "both", "topic": "Why octopuses are so smart", "lang": "en", "style": "mix",
- "seconds": 45, "voice": "en-US-AndrewNeural", "rate": "+0%", "notes": "", "upload": false}
+ "seconds": "auto", "voice": "en-US-AndrewNeural", "rate": "+0%", "notes": "", "upload": false}
 ```
 
-`action` can be:
+`seconds` is `"auto"` or a number from 15 to 165. `action` can be:
 - `script`: writes `data/create/draft.json` only.
 - `render`: makes the video from `"script"` in the job, or from the draft.
 - `both`: writes the script and makes the video.

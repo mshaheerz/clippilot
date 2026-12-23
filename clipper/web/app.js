@@ -403,12 +403,22 @@ function cForm() {
   if (!S.cForm) {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(CF_KEY) || "{}"); } catch (e) { /* none */ }
-    S.cForm = Object.assign({ topic: "", lang: "ml", voice: "", style: "mix", seconds: 45, rate: "+0%", notes: "" }, saved);
+    S.cForm = Object.assign({ topic: "", lang: "ml", voice: "", style: "mix", seconds: "auto", rate: "+0%", notes: "" }, saved);
     if (!saved.voices2) { if (/^ml-IN-\w+$/.test(S.cForm.voice)) S.cForm.voice = ""; S.cForm.voices2 = true; } // once: move on to the livelier default
+    if (!saved.autoLength) { S.cForm.seconds = "auto"; S.cForm.autoLength = true; } // once: the story decides the length
   }
   return S.cForm;
 }
 function cKeep() { try { localStorage.setItem(CF_KEY, JSON.stringify(S.cForm)); } catch (e) { /* private mode */ } }
+
+/* what the chosen length means for the chosen look */
+function lengthNote(f) {
+  const auto = f.seconds === "auto", s = auto ? 0 : Number(f.seconds);
+  if (f.style === "vault") return auto ? "The AI picks 2 to 8 facts for the vault: about 25 to 60 seconds." : s > 60 ? "Vault Game holds 8 facts at most, about a minute." : "";
+  if (f.style === "director") return auto ? "The story decides: from 20 seconds to 2 minutes." : s > 120 ? "Director films are 2 minutes at most." : "";
+  const slow = f.style === "lowpoly" && (auto || s > 60) ? " Low-Poly draws slowly: 10 to 20 minutes for each minute of video." : "";
+  return (auto ? "The story decides: a quick fact stays short, a big story gets up to 2:45." : s > 120 ? "About 2:45. A YouTube Short ends at 3 minutes." : "") + slow;
+}
 
 /* the three steps: Idea -> Script -> Video */
 const C_STEPS = ["idea", "script", "video"];
@@ -511,7 +521,8 @@ function renderCreate() {
   lookCards($("#cStyle"), CLASSIC_KEYS.filter(k => C.styles.includes(k)).map(k => [k, STYLE_NAMES[k] || k]), f.style, v => { f.style = v; re(); });
   lookPreview(f.style);
   renderDirectorTools();
-  seg($("#cLen"), [[30, "30 s"], [45, "45 s"], [60, "60 s"]], Number(f.seconds), v => { f.seconds = v; re(); });
+  seg($("#cLen"), [["auto", "Auto"], [30, "30 s"], [45, "45 s"], [60, "60 s"], [90, "90 s"], [120, "2 min"], [165, "Max"]], f.seconds === "auto" ? "auto" : Number(f.seconds), v => { f.seconds = v; re(); });
+  $("#cLenNote").textContent = lengthNote(f);
   seg($("#cRate"), [["-10%", "Slower"], ["+0%", "Normal"], ["+10%", "Faster"]], f.rate, v => { f.rate = v; re(); });
   if (S.cStep === "idea") loadTrends();
   if (S.cStep === "script") renderScript(); // only when it is on screen: Director starts its stage there

@@ -2,7 +2,7 @@
 
 A job is a JSON file (the web panel writes data/create/job.json):
   {"action": "script" | "render" | "both", "topic": "...", "lang": "ml"|"en", "style": "mix"|"illustrated"|
-   "motion"|"whiteboard", "seconds": 45, "voice": "ml-IN-SobhanaNeural", "rate": "+0%", "notes": "...",
+   "motion"|"whiteboard", "seconds": "auto"|15-165, "voice": "ml-IN-SobhanaNeural", "rate": "+0%", "notes": "...",
    "script": {...edited script, optional...}, "upload": false}
 "script" writes data/create/draft.json for you to read and edit in the panel; "render" makes the video
 from the job's script (or the draft); "both" does it all in one go.
@@ -10,6 +10,7 @@ from the job's script (or the draft); "both" does it all in one go.
 import copy
 import datetime
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -24,6 +25,8 @@ CREATE = DATA / "create"
 DRAFT = CREATE / "draft.json"
 GAP = 0.35        # silence after each scene's narration
 MIN_SCENE = 2.2   # seconds
+TAIL = 0.6        # the fade-out after the last scene
+SHORT_LIMIT = 179.5  # a longer video is not a YouTube Short any more
 
 
 def _write(path: Path, data):
@@ -50,13 +53,13 @@ def make_script(cfg, job):
     if job.get("style") == "director":
         s = director.write(cfg, job)
     elif job.get("style") == "vault":
-        s = vault.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("seconds", 30), job.get("notes", ""), trends=trend_text)
+        s = vault.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("seconds"), job.get("notes", ""), trends=trend_text)
     elif job.get("style") in stylekit.CHOICES:  # a style kit (or "auto": the AI picks the kit)
         s = stylekit.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style"),
-                           job.get("seconds", 30), job.get("notes", ""), trends=trend_text)
+                           job.get("seconds"), job.get("notes", ""), trends=trend_text)
     else:
         s = script.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style", "mix"),
-                         job.get("seconds", 45), job.get("notes", ""), trends=trend_text)
+                         job.get("seconds"), job.get("notes", ""), trends=trend_text)
     draft = {"job": {k: job.get(k) for k in ("topic", "lang", "style", "seconds", "voice", "rate", "notes", "trending", "image_provider", "director_mode", "auto_repair")},
              "script": s, "written": datetime.datetime.now().isoformat(timespec="seconds")}
     _write(DRAFT, draft)
@@ -75,7 +78,6 @@ def _read_scenes(s, job, v, wd):
             secs = vault.spoken(secs, words)
         dur = vault.scene_len(sc, secs) if s.get("kit") == "vault" else max(MIN_SCENE, secs + GAP)
         if s.get("kit") == "director":
-            import math
             dur = math.ceil(max(dur, sc.get("seconds", MIN_SCENE)) * render.FPS) / render.FPS
         scenes.append({**sc, "start": round(t, 3), "end": round(t + dur, 3), "speech_end": round(secs, 3),
                        "words": [{"t": w["t"], "text": w["text"]} for w in words]})
@@ -84,6 +86,28 @@ def _read_scenes(s, job, v, wd):
         files.append((mp3, dur))
         t += dur
     return scenes, files, t
+
+
+def faster(rate, need):
+    """The speaking speed that makes a reading `need` times shorter, or None when that would sound rushed."""
+    now = 1 + int((rate or "+0%").rstrip("%")) / 100
+    pct = math.ceil((now * need - 1) * 100) + 2  # the pauses between scenes do not shrink
+    return f"{pct:+d}%" if pct <= 25 else None
+
+
+def _fit(s, job, v, wd, scenes, files, t):
+    """Keep the video a Short: a script that runs over 3 minutes is read a little faster, once, before any drawing."""
+    if t + TAIL <= SHORT_LIMIT:
+        return scenes, files, t
+    said = f"{int(t // 60)}:{int(t % 60):02d}"
+    rate = faster(job.get("rate"), t / (SHORT_LIMIT - TAIL))
+    if rate:
+        progress("reading a little faster", f"{said} is over the 3 minutes of a Short: speed {rate}", 0, actor="Voice")
+        scenes, files, t = _read_scenes(s, {**job, "rate": rate}, v, wd)
+        if t + TAIL <= SHORT_LIMIT:
+            return scenes, files, t
+    raise RuntimeError(f"This script takes {said} to read, and a YouTube Short ends at 3:00. Remove a scene or two in "
+                       "the Script step and make the video again.")
 
 
 def build(cfg, s, job, wd: Path):
@@ -101,8 +125,10 @@ def build(cfg, s, job, wd: Path):
         job["voice_note"] = f"{e}. Read by the free Edge voice instead."
         log.warning("%s", job["voice_note"])
         progress("switching to the free Edge voice", str(e)[:160], 0, actor="Voice")
-        scenes, files, t = _read_scenes(s, job, backup, wd)
-    t += 0.6  # a short tail for the fade-out
+        v = backup
+        scenes, files, t = _read_scenes(s, job, v, wd)
+    scenes, files, t = _fit(s, job, v, wd, scenes, files, t)
+    t += TAIL
     audio = wd / "narration.m4a"
     ins, chains = [], []
     for i, (f, d) in enumerate(files):

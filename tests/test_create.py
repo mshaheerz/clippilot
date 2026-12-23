@@ -14,7 +14,7 @@ os.environ["CLIPPILOT_NO_PROGRESS"] = "1"
 
 import logging  # noqa: E402
 logging.getLogger("clipper").disabled = True  # never write the real data/clipper.log
-from clipper.create import script, voice  # noqa: E402
+from clipper.create import length, script, voice  # noqa: E402
 from clipper.platforms import base  # noqa: E402
 
 SCRIPT = {"title": "Octopus facts", "description": "Three hearts.", "hashtags": ["#octopus", "shorts", " "],
@@ -50,9 +50,48 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(script._json('Sure!\n{"a": 1}\nDone')["a"], 1)
 
     def test_length_plan(self):
-        self.assertEqual(script._seconds_plan(45, "en")[0], 8)
-        self.assertLessEqual(script._seconds_plan(90, "ml")[0], 12)
-        self.assertGreaterEqual(script._seconds_plan(10, "en")[0], 4)
+        self.assertEqual(length.plan(45, "en")[0], 8)
+        self.assertGreaterEqual(length.plan(10, "en")[0], 4)
+        self.assertEqual(length.plan(165, "ml")[0], 30)  # a long story gets more scenes, not longer ones
+
+    def test_length_can_follow_the_story(self):
+        self.assertEqual([length.clean(v) for v in ("auto", 0, None, "x", 5, "90", 999)], [0, 0, 0, 0, 15, 90, 165])
+        asked, auto = length.rule(60, "en"), length.rule(0, "en")
+        self.assertIn("about 60 seconds", asked)
+        self.assertIn("YOU decide", auto)
+        self.assertIn("100-165 seconds", auto)
+        self.assertIn("100-120 seconds", length.rule(0, "en", most=120))
+        from clipper.create import director, stylekit, vault
+        self.assertIn("YOU decide", stylekit.build_prompt("x", "en", "glow", 0))
+        self.assertIn("YOU decide", director.build_prompt({"topic": "x", "seconds": "auto"}))
+        self.assertIn("about 120 seconds", director.build_prompt({"topic": "x", "seconds": 165}))
+        self.assertEqual(vault.reveal_count(30), "EXACTLY 3")
+        self.assertIn("between 2 and 8", vault.reveal_count(0))
+
+    def test_long_scripts_keep_all_their_scenes(self):
+        from clipper.create import stylekit
+        scenes = [{"caption": f"c{i}", "narration": "Hello there."} for i in range(30)]
+        self.assertEqual(len(script.clean({"scenes": scenes})["scenes"]), 30)
+        self.assertEqual(len(stylekit.clean({"scenes": scenes}, "glow")["scenes"]), 30)
+
+    def test_too_long_reading_is_sped_up_once_or_refused_before_drawing(self):
+        from clipper.create import pipeline
+        rates = []
+
+        def read(result):
+            def go(s, job, v, wd):
+                rates.append(job["rate"])
+                return ["scene"], ["file"], result
+            return go
+        with mock.patch.object(pipeline, "progress"):
+            with mock.patch.object(pipeline, "_read_scenes", read(172)):
+                self.assertEqual(pipeline._fit({}, {"rate": "+0%"}, "v", None, [], [], 190)[2], 172)
+                self.assertEqual(pipeline._fit({}, {"rate": "+0%"}, "v", None, [], [], 170)[2], 170)
+            self.assertEqual(rates, ["+9%"])
+            with mock.patch.object(pipeline, "_read_scenes", read(185)), self.assertRaisesRegex(RuntimeError, "3:10"):
+                pipeline._fit({}, {"rate": "+0%"}, "v", None, [], [], 190)
+            with self.assertRaisesRegex(RuntimeError, "Remove a scene"):
+                pipeline._fit({}, {"rate": "+0%"}, "v", None, [], [], 300)
 
 
 class VoiceTests(unittest.TestCase):
@@ -154,7 +193,8 @@ class PanelJobTests(unittest.TestCase):
         j = webpanel._create_job({"lang": "ml", "voice": "en-US-AndrewNeural", "seconds": "999", "style": "3d",
                                   "rate": "rm -rf", "topic": "x" * 900})
         self.assertEqual(j["voice"], "ml-IN-MidhunNeural+tuned")
-        self.assertEqual((j["seconds"], j["style"], j["rate"], len(j["topic"])), (90, "mix", "+0%", 500))
+        self.assertEqual((j["seconds"], j["style"], j["rate"], len(j["topic"])), (165, "mix", "+0%", 500))
+        self.assertEqual(webpanel._create_job({"seconds": "auto"})["seconds"], "auto")
         with self.assertRaises(ValueError):
             webpanel._check_script({"scenes": [{"narration": " "}]})
 

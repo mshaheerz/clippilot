@@ -4,6 +4,7 @@ import re
 
 from ..ai import ai_name, chat
 from ..common import progress
+from . import length
 
 LANGS = {"ml": "Malayalam (Malayalam script; everyday spoken Malayalam, common English words may stay English; write the "
              "narration the way a lively storyteller talks to a friend: short sentences, a comma where they would "
@@ -23,8 +24,8 @@ likeness, no brands, no copyrighted characters.
 
 TOPIC: {topic}
 LANGUAGE of narration, captions, title, description: {lang}
-LENGTH: about {seconds} seconds of narration = {scenes} scenes (each scene's narration 1-2 short spoken sentences,
-about {words} words for the whole Short).
+LENGTH: {length}
+(each scene's narration 1-2 short spoken sentences).
 STYLE: {style}.
 {extra}
 Make it something people do not scroll past: scene 1 is the HOOK (a surprising question, bold claim or
@@ -84,12 +85,6 @@ The narration must read naturally out loud in the language (numbers as words a v
 """
 
 
-def _seconds_plan(seconds, lang):
-    scenes = max(4, min(12, round(seconds / 5.5)))
-    words = int(seconds * (1.7 if lang == "ml" else 2.5))
-    return scenes, words
-
-
 TREND_TOPIC = """pick ONE item from this list of what people in India are searching and reading about RIGHT NOW,
 the one that makes the best {lang_name} Short for a general audience (curiosity, nostalgia, explainer, fun facts,
 "what is X and why is everyone talking about it"). Do NOT pick: deaths, accidents, crimes, disasters, violence,
@@ -106,13 +101,12 @@ TREND_FIELDS = ('"trend": "the list item you picked, word for word", '
                 '"trend_why": "max 20 words, in English: why it makes a good Short",\n  ')
 
 
-def write(cfg, topic, lang="en", style="mix", seconds=45, notes="", trends=None):
+def write(cfg, topic, lang="en", style="mix", seconds=length.AUTO, notes="", trends=None):
     """-> dict with title, description, hashtags, brand, theme, scenes (not yet timed).
     trends: a numbered list (text) of what is trending: Claude picks one and says which and why."""
     lang = lang if lang in LANGS else "en"
     style = style if style in STYLES else "mix"
-    seconds = max(15, min(90, int(seconds or 45)))
-    scenes, words = _seconds_plan(seconds, lang)
+    seconds = length.clean(seconds)
     topic = (topic or "").strip() or ("you choose: an engaging evergreen topic people love to share "
                                       "(nostalgia, surprising facts, a short moral story, how something works)")
     if trends:
@@ -120,9 +114,9 @@ def write(cfg, topic, lang="en", style="mix", seconds=45, notes="", trends=None)
     extra = f"EXTRA WISHES from the creator: {notes.strip()}\n" if notes and notes.strip() else ""
     who = ai_name(cfg["llm_model"])
     progress("picking a trending topic and writing the script" if trends else "writing the script",
-             f"{'trending list' if trends else topic[:80]} | {lang} | {style} | ~{seconds}s", actor=who)
+             f"{'trending list' if trends else topic[:80]} | {lang} | {style} | {length.name(seconds)}", actor=who)
     from ..tagging import CATEGORY_HINT
-    prompt = PROMPT.format(categories=CATEGORY_HINT, trend_fields=TREND_FIELDS if trends else "", topic=topic, lang=LANGS[lang], seconds=seconds, scenes=scenes, words=words,
+    prompt = PROMPT.format(categories=CATEGORY_HINT, trend_fields=TREND_FIELDS if trends else "", topic=topic, lang=LANGS[lang], length=length.rule(seconds, lang),
                            style=STYLES[style], extra=extra)
     last = None
     for attempt in range(2):
@@ -180,4 +174,4 @@ def clean(data, style="mix"):
     return {**keep, "title": str(data.get("title") or scenes[0]["caption"] or "Short").strip()[:100],
             "description": str(data.get("description") or "").strip()[:1500],
             "hashtags": [t for t in tags if t][:15], "brand": str(data.get("brand") or "").strip()[:60],
-            "theme": {k: v for k, v in theme.items() if k in ("card", "border", "accent")}, "scenes": scenes[:16]}
+            "theme": {k: v for k, v in theme.items() if k in ("card", "border", "accent")}, "scenes": scenes[:length.MAX_SCENES]}

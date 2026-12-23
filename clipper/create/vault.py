@@ -50,7 +50,7 @@ LANGUAGE of narration, captions, title, description: {lang}
 The dial part (three numbers, watch the dial, the stops, "I'm in") is written already. You write:
 - "hook": one spoken sentence (max 14 words) that says what is locked in the vault and makes people want it, naming the
   topic, e.g. "They locked the ocean's strangest secret in this vault."; "plate": the same in max 3 words (a metal plate).
-- "reveals": EXACTLY {reveals} of them, what is inside, told as one little story with the best part last. Each: "narration" 1-2 short
+- "reveals": {reveals} of them, what is inside, told as one little story with the best part last. Each: "narration" 1-2 short
   spoken sentences (about {words} words), "caption" max 4 words, "prop" one picture. The first one pays off the hook at once.
 - "cta": one spoken sentence that asks people to comment the three numbers they saw. Only promise to send or give
   something if the extra wishes say the creator will do it. "close": max 4 words for the last plate, e.g. "DID YOU SEE THEM?"
@@ -74,7 +74,13 @@ Answer ONLY with JSON:
 
 
 def reveal_count(seconds):
-    """The dial part takes about 13 s and the ending 4 s; a reveal about 5 s."""
+    """The dial part takes about 13 s and the ending 4 s; a reveal about 5 s. No length: the story decides."""
+    if not seconds:
+        return f"between 2 and {MAX_REVEALS}, as many as the topic has good things to tell,"
+    return f"EXACTLY {_reveals(seconds)}"
+
+
+def _reveals(seconds):
     return max(1, min(MAX_REVEALS, round((seconds - 16) / 5)))
 
 
@@ -167,15 +173,15 @@ def clean(data, kit=None):
             "close": _text(data.get("close"), 28, lang) or say["close"], "brand": "", "theme": {}, "scenes": scenes}
 
 
-def write(cfg, topic, lang="en", seconds=30, notes="", trends=None):
+def write(cfg, topic, lang="en", seconds=0, notes="", trends=None):
     """AI writes the hook, the reveals and the ending. -> clean script."""
     from ..ai import ai_name, chat
     from ..common import progress
     from ..tagging import CATEGORY_HINT
-    from . import stylekit
+    from . import length, stylekit
     from .script import TREND_FIELDS, TREND_TOPIC
     lang = lang if lang in LINES else "en"
-    seconds = max(15, min(90, int(seconds or 30)))
+    seconds = length.clean(seconds)
     topic = (topic or "").strip() or "you choose: a surprising true fact or a useful tip people love to share"
     if trends:
         topic = TREND_TOPIC.format(lang_name="Malayalam" if lang == "ml" else "English", trends=trends)
@@ -185,7 +191,7 @@ def write(cfg, topic, lang="en", seconds=30, notes="", trends=None):
                            props=", ".join(stylekit.PROPS), max_custom=stylekit.MAX_CUSTOM, palettes=" | ".join(PALETTES),
                            trend_fields=TREND_FIELDS if trends else "", categories=CATEGORY_HINT)
     who = ai_name(cfg["llm_model"])
-    progress("writing the script", f"{topic[:80] if not trends else 'trending list'} | {lang} | {NAME} | ~{seconds}s", actor=who)
+    progress("writing the script", f"{topic[:80] if not trends else 'trending list'} | {lang} | {NAME} | {length.name(seconds)}", actor=who)
     last = None
     for attempt in range(2):
         text = chat(cfg["llm_model"], prompt if not attempt else

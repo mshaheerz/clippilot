@@ -19,6 +19,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from . import length
+
 KITS_DIR = Path(__file__).resolve().parent / "kits"
 KITS = {
     "lowpoly": {"name": "3D Low-Poly", "palettes": ["meadow", "golden", "dusk", "night", "snow", "desert"],
@@ -282,13 +284,14 @@ No real footage, no real people's likeness, no brands, no copyrighted characters
 
 TOPIC: {topic}
 LANGUAGE of narration, captions, title, description: {lang}
-LENGTH: about {seconds} seconds of narration = {scenes} scenes, about {words} words in total
+LENGTH: {length}
 (each scene's narration 1-2 short spoken sentences).
 {kit_rule}
 {extra}
 Scene 1 is the HOOK (a surprising question or bold claim in the first 2 seconds, type "title"), then a clear
 story/explainer with a payoff, the last scene a short call to action (type "outro", e.g. "Follow for more").
-Facts must be true and not misleading. Use a VARIETY of scene types.
+Facts must be true and not misleading. Use a VARIETY of scene types: never the same type
+three times in a row, and a different picture in neighbouring scenes.
 
 SCENE TYPES (pick per scene):
 - "title": hook headline + one big prop.
@@ -328,14 +331,8 @@ LANGS = {"ml": "Malayalam (Malayalam script; everyday spoken Malayalam, common E
          "en": "English (simple, punchy, spoken English)"}
 
 
-def _plan(seconds, lang):
-    scenes = max(4, min(9, round(seconds / 6)))
-    return scenes, int(seconds * (1.7 if lang == "ml" else 2.5))
-
-
 def build_prompt(topic, lang, kit, seconds, notes="", trends_prompt=None, trend_fields=""):
     from ..tagging import CATEGORY_HINT
-    scenes, words = _plan(seconds, lang)
     if kit in KITS:
         kit_rule = f"VISUAL STYLE KIT: {KITS[kit]['name']} = {KITS[kit]['about']}."
         kit_field, pal = "", " | ".join(KITS[kit]["palettes"])
@@ -348,26 +345,26 @@ def build_prompt(topic, lang, kit, seconds, notes="", trends_prompt=None, trend_
     camera_rule = ('"camera" (3D only): orbit | dolly | pan | rise | static: how the camera moves in that scene.'
                    if kit in ("lowpoly", "auto", None, "") else 'Leave "camera" out.')
     extra = f"EXTRA WISHES from the creator: {notes.strip()}\n" if notes and notes.strip() else ""
-    return PROMPT.format(topic=trends_prompt or topic, lang=LANGS.get(lang, LANGS["en"]), seconds=seconds,
-                         scenes=scenes, words=words, kit_rule=kit_rule, extra=extra, props=", ".join(PROPS), max_custom=MAX_CUSTOM,
+    return PROMPT.format(topic=trends_prompt or topic, lang=LANGS.get(lang, LANGS["en"]), length=length.rule(seconds, lang, 6),
+                         kit_rule=kit_rule, extra=extra, props=", ".join(PROPS), max_custom=MAX_CUSTOM,
                          camera_rule=camera_rule, kit_field=kit_field, trend_fields=trend_fields, palette_hint=pal, categories=CATEGORY_HINT)
 
 
-def write(cfg, topic, lang="en", kit="auto", seconds=30, notes="", trends=None):
+def write(cfg, topic, lang="en", kit="auto", seconds=0, notes="", trends=None):
     """AI writes the kit spec (and picks the kit for "auto"). -> clean spec (scenes not yet timed)."""
     from ..ai import ai_name, chat
     from ..common import progress
     from .script import TREND_TOPIC, TREND_FIELDS  # same trend rules as the classic styles
     lang = lang if lang in LANGS else "en"
     kit = kit if kit in CHOICES else "auto"
-    seconds = max(15, min(90, int(seconds or 30)))
+    seconds = length.clean(seconds)
     topic = (topic or "").strip() or ("you choose: an engaging evergreen topic people love to share "
                                       "(surprising facts, how something works, a useful tip)")
     tp = TREND_TOPIC.format(lang_name="Malayalam" if lang == "ml" else "English", trends=trends) if trends else None
     prompt = build_prompt(topic, lang, kit, seconds, notes, tp, TREND_FIELDS if trends else "")
     who = ai_name(cfg["llm_model"])
     progress("writing the script" + (" and picking a style kit" if kit == "auto" else ""),
-             f"{topic[:80] if not trends else 'trending list'} | {lang} | {KITS.get(kit, {}).get('name', 'Auto')} | ~{seconds}s",
+             f"{topic[:80] if not trends else 'trending list'} | {lang} | {KITS.get(kit, {}).get('name', 'Auto')} | {length.name(seconds)}",
              actor=who)
     last = None
     for attempt in range(2):
@@ -462,7 +459,7 @@ def clean(data, kit="auto"):
     """Check and tidy a kit spec (from the AI or edited in the panel). Raises ValueError if unusable."""
     if not isinstance(data, dict):
         raise ValueError("the script must be a JSON object")
-    raw = [s for s in (data.get("scenes") or []) if isinstance(s, dict)][:12]
+    raw = [s for s in (data.get("scenes") or []) if isinstance(s, dict)][:length.MAX_SCENES]
     custom = clean_custom(data.get("custom_props"))
     scenes = [c for c in (clean_scene(s, i, len(raw), kit, custom) for i, s in enumerate(raw)) if c]
     if not scenes:

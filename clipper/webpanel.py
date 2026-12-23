@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent  # the ClipPilot folder
 sys.path.insert(0, str(ROOT))
 from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdlib + yaml only)
 from clipper.create import trends as ctrends, voice as cvoice  # noqa: E402  (stdlib only)
-from clipper.create import assets as cart, director as cdirector, stylekit as cstylekit  # noqa: E402
+from clipper.create import assets as cart, director as cdirector, length as clength, stylekit as cstylekit  # noqa: E402
 from clipper.create import director_quality as cquality  # noqa: E402
 from clipper import tagging, cuts as ccuts  # noqa: E402  (cuts: read-only look-ups, stdlib only)
 from clipper.editor import api as editor_api  # noqa: E402  (Editing page; stdlib only)
@@ -996,13 +996,10 @@ def create_payload(local=True):
 def _create_job(b):
     lang = b.get("lang") if b.get("lang") in cvoice.VOICES else "en"
     voices = [v for v, _ in cvoice.VOICES[lang]]
-    try:
-        seconds = max(15, min(90, int(b.get("seconds") or 45)))
-    except (TypeError, ValueError):
-        seconds = 45
     rate = str(b.get("rate") or "+0%")
     return {"topic": str(b.get("topic") or "").strip()[:500], "lang": lang,
-            "style": b.get("style") if b.get("style") in CREATE_STYLES else "mix", "seconds": seconds,
+            "style": b.get("style") if b.get("style") in CREATE_STYLES else "mix",
+            "seconds": clength.clean(b.get("seconds")) or "auto",
             "voice": b.get("voice") if b.get("voice") in voices else voices[0],
             "rate": rate if cvoice.RATE_OK.match(rate) else "+0%", "notes": str(b.get("notes") or "").strip()[:500],
             "image_provider": b.get("image_provider") if b.get("image_provider") in ("codex", "antigravity") else "manual",
