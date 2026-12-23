@@ -553,7 +553,7 @@ function renderCreate() {
     if (v === "blender" && !C.blender) { toast("Blender is not on this computer. Install it from blender.org (free), then restart ClipPilot.", true); return; }
     f.renderer = v; re();
   });
-  $("#cRendererNote").textContent = f.renderer === "blender" ? "Softer light and shadows, but very slow: count on an hour or more for a video." : C.blender ? "" : "Blender is optional: install it free from blender.org to choose it here.";
+  $("#cRendererNote").textContent = f.renderer === "blender" ? "Softer light and shadows, but very slow: an hour or more for each minute of video." : C.blender ? "" : "Blender is optional: install it free from blender.org to choose it here.";
   $("#cCost").textContent = costNote(f);
   for (const b of $$("#cKit .look-card, #cStyle .look-card")) { // the cards are built once: only the figure changes
     const e = tokensFor(b.dataset.v === "classic" ? S.cClassic || "mix" : b.dataset.v, f.lang, f.seconds), t = $(".look-cost", b);

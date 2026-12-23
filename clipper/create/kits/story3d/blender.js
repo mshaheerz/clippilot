@@ -31,8 +31,9 @@ function collect(scene, E, sunDir, uw) {
     else if (m.isShaderMaterial) { /* the air around the globe */ }
     else if (o.isPoints) { if (m.vertexColors && m.size < 1 && o.geometry.drawRange.count > 0 && scene === world) items.push({ dots: geo(o.geometry), size: m.size, m: o.matrixWorld.toArray(), glow: m.blending === THREE.AdditiveBlending ? 1 : 0 }); }
     else if (o.isMesh && o.geometry.attributes.position) {
-      const it = { geo: geo(o.geometry), id: o.uuid, m: o.matrixWorld.toArray(), color: m.color ? col(m.color) : [1, 1, 1], vc: m.vertexColors ? 1 : 0, rough: m.roughness ?? 1, metal: m.metalness ?? 0, op: m.transparent ? m.opacity : 1, flat: m.isMeshBasicMaterial ? 1 : 0, two: m.side !== THREE.FrontSide ? 1 : 0 };
+      const it = { geo: geo(o.geometry), id: o.uuid, m: o.matrixWorld.toArray(), color: m.color ? col(m.color) : [1, 1, 1], vc: m.vertexColors ? 1 : 0, rough: m.roughness ?? 1, metal: m.metalness ?? 0, op: m.transparent ? m.opacity : 1, flat: m.isMeshBasicMaterial ? 1 : 0, two: m.side === THREE.DoubleSide ? 1 : 0, inside: m.side === THREE.BackSide ? 1 : 0, cast: o.castShadow ? 1 : 0 };
       if (m.emissive && m.emissiveIntensity > 0 && m.emissive.getHex()) it.emit = col(m.emissive).map(v => v * m.emissiveIntensity);
+      if (m.emissiveMap) { it.lit = tex(m.emissiveMap); it.shine = Math.round(m.emissiveIntensity * 50) / 50; delete it.emit; } if (it.two && it.vc && o.isInstancedMesh) it.leaf = 1;
       if (m.map) { it.map = tex(m.map); it.alpha = m.transparent ? 1 : 0; }
       if (o.isInstancedMesh) { const n = o.count, key = o.uuid + "." + o.instanceMatrix.version + "." + n; if (!n) return; used.add(key); it.inst = key; if (!BL.sent.has(key)) { BL.sent.set(key, 1); geos.push({ key, mats: put(new Float32Array(o.instanceMatrix.array.slice(0, n * 16))), cols: o.instanceColor ? put(new Float32Array(o.instanceColor.array.slice(0, n * 3))) : null }); } }
       items.push(it);

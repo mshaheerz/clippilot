@@ -16,6 +16,7 @@ from mathutils import Matrix, Vector
 TURN = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 GEO, INST, IMG, OBJ, MATS = {}, {}, {}, {}, {}
 LIGHTS, FOG = [], {}
+AIR = 1.0  # how much brighter the air is made
 
 
 def matrix(a):
@@ -23,7 +24,8 @@ def matrix(a):
 
 
 def fog_group():
-    """Shader group: far things fade into the air, exactly as on the page (exponential squared fog)."""
+    """Shader group: far things fade into the air as on the page (exponential squared fog). The page mixes the air in after its film
+    curve, Blender before it, where bright air counts for much more: so less of it, and brighter."""
     g = bpy.data.node_groups.new("air", "ShaderNodeTree")
     g.interface.new_socket("in", in_out="INPUT", socket_type="NodeSocketShader")
     g.interface.new_socket("out", in_out="OUTPUT", socket_type="NodeSocketShader")
@@ -35,14 +37,17 @@ def fog_group():
     path, only, em, mix = n.new("ShaderNodeLightPath"), n.new("ShaderNodeMath"), n.new("ShaderNodeEmission"), n.new("ShaderNodeMixShader")
     only.operation = "MULTIPLY"
     link(d.outputs["View Distance"], dens.inputs[0]); link(dens.outputs[0], sq.inputs[0]); link(sq.outputs[0], neg.inputs[0])
-    link(neg.outputs[0], ex.inputs[0]); link(ex.outputs[0], one.inputs[1]); link(one.outputs[0], only.inputs[0])
+    link(neg.outputs[0], ex.inputs[0]); link(ex.outputs[0], one.inputs[1])
+    less = n.new("ShaderNodeMath")
+    less.operation, less.inputs[1].default_value, em.inputs[1].default_value = "POWER", 1.9, AIR
+    link(one.outputs[0], less.inputs[0]); link(less.outputs[0], only.inputs[0])
     link(path.outputs["Is Camera Ray"], only.inputs[1]); link(only.outputs[0], mix.inputs[0])
     link(i.outputs[0], mix.inputs[1]); link(em.outputs[0], mix.inputs[2]); link(mix.outputs[0], o.inputs[0])
     FOG.update(group=g, density=dens.inputs[1], color=em.inputs[0])
 
 
 def material(it):
-    key = json.dumps([it.get(k) for k in ("color", "vc", "rough", "metal", "op", "flat", "emit", "map", "alpha", "water", "dark", "under", "glow")])
+    key = json.dumps([it.get(k) for k in ("color", "vc", "rough", "metal", "op", "flat", "emit", "map", "alpha", "water", "dark", "under", "glow", "leaf", "lit", "shine", "two")])
     if key in MATS:
         return MATS[key]
     m = bpy.data.materials.new("m")
@@ -90,19 +95,43 @@ def material(it):
         p.inputs["Emission Color"].default_value, p.inputs["Emission Strength"].default_value = (*it["emit"], 1), 1
     if it.get("op", 1) < 1:
         p.inputs["Alpha"].default_value = it["op"]
+    if it.get("leaf"):  # blades of grass and leaves have no thickness: lit as the ground under them, or half of them would be black
+        up = n.new("ShaderNodeCombineXYZ")
+        up.inputs[2].default_value = 1
+        link(up.outputs[0], p.inputs["Normal"])
+        if source:
+            link(source, p.inputs["Emission Color"])
+        else:
+            p.inputs["Emission Color"].default_value = col
+        p.inputs["Emission Strength"].default_value = .22
+    if it.get("lit") in IMG:  # lighted windows
+        a = n.new("ShaderNodeTexImage")
+        a.image = IMG[it["lit"]]
+        link(a.outputs["Color"], p.inputs["Emission Color"])
+        p.inputs["Emission Strength"].default_value = it.get("shine", 1)
     air = n.new("ShaderNodeGroup")
     air.node_tree = FOG["group"]
     link(p.outputs[0], air.inputs[0])
     link(air.outputs[0], out.inputs[0])
+    if (it.get("alpha") or it.get("water") or it.get("op", 1) < 1) and hasattr(m, "surface_render_method"):
+        m.surface_render_method = "BLENDED"  # smooth instead of grainy
+    if it.get("two") == 0:  # the page looks through the back of a surface (a cave wall between camera and room)
+        m.use_backface_culling = True
+        if bpy.context.scene.render.engine == "CYCLES":
+            side, clear, pick = n.new("ShaderNodeNewGeometry"), n.new("ShaderNodeBsdfTransparent"), n.new("ShaderNodeMixShader")
+            link(side.outputs["Backfacing"], pick.inputs[0]); link(air.outputs[0], pick.inputs[1]); link(clear.outputs[0], pick.inputs[2])
+            link(pick.outputs[0], out.inputs[0])
     MATS[key] = m
     return m
 
 
-def mesh_of(g, inst=None, dots=None):
+def mesh_of(g, inst=None, dots=None, inside=False):
     pos, idx = g["pos"], g.get("idx")
     if idx is None:
         idx = np.arange(len(pos), dtype=np.uint32)
     nor, col = g.get("nor"), g.get("col")
+    if inside:  # seen from within, like a cave
+        idx, nor = idx[:len(idx) // 3 * 3].reshape(-1, 3)[:, ::-1].ravel(), None if nor is None else -nor
     if dots:  # every dot a small shining octahedron
         s = dots * .22
         base = np.array([[s, 0, 0], [-s, 0, 0], [0, s, 0], [0, -s, 0], [0, 0, s], [0, 0, -s]], np.float32)
@@ -182,7 +211,7 @@ def place(head):
             elif it.get("dots"):
                 me = mesh_of(GEO[it["dots"]], dots=it["size"])
             else:
-                me = mesh_of(GEO[it["geo"]], INST.get(it.get("inst")))
+                me = mesh_of(GEO[it["geo"]], INST.get(it.get("inst")), inside=bool(it.get("inside")))
             ob = OBJ[key] = bpy.data.objects.new("o", me)
             coll.objects.link(ob)
         if it.get("dots"):
@@ -194,6 +223,7 @@ def place(head):
             ob.data.materials.append(mat)
         elif ob.data.materials[0] != mat:
             ob.data.materials[0] = mat
+        ob.visible_shadow = bool(it.get("cast", 1)) and not it.get("water")
         ob.matrix_world = TURN @ matrix(it["m"])
     for key in [k for k in OBJ if k not in seen]:
         ob = OBJ.pop(key)
@@ -250,7 +280,7 @@ def air_and_light(head):
         seen.inputs[0].default_value = (*sky["flat"], 1)
     link(path.outputs["Is Camera Ray"], mix.inputs[0]); link(light.outputs[0], mix.inputs[1]); link(seen.outputs[0], mix.inputs[2])
     link(mix.outputs[0], out.inputs[0])
-    s.view_settings.exposure = math.log2(max(.05, head.get("exposure", 1))) + .55
+    s.view_settings.exposure = math.log2(max(.05, head.get("exposure", 1))) + (.35 if "Neutral" in s.view_settings.view_transform else .55)
     c = head["cam"]
     s.camera.matrix_world = TURN @ matrix(c["m"])
     s.camera.data.angle_y, s.camera.data.clip_start = math.radians(c["fov"]), c["near"]
@@ -278,7 +308,7 @@ def setup(w, h, engine):
         s.eevee.taa_render_samples = 16
         if hasattr(s.eevee, "use_raytracing"):
             s.eevee.use_raytracing = True
-    for view, look in (("AgX", "AgX - Punchy"), ("Filmic", "High Contrast")):
+    for view, look in (("Khronos PBR Neutral", "None"), ("AgX", "AgX - Punchy"), ("Filmic", "High Contrast")):
         try:
             s.view_settings.view_transform = view
             s.view_settings.look = look
