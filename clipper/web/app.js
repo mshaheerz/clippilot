@@ -382,7 +382,7 @@ function bindPlayer() {
 /* ---------------------------------------------------------------- create */
 const STYLE_NAMES = { mix: "Mix", illustrated: "Illustrated", motion: "Motion text", whiteboard: "Whiteboard",
   auto: "Auto (AI picks)", lowpoly: "3D Low-Poly", glow: "Flat Glow", sketch: "Sketchbook",
-  map: "3D Map", pixel: "HD-2D Pixel", space: "Glossy Space", stick: "Stick Figures", vault: "Vault Game", director: "Director" };
+  map: "3D Map", pixel: "HD-2D Pixel", space: "Glossy Space", stick: "Stick Figures", vault: "Vault Game", director: "Director", story3d: "3D Story" };
 const STYLE_NOTES = { mix: "The AI picks per scene", illustrated: "Flat cartoon scenes: places, people, weather",
   motion: "Big bold words, emoji, counters, colour", whiteboard: "Line drawings drawn by a pencil",
   auto: "The AI picks the style kit that suits the topic", lowpoly: "3D island world, trees, water, a little character, slow camera",
@@ -392,8 +392,9 @@ const STYLE_NOTES = { mix: "The AI picks per scene", illustrated: "Flat cartoon 
   space: "Glossy rim-lit planets, glass orbs, warp jumps between scenes",
   stick: "A stick figure on a white page: points, shrugs, cheers, walks; wobbly hand-drawn lines",
   vault: "A 3D bank vault hides your topic's secret. The dial stops on three numbers the voice never says; viewers comment them",
+  story3d: "Any story acted out in one 3D world: people, animals and things that walk, fight, build and change, with a film camera",
   director: "Build a film: reusable illustrated sets, actors, props, camera shots and actions" };
-const KIT_KEYS = ["director", "auto", "lowpoly", "glow", "sketch", "map", "pixel", "space", "stick", "vault"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
+const KIT_KEYS = ["story3d", "director", "auto", "lowpoly", "glow", "sketch", "map", "pixel", "space", "stick", "vault"], CLASSIC_KEYS = ["mix", "illustrated", "motion", "whiteboard"];
 const KIT_TYPES = ["title", "focus", "list", "compare", "stat", "journey", "outro"];
 const KIT_TYPE_NAMES = { title: "Title / hook", focus: "Focus on a prop", list: "List", compare: "A vs B", stat: "Big number", journey: "Steps / path", outro: "Call to action" };
 /* Vault Game: these scenes are always there, in this order; only the reveals can be added, removed or left out */
@@ -411,10 +412,33 @@ function cForm() {
 }
 function cKeep() { try { localStorage.setItem(CF_KEY, JSON.stringify(S.cForm)); } catch (e) { /* private mode */ } }
 
+/* about how many AI tokens a look takes, and what they would cost (numbers from create/cost.py; an estimate, never a bill) */
+function tokensFor(style, lang, seconds) {
+  const C = (S.create || {}).costs, L = C && (C.looks[lang] || {})[style];
+  if (!L) return null;
+  const most = style === "vault" ? 60 : style === "director" ? 120 : 165, at = s => {
+    s = Math.min(s, most);
+    const read = L.read + C.check[0], write = L.write + C.check[1] + L.scene * s / C.scene_seconds + s * C.words_per_second[lang] * C.word_tokens[lang];
+    return { tokens: read + write, dollars: C.price ? (read * C.price.in + write * C.price.out) / 1e6 : null };
+  };
+  return seconds === "auto" ? [at(30), at(most)] : [at(Number(seconds)), at(Number(seconds))];
+}
+const kTokens = n => n < 9500 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n / 1000) + "k";
+const cents = d => d < .995 ? Math.max(1, Math.round(d * 100)) + "¢" : "$" + d.toFixed(2);
+const spanText = (e, show) => { const [a, b] = e.map(show); return a === b ? a : `${a} to ${b}`; };
+function costNote(f) {
+  const C = (S.create || {}).costs, e = tokensFor(f.style, f.lang, f.seconds);
+  if (!e) return "";
+  const t = `AI use for one video: about ${spanText(e, x => kTokens(x.tokens))} tokens`;
+  const money = C.price ? `, about ${spanText(e, x => cents(x.dollars))} at ${C.price.name} API prices` : "";
+  return t + money + (C.plan ? `. You use your ${C.plan} plan: nothing extra to pay, it counts toward the plan's limit.` : ".") + " An estimate; drawing the video uses no AI.";
+}
+
 /* what the chosen length means for the chosen look */
 function lengthNote(f) {
   const auto = f.seconds === "auto", s = auto ? 0 : Number(f.seconds);
   if (f.style === "vault") return auto ? "The AI picks 2 to 8 facts for the vault: about 25 to 60 seconds." : s > 60 ? "Vault Game holds 8 facts at most, about a minute." : "";
+  if (f.style === "story3d") return (auto ? "The story decides: from 20 seconds to 2:45." : s > 120 ? "About 2:45. A YouTube Short ends at 3 minutes." : "") + " Every frame is a 3D picture: drawing takes longer than the video itself.";
   if (f.style === "director") return auto ? "The story decides: from 20 seconds to 2 minutes." : s > 120 ? "Director films are 2 minutes at most." : "";
   const slow = f.style === "lowpoly" && (auto || s > 60) ? " Low-Poly draws slowly: 10 to 20 minutes for each minute of video." : "";
   return (auto ? "The story decides: a quick fact stays short, a big story gets up to 2:45." : s > 120 ? "About 2:45. A YouTube Short ends at 3 minutes." : "") + slow;
@@ -523,6 +547,18 @@ function renderCreate() {
   renderDirectorTools();
   seg($("#cLen"), [["auto", "Auto"], [30, "30 s"], [45, "45 s"], [60, "60 s"], [90, "90 s"], [120, "2 min"], [165, "Max"]], f.seconds === "auto" ? "auto" : Number(f.seconds), v => { f.seconds = v; re(); });
   $("#cLenNote").textContent = lengthNote(f);
+  $("#cRendererRow").hidden = f.style !== "story3d";
+  if (!C.blender) f.renderer = "built-in";
+  seg($("#cRenderer"), [["built-in", "Built in"], ["blender", "Blender"]], f.renderer || "built-in", v => {
+    if (v === "blender" && !C.blender) { toast("Blender is not on this computer. Install it from blender.org (free), then restart ClipPilot.", true); return; }
+    f.renderer = v; re();
+  });
+  $("#cRendererNote").textContent = f.renderer === "blender" ? "Softer light and shadows, but very slow: count on an hour or more for a video." : C.blender ? "" : "Blender is optional: install it free from blender.org to choose it here.";
+  $("#cCost").textContent = costNote(f);
+  for (const b of $$("#cKit .look-card, #cStyle .look-card")) { // the cards are built once: only the figure changes
+    const e = tokensFor(b.dataset.v === "classic" ? S.cClassic || "mix" : b.dataset.v, f.lang, f.seconds), t = $(".look-cost", b);
+    if (t) t.textContent = e ? `≈ ${kTokens((e[0].tokens + e[1].tokens) / 2)} tokens` : "";
+  }
   seg($("#cRate"), [["-10%", "Slower"], ["+0%", "Normal"], ["+10%", "Faster"]], f.rate, v => { f.rate = v; re(); });
   if (S.cStep === "idea") loadTrends();
   if (S.cStep === "script") renderScript(); // only when it is on screen: Director starts its stage there
@@ -568,7 +604,7 @@ function lookCards(el, options, value, onpick) {
     el.replaceChildren(...options.map(([key, label]) => {
       const img = h("img", { src: `/looks/${lookFile(key)}.jpg`, alt: "", draggable: "false" });
       img.onerror = () => { img.remove(); lookBroken(); };
-      const b = h("button", { type: "button", class: "look-card", role: "radio", "data-v": key, title: "" }, img, h("span", { class: "look-label", text: label }));
+      const b = h("button", { type: "button", class: "look-card", role: "radio", "data-v": key, title: "" }, img, h("span", { class: "look-label" }, label, h("small", { class: "look-cost" })));
       b.onpointerenter = e => { if (e.pointerType === "mouse") lookPlay(b, true); };
       b.onpointerleave = e => { if (e.pointerType === "mouse") lookStop(); };
       b.onfocus = () => { if (b.matches(":focus-visible")) lookPlay(b, true); };
@@ -653,6 +689,12 @@ async function playVoice(id, lang) {
   } catch (e) { if (playing === "…" + id) playing = ""; throw e; } finally { renderCreate(); }
 }
 
+/* 3D Story: what a scene shows, in a line */
+function storyLine(s) {
+  const plain = n => String(n).replace(/^x_/, "").replace(/_/g, " "), place = s.place && s.place.like || s.place || "", who = (s.actors || []).map(a => `${a.id}: ${[a.do || "stand", a.then].filter(Boolean).join(", then ")}${a.into ? " " + a.into : a.with ? " (" + plain(a.with) + ")" : ""}`);
+  return [place + (s.time ? ", " + s.time : ""), ...who, ...(s.things || []).map(o => plain(o.name))].filter(Boolean).join(" · ");
+}
+
 /* text boxes as tall as their text */
 function fit(e) { e.style.height = "auto"; e.style.height = e.scrollHeight + 2 + "px"; }
 function fitAll(box) { requestAnimationFrame(() => $$("textarea.grow", box).forEach(fit)); }
@@ -677,19 +719,19 @@ function renderScript() {
   const inp = (val, ph, on, cls = "") => { const e = h("input", { class: "input " + cls, placeholder: ph, "aria-label": ph, oninput: ev => { on(ev.target.value); dirty(); } }); e.value = val || ""; return e; };
   const area = (val, ph, on, rows = 1, cls = "") => { const e = h("textarea", { class: "input area grow " + cls, rows, placeholder: ph, "aria-label": ph, oninput: ev => { on(ev.target.value); fit(e); dirty(); } }); e.value = val || ""; return e; };
   const field = (label, e) => h("label", { class: "c-field" }, h("span", { class: "note", text: label }), e);
-  const kit = !!sc.kit, vault = sc.kit === "vault", last = sc.scenes.length - 1;
+  const kit = !!sc.kit, vault = sc.kit === "vault", story = sc.kit === "story3d", last = sc.scenes.length - 1;
   const swap = (i, j) => { [sc.scenes[i], sc.scenes[j]] = [sc.scenes[j], sc.scenes[i]]; dirty(); renderScript(); };
   const tool = (text, label, off, on) => h("button", { class: "btn icon", text, "aria-label": label, title: label, disabled: off, onclick: on });
   const scenes = sc.scenes.map((s, i) => {
-    const st = vault ? h("div", { class: "note", text: VAULT_TYPE_NAMES[s.type] || VAULT_TYPE_NAMES.reveal }) : kit
+    const st = story ? h("div", { class: "note", text: storyLine(s) }) : vault ? h("div", { class: "note", text: VAULT_TYPE_NAMES[s.type] || VAULT_TYPE_NAMES.reveal }) : kit
       ? h("select", { class: "input", "aria-label": `Scene ${i + 1} type`, onchange: e => { s.type = e.target.value; dirty(); } },
         ...KIT_TYPES.map(k => h("option", { value: k, text: KIT_TYPE_NAMES[k] })))
       : h("select", { class: "input", "aria-label": `Scene ${i + 1} look`, onchange: e => { s.style = e.target.value; dirty(); } },
         ...["illustrated", "motion", "whiteboard"].map(k => h("option", { value: k, text: STYLE_NAMES[k] })));
-    if (!vault) st.value = kit ? (s.type || "focus") : (s.style || "illustrated");
+    if (!vault && !story) st.value = kit ? (s.type || "focus") : (s.style || "illustrated");
     return h("article", { class: "scene" },
       h("div", { class: "n", text: i + 1 }),
-      vault && s.type === "stop" ? h("div", { class: "cap note", text: "No title on this scene" }) : inp(s.caption, "On-screen title", v => s.caption = v, "cap"),
+      vault && s.type === "stop" ? h("div", { class: "cap note", text: "No title on this scene" }) : inp(s.caption, story ? "On-screen title (optional)" : "On-screen title", v => s.caption = v, "cap"),
       h("div", { class: "tools" }, st,
         vault ? null : tool("↑", `Move scene ${i + 1} up`, !i, () => swap(i, i - 1)),
         vault ? null : tool("↓", `Move scene ${i + 1} down`, i === last, () => swap(i, i + 1)),
@@ -700,14 +742,15 @@ function renderScript() {
     sc.trend ? h("div", { class: "trend-pick", text: `Trending: ${sc.trend}${sc.trend_why ? " | " + sc.trend_why : ""}` }) : null,
     h("div", { class: "row-between c-count" }, h("h2", { text: `${sc.scenes.length} scenes` }), h("span", { class: "note", text: "Click any text to change it. Words between *stars* are highlighted." })),
     h("div", { class: "scenes" }, ...scenes),
-    h("button", { class: "btn c-add", text: "+ Add scene", onclick: () => { if (vault) sc.scenes.splice(Math.max(0, sc.scenes.findIndex(s => s.type === "cta")), 0, { type: "reveal", caption: "", narration: "", prop: "" }); else sc.scenes.push(kit ? { type: "focus", caption: "", narration: "", prop: "star" } : { style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } })].filter(Boolean));
+    h("button", { class: "btn c-add", text: "+ Add scene", onclick: () => { if (vault) sc.scenes.splice(Math.max(0, sc.scenes.findIndex(s => s.type === "cta")), 0, { type: "reveal", caption: "", narration: "", prop: "" }); else sc.scenes.push(story ? { ...JSON.parse(JSON.stringify(sc.scenes[last] || {})), caption: "", sub: "", narration: "", cue: "" } : kit ? { type: "focus", caption: "", narration: "", prop: "star" } : { style: "motion", caption: "", narration: "", motion: {} }); dirty(); renderScript(); } })].filter(Boolean));
   meta.replaceChildren(...[
     vault ? field("Secret numbers: three different digits, not 6 and 9 together", inp((sc.code || []).join(" "), "4 0 7", v => sc.code = (v.match(/\d/g) || []).map(Number))) : null,
     field("Title", area(sc.title, "Title", v => sc.title = v.replace(/\n/g, " "))),
     field("Description", area(sc.description, "Description", v => sc.description = v, 2)),
     field("Hashtags", inp((sc.hashtags || []).join(" "), "space separated", v => sc.hashtags = v.split(/[\s,#]+/).filter(Boolean))),
     field("Footer text (optional)", inp(sc.brand, "e.g. your channel name", v => sc.brand = v)),
-    kit ? h("div", { class: "note", text: `Palette ${sc.palette || "default"}${sc.kit_why ? " · " + sc.kit_why.replace(/\.$/, "") : ""}. Props, list items and numbers: Edit as JSON.` }) : null].filter(Boolean));
+    story ? h("div", { class: "note", text: "Characters: " + (Object.entries(sc.cast || {}).map(([k, c]) => k === c.kind ? k : `${k} (${c.kind})`).join(", ") || "none") + ". Who does what, places and things: Edit as JSON." }) : null,
+    kit && !story ? h("div", { class: "note", text: `Palette ${sc.palette || "default"}${sc.kit_why ? " · " + sc.kit_why.replace(/\.$/, "") : ""}. Props, list items and numbers: Edit as JSON.` }) : null].filter(Boolean));
   fitAll(box); fitAll(meta);
 }
 

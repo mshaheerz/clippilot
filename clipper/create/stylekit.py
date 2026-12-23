@@ -52,7 +52,7 @@ KITS = {
 }
 TYPES = ("title", "focus", "list", "compare", "stat", "journey", "outro")
 CAMERAS = ("orbit", "dolly", "pan", "rise", "static")
-FORMATS = ("vault", "director")  # own script schemas; never picked by Auto
+FORMATS = ("vault", "director", "story3d")  # own script schemas; never picked by Auto
 CHOICES = ("auto",) + tuple(KITS) + FORMATS
 GL_KITS = ("lowpoly", "map")  # three.js pages: need WebGL (software SwiftShader without a GPU)
 
@@ -177,8 +177,17 @@ def clean_drawing(raw):
         ys += got[2]
     if not parts or not xs or not ys or max(max(xs) - min(xs), max(ys) - min(ys)) < 40 or not any("f" in p for p in parts):
         return None  # nothing usable, a speck, or bare lines
+    out = {"parts": parts}
+    solids = clean_solids(raw.get("solids"))
+    if len(solids) >= 3:  # fewer is no model: Low-Poly then shows the flat drawing as a token
+        out["solids"] = solids
+    return out
+
+
+def clean_solids(raw):
+    """A list of simple 3D shapes with nothing but checked numbers and colours."""
     solids = []
-    for s in (raw.get("solids") if isinstance(raw.get("solids"), list) else [])[:40]:
+    for s in (raw if isinstance(raw, list) else [])[:40]:
         try:
             col = str(s.get("color") or "a")
             solids.append({"shape": s["shape"] if s.get("shape") in SHAPES else "box",
@@ -187,10 +196,7 @@ def clean_drawing(raw):
                            "color": col if (len(col) == 1 and col in FILLS) or re.fullmatch(r"#[0-9a-fA-F]{6}", col) else "a"})
         except (ValueError, TypeError, AttributeError, KeyError):
             continue
-    out = {"parts": parts}
-    if len(solids) >= 3:  # fewer is no model: Low-Poly then shows the flat drawing as a token
-        out["solids"] = solids
-    return out
+    return solids
 
 
 def clean_custom(raw):
@@ -497,8 +503,8 @@ def is_kit_script(s):
 def tidy(s):
     """clean() for whatever this script is: a style kit's scenes or a format of its own."""
     if s.get("kit") in FORMATS:
-        from . import director, vault
-        return (director if s.get("kit") == "director" else vault).clean(s)
+        from . import director, story3d, vault
+        return {"director": director, "vault": vault, "story3d": story3d}[s["kit"]].clean(s)
     return clean(s, s.get("kit"))
 
 

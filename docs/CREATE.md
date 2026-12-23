@@ -57,6 +57,14 @@ event its own scene. A quick fact stays around 20-35 seconds, a list or explaine
 - Over one minute, YouTube blocks a Short that has a copyright claim. Create's own voice, pictures and
   sounds are fine; be careful when you add music in the editor.
 
+## What the AI costs
+
+Every look card shows about how many **AI tokens** one video takes, and the right column adds what they would cost. With an agent app
+(Claude Code, Codex ...) you pay nothing extra: the tokens count toward your plan's limit. The dollar figure is what the same tokens
+cost with an API key. It is an estimate for the chosen language and length: the script, new pictures or 3D things, and the look at three
+finished frames. An agent app also sends its own start-up text and may think longer, which is not counted. Malayalam takes several
+times more tokens for the words than English. Drawing the video and the free Edge voice use no AI.
+
 ## Trending → Create
 
 **Let the AI pick a trend and make the video** (under the topic box) makes a video about something people are searching for right now, in
@@ -148,6 +156,23 @@ library picture is used. Turn it off with `create_custom_props: false` in `confi
 After a kit video is drawn, 3 stills (start, middle, end) and a 6-frame contact sheet are saved in
 `output/stills/`; when `llm_model` is the Claude Code CLI, Claude looks at the stills and the result is
 kept in the video's `.json` (`create.quality`; turn off with `create_ai_check: false`).
+
+### 3D Story (any story, acted out)
+
+**3D Story** films your story in one 3D world built by code: characters who walk, talk, fight, build things or turn into something
+else, places they travel through, and a film camera that cuts and moves. It fits any topic: history, a folk tale, science, a day in a life.
+
+- The AI picks a **cast** (59 animals and creatures, 36 kinds of people, each in your colours), a **place** for every scene (30 outdoors,
+  15 rooms, or the Earth from space, zooming in on the real spot), time of day, weather, and what everyone does at which word.
+- About 170 things are ready made. When the story needs another one ("snake boat", "clay oven"), the AI builds it from simple shapes,
+  up to 6 in a video. Turn that off with `create_custom_props: false`.
+- One character can turn into another before your eyes (fish to frog, monkey to man), and the hero can travel on to the next place without a cut.
+- In the script each scene shows a line with who does what. Edit the words there; change characters, places and actions under **Edit as JSON**.
+- Drawing needs the graphics chip and up to 3 browsers at once, and takes several times as long as the video lasts.
+
+**Blender (optional).** With [Blender](https://www.blender.org/download/) 4.2 or newer on the computer (free), **Drawn by** offers it for this
+look: the same film with softer light and shadows, but very slow. ClipPilot finds a normal installation by itself; for another
+place set `blender_path` in `config.yaml`. If Blender fails, the built-in renderer makes the video.
 
 ### Vault Game (a video people play)
 

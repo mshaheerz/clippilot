@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .. import tagging
 from ..common import DATA, OUT, WORK, load_config, log, progress
-from . import director, director_quality, moves, render, script, stylekit, trends, vault, voice
+from . import blender, director, director_quality, moves, render, script, story3d, stylekit, trends, vault, voice
 
 CREATE = DATA / "create"
 DRAFT = CREATE / "draft.json"
@@ -54,6 +54,8 @@ def make_script(cfg, job):
         s = director.write(cfg, job)
     elif job.get("style") == "vault":
         s = vault.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("seconds"), job.get("notes", ""), trends=trend_text)
+    elif job.get("style") == "story3d":
+        s = story3d.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("seconds"), job.get("notes", ""), trends=trend_text)
     elif job.get("style") in stylekit.CHOICES:  # a style kit (or "auto": the AI picks the kit)
         s = stylekit.write(cfg, job.get("topic"), job.get("lang", "en"), job.get("style"),
                            job.get("seconds"), job.get("notes", ""), trends=trend_text)
@@ -148,6 +150,8 @@ def build(cfg, s, job, wd: Path):
             spec["custom_props"] = s["custom_props"]
     if s.get("kit") not in stylekit.FORMATS:  # the formats plan their own camera
         moves.plan(spec)
+    if s.get("kit") == "story3d":
+        story3d.plan(spec, s)
     if s.get("kit") == "director":
         spec["world"] = s["world"]
         spec = director.attach_images(spec)
@@ -157,6 +161,26 @@ def build(cfg, s, job, wd: Path):
         vault.prepare(spec, s)
         audio = vaultsound.mix(spec, audio, wd / "vault_mix.m4a")
     return spec, audio
+
+
+def _blender(cfg, spec, audio, out, wd, tick, engine, args, fps, job):
+    """3D Story drawn by Blender -> seconds it took; 0 when that did not work (the built-in renderer then does it)."""
+    exe = blender.find(str(cfg.get("blender_path") or ""))
+    why = "Blender was not found on this computer"
+    if exe and (blender.version(exe) or (0, 0)) < (4, 2):
+        exe, why = None, "Blender 4.2 or newer is needed"
+    if exe:
+        times = [i / fps for i in range(max(1, math.ceil(spec["duration"] * fps)))]
+        try:
+            progress("drawing the frames with Blender", "starting Blender", 0, actor="Blender")
+            return render.render(spec, audio, out, tick, fps=fps,
+                                 source=blender.frames(spec, times, wd / "blender", exe, engine, args))
+        except (RuntimeError, OSError) as e:
+            why = str(e)
+    log.warning("Blender could not draw the video: %s", why[-400:])
+    job["render_note"] = "Blender could not draw it, the built-in renderer did."
+    progress("drawing the frames", "Blender did not work, using the built-in renderer: " + why[:120], 0, actor="Renderer")
+    return 0
 
 
 def render_video(cfg, s, job):
@@ -194,16 +218,20 @@ def render_video(cfg, s, job):
             took, reused = director.render_film(spec, audio, out, wd, tick)
         elif kit:
             engine, args, fps = stylekit.render_args(kit)
-            took = render.render(spec, audio, out, tick, engine=engine, args=args, fps=fps)
+            took = 0
+            if kit == "story3d" and job.get("renderer") == "blender":
+                took = _blender(cfg, spec, audio, out, wd, tick, engine, args, fps, job)
+            if not took:
+                took = render.render(spec, audio, out, tick, engine=engine, args=args, fps=fps,
+                                     crew=render.workers() if kit == "story3d" else 1)
         else:
             took = render.render(spec, audio, out, tick)
         log.info("created video ready: %s (%.0f s video, rendered in %.0f s)", out, spec["duration"], took)
         gate = None
         if kit:  # quality gate: 3 stills + contact sheet, and an AI look when it can see images
             try:
-                game = kit == "vault"
-                checker = director if kit == "director" else vault if game else stylekit
-                gate = stylekit.stills(out, OUT / "stills", times=checker.check_times(spec) if game or kit == "director" else None)
+                checker = {"director": director, "vault": vault, "story3d": story3d}.get(kit, stylekit)
+                gate = stylekit.stills(out, OUT / "stills", times=checker.check_times(spec) if kit in stylekit.FORMATS else None)
                 gate["check"] = stylekit.check(cfg, gate["stills"], checker.expected(spec))
                 if kit == "director" and job.get("auto_repair", True) and gate["check"] and not gate["check"]["ok"]:
                     progress("repairing the film layout", "one bounded camera/placement proposal", actor="Director")
@@ -261,6 +289,7 @@ def render_video(cfg, s, job):
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     progress("video ready", f"{s['title']} | {out.name} | drawn in {int(took)} s"
              + (f" | the answer is {meta['create']['answer']}" if s.get("code") else "")
+             + (f" | {job['render_note']}" if job.get("render_note") else "")
              + (f" | {job['voice_note']}" if job.get("voice_note") else ""), 100, actor="Renderer")
     return meta
 
@@ -283,6 +312,8 @@ def run_job(job_file, no_upload=False):
         raw = job.get("script") or load_draft().get("script") or {}
         if raw.get("kit") == "director":
             s = director.clean(raw)
+        elif raw.get("kit") == "story3d":
+            s = story3d.clean(story3d.build_missing(cfg, raw))
         elif stylekit.is_kit_script(raw):  # a prop name typed in "Edit as JSON" may need drawing too
             s = stylekit.tidy(stylekit.draw_missing(cfg, raw, raw["kit"]))
         else:

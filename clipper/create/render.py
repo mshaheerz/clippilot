@@ -1,7 +1,10 @@
 """Draw the Short frame by frame in headless Chrome (engine/index.html) and encode it with ffmpeg."""
 import base64
 import math
+import os
+import queue
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -62,10 +65,66 @@ def frames(spec, times, out_dir: Path, engine=None, args=None):
     return paths
 
 
-def render(spec, audio: Path, out: Path, on_progress=None, engine=None, args=None, fps=FPS):
-    """spec (scenes with start/end and word times) + narration audio -> out (1080x1920 mp4).
-    fps below 30: frames are drawn at fps and ffmpeg repeats them to make a 30 fps file."""
+def workers():
+    """How many Chromes draw a 3D film side by side: a page is a pure function of time, so batches can be shared out."""
+    return max(1, min(3, (os.cpu_count() or 2) // 2))
+
+
+def _draw(page, first, n, fps):
+    return [base64.b64decode(d.split(",", 1)[1]) for d in
+            page.evaluate("([a, n, dt]) => renderFrames(a, n, dt, .92)", [first / fps, n, 1 / fps])]
+
+
+def _batches(spec, total, fps, engine, args, n):
+    """The frames as JPEG bytes in order, a batch at a time, drawn by n browsers (each in its own thread)."""
     from playwright.sync_api import sync_playwright
+    starts = range(0, total, BATCH)
+    if n < 2 or len(starts) < 2 * n:
+        with sync_playwright() as p:
+            b, page = open_engine(p, spec, engine, args)
+            for a in starts:
+                yield _draw(page, a, min(BATCH, total - a), fps)
+            b.close()
+        return
+    stop, lanes = threading.Event(), [queue.Queue(maxsize=2) for _ in range(n)]  # lane i draws batch i, i+n, i+2n ...
+
+    def put(lane, item):
+        while not stop.is_set():
+            try:
+                return lane.put(item, timeout=.5)
+            except queue.Full:
+                continue
+
+    def work(i):
+        try:
+            with sync_playwright() as p:
+                b, page = open_engine(p, spec, engine, args)
+                for a in starts[i::n]:
+                    if stop.is_set():
+                        break
+                    put(lanes[i], _draw(page, a, min(BATCH, total - a), fps))
+                b.close()
+        except Exception as e:  # noqa: BLE001  (handed to the caller below)
+            put(lanes[i], e)
+    crew = [threading.Thread(target=work, args=(i,), daemon=True) for i in range(n)]
+    for w in crew:
+        w.start()
+    try:
+        for k in range(len(starts)):
+            got = lanes[k % n].get()
+            if isinstance(got, Exception):
+                raise got
+            yield got
+    finally:
+        stop.set()
+        for w in crew:
+            w.join(timeout=60)
+
+
+def render(spec, audio: Path, out: Path, on_progress=None, engine=None, args=None, fps=FPS, crew=1, source=None):
+    """spec (scenes with start/end and word times) + narration audio -> out (1080x1920 mp4).
+    fps below 30: frames are drawn at fps and ffmpeg repeats them to make a 30 fps file. crew: browsers side by side.
+    source: another maker of the frames (JPEG bytes, one by one), see blender.py."""
     total = max(1, math.ceil(spec["duration"] * fps))
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "mjpeg",
            "-i", "-", "-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast",
@@ -74,17 +133,13 @@ def render(spec, audio: Path, out: Path, on_progress=None, engine=None, args=Non
     ff = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     t0 = time.time()
     try:
-        with sync_playwright() as p:
-            b, page = open_engine(p, spec, engine, args)
-            done = 0
-            while done < total:
-                n = min(BATCH, total - done)
-                for d in page.evaluate("([a, n, dt]) => renderFrames(a, n, dt, .92)", [done / fps, n, 1 / fps]):
-                    ff.stdin.write(base64.b64decode(d.split(",", 1)[1]))
-                done += n
-                if on_progress and (done % (BATCH * 4) == 0 or done == total):
-                    on_progress(done, total, time.time() - t0)
-            b.close()
+        done = 0
+        for batch in (([f] for f in source) if source else _batches(spec, total, fps, engine, args, crew)):
+            for jpg in batch:
+                ff.stdin.write(jpg)
+            done += len(batch)
+            if on_progress and (done % (BATCH * 4) == 0 or done == total or source):
+                on_progress(done, total, time.time() - t0)
         ff.stdin.close()
         err = ff.stderr.read().decode("utf-8", "replace")
         if ff.wait() != 0:

@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent  # the ClipPilot folder
 sys.path.insert(0, str(ROOT))
 from clipper import panel_core as core, runlock, linkqueue  # noqa: E402  (stdlib + yaml only)
 from clipper.create import trends as ctrends, voice as cvoice  # noqa: E402  (stdlib only)
-from clipper.create import assets as cart, director as cdirector, length as clength, stylekit as cstylekit  # noqa: E402
+from clipper.create import assets as cart, blender as cblender, cost as ccost, director as cdirector, length as clength, stylekit as cstylekit  # noqa: E402
 from clipper.create import director_quality as cquality  # noqa: E402
 from clipper import tagging, cuts as ccuts  # noqa: E402  (cuts: read-only look-ups, stdlib only)
 from clipper.editor import api as editor_api  # noqa: E402  (Editing page; stdlib only)
@@ -795,7 +795,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_file(f, "text/html; charset=utf-8" if f.suffix == ".html" else "text/javascript; charset=utf-8")
             if path == "/api/create/director/world":
                 return self.send_json({"world": cdirector.load_world((q.get("id") or [""])[0])})
-            m = re.fullmatch(r"/looks/([a-z]+)\.(mp4|jpg)", path)
+            m = re.fullmatch(r"/looks/([a-z0-9]+)\.(mp4|jpg)", path)
             if m:  # Create page: the still on a Look card and the loop it plays
                 f = WEB / "looks" / f"{m.group(1)}.{m.group(2)}"
                 return self.send_file(f, "video/mp4" if m.group(2) == "mp4" else "image/jpeg", cache=True) if f.is_file() else self.fail("No preview", 404)
@@ -990,7 +990,7 @@ def voice_info():
 def create_payload(local=True):
     return {"draft": read_json(CREATE_DRAFT), **voice_info(), "local": local, "styles": CREATE_STYLES,
             "llm": str(core.load_config().get("llm_model") or ""),
-            "image_providers": cart.provider_info(), "worlds": cdirector.list_worlds()}
+            "costs": ccost.info(core.load_config()), "blender": cblender.info(core.load_config())["found"], "image_providers": cart.provider_info(), "worlds": cdirector.list_worlds()}
 
 
 def _create_job(b):
@@ -1003,7 +1003,8 @@ def _create_job(b):
             "voice": b.get("voice") if b.get("voice") in voices else voices[0],
             "rate": rate if cvoice.RATE_OK.match(rate) else "+0%", "notes": str(b.get("notes") or "").strip()[:500],
             "image_provider": b.get("image_provider") if b.get("image_provider") in ("codex", "antigravity") else "manual",
-            "director_mode": "3d" if b.get("director_mode") == "3d" else "2d", "auto_repair": b.get("auto_repair") is not False}
+            "director_mode": "3d" if b.get("director_mode") == "3d" else "2d", "auto_repair": b.get("auto_repair") is not False,
+            "renderer": "blender" if b.get("renderer") == "blender" else "built-in"}
 
 
 def _check_script(sc):
