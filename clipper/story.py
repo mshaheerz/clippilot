@@ -13,6 +13,8 @@ from pathlib import Path
 from .common import log, progress
 
 HARD_MAX = 178.0     # never over YouTube's 3 minutes, whatever the settings or the snapping do
+ENDING_GAP = 10.0    # seconds of speech after the last part that the AI must explain
+TAIL = 30.0          # seconds of the ending added when the AI keeps leaving it out
 MIN_PART = 2.5       # seconds; shorter pieces are flashes nobody can follow
 JOIN_GAP = 1.0       # parts closer than this become one part
 SNAP_BEFORE, SNAP_AFTER = 1.0, 0.5   # how far a cut may move to land in a quiet spot
@@ -57,9 +59,11 @@ Rules for the parts:
   or outcome). Never stop before the outcome. Leave out greetings, "subscribe", previews and closing talk
 - every part must follow from the one before it: if a later part needs a fact, keep the sentence that gives it
 - cut repetition, side talk and slow description first; prefer 6-14 parts of 6-25 seconds to many tiny ones
-- "need": 3 = the story breaks without it, 2 = helps, 1 = nice to have
+- the last scenes matter most: read the end of the transcript first and keep them, even if earlier scenes must go
+- "need": 3 = the story breaks without it (at most half of the parts), 2 = helps, 1 = nice to have
 - "what": what happens in it, max 10 words, in English
 Also write:
+- "outro_only": true if everything after your last part is only goodbye, "subscribe" or credits, else false
 - "hook": 3-7 word on-screen headline that teases the story without giving away the ending, no emojis
 - "title": Shorts title under 70 characters that makes people curious, no lies; search words in the first 40 characters
 - "description": 1-2 sentences in our own words; its first line repeats the main search words
@@ -71,7 +75,7 @@ Also write:
 - "reason": max 12 words, in English
 
 {lang_rule}
-Answer ONLY with JSON: {{"parts":[{{"start":0.0,"end":14.2,"need":3,"what":"..."}}],"hook":"...","title":"...","description":"...","hashtags":["..."],"tags":["..."],"category":"...","hook_strength":8,"virality":8,"reason":"..."}}
+Answer ONLY with JSON: {{"parts":[{{"start":0.0,"end":14.2,"need":3,"what":"..."}}],"outro_only":true,"hook":"...","title":"...","description":"...","hashtags":["..."],"tags":["..."],"category":"...","hook_strength":8,"virality":8,"reason":"..."}}
 
 TRANSCRIPT ([seconds] text):
 {transcript}
@@ -137,8 +141,20 @@ def problem(parts, speech_end, most):
     return None
 
 
+def left_out(parts, words):
+    """The words spoken after the last part, when there are enough of them to hold an ending."""
+    rest = [w for w in words or [] if w["start"] >= parts[-1]["end"]]
+    return rest if sum(w["end"] - w["start"] for w in rest) > ENDING_GAP else []
+
+
+def with_tail(parts, speech_end, most):
+    """The parts plus the last seconds of the story, inside the limit (or None)."""
+    a = max(parts[-1]["end"], speech_end - TAIL)
+    return fit(join(parts + [{"start": a, "end": speech_end, "need": 3, "what": "the last scene"}]), most)
+
+
 def plan(cfg, video, words, lang, lang_rule):
-    """One clip dict that tells the whole story, or None when the AI can't fit it (asked twice)."""
+    """One clip dict that tells the whole story, or None when the AI can't fit it (asked up to 3 times)."""
     from . import ai, media
     from .tagging import CATEGORY_HINT
     dur, most = float(video["duration"]), limit(cfg)
@@ -154,8 +170,8 @@ def plan(cfg, video, words, lang, lang_rule):
     prompt = PROMPT.format(title=video["title"], channel=video["channel"], dur=dur, task=task,
                            categories=CATEGORY_HINT, lang_rule=lang_rule,
                            transcript=media.transcript_lines(words or [], every=4.0)[:120_000])
-    ask, parts, data = prompt, None, {}
-    for _ in range(2):
+    ask, parts, data, last = prompt, None, {}, None
+    for _ in range(3):
         try:
             data = ai.parse_json(ai.chat(cfg["llm_model"], ask))
         except json.JSONDecodeError:
@@ -166,12 +182,28 @@ def plan(cfg, video, words, lang, lang_rule):
         got = clean(data.get("parts"), dur)
         bad = problem(got, speech_end, most)
         if not bad:
-            parts = fit(got, most)
-            break
+            rest = left_out(got, words)
+            # an outro is believed at once near the end, further away only when it is said a second time
+            near = speech_end - got[-1]["end"] <= 0.06 * speech_end
+            if not rest or (data.get("outro_only") is True and (near or last)):
+                parts = fit(got, most)
+                break
+            last = got
+            bad = ("the video goes on after your last part with the text below. If any of it belongs to the story, "
+                   "your parts must include it up to the real last scene (leave out earlier scenes to make room); "
+                   "only if all of it is goodbye / subscribe / credits, keep your parts and set \"outro_only\": true.\n"
+                   + media.transcript_lines(rest, every=4.0)[:20_000] + "\n")
+            log.info("story cut: %.0f s of the video come after the last part, asking again", speech_end - got[-1]["end"])
+            progress("checking that the ending is in", f"the last part stops at {ai._hms(got[-1]['end'])}", actor=who)
+            ask = prompt + "\n\nYOUR PREVIOUS ANSWER: " + bad + "Answer again with the same JSON format.\n"
+            continue
         log.info("story cut refused: %s", bad)
         progress("the scenes didn't tell the whole story: asking again", bad, actor=who)
         ask = prompt + (f"\n\nYOUR PREVIOUS ANSWER did not work: {bad}. Answer again with the same JSON format, "
                         "with the beginning, the turning points and the ending, inside the limit.\n")
+    if not parts and last:  # it never took the ending in: add the last scene ourselves
+        parts = with_tail(last, speech_end, most)
+        log.info("story cut: %s", "added the last scene" if parts else "no room for the last scene")
     if not parts:
         return None
 

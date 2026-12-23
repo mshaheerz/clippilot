@@ -20,8 +20,8 @@ def first(is_story=True):
     return json.dumps({"source": {"content_quality": 8, "is_story": is_story}, "clips": [MOMENT]})
 
 
-def cut(*parts):
-    return json.dumps({"parts": [{"start": a, "end": b, "need": n, "what": "x"} for a, b, n in parts],
+def cut(*parts, **kw):
+    return json.dumps({**kw, "parts": [{"start": a, "end": b, "need": n, "what": "x"} for a, b, n in parts],
                        "hook": "h", "title": "The whole story", "description": "d", "virality": 8})
 
 
@@ -58,11 +58,22 @@ class TestPlan(unittest.TestCase):
         clips, ch = self.pick([first(), no_end, GOOD])
         self.assertIn("the ending is missing", ch.call_args[0][1])
         self.assertEqual(clips[0]["end"], 550)
-        clips, _ = self.pick([first(), no_end, "not json {,}"])
+        clips, _ = self.pick([first(), no_end, "not json {,}", no_end])
         self.assertEqual([c["title"] for c in clips], ["moment"])
 
+    def test_scenes_after_the_last_part_must_be_explained(self):
+        early = [(0, 40, 3), (120, 150, 2), (430, 475, 3)]   # 475 of 560 s: the outcome comes after it
+        clips, ch = self.pick([first(), cut(*early), GOOD])
+        self.assertIn("[475.0]", ch.call_args[0][1])          # shown what it left out
+        self.assertEqual(clips[0]["end"], 550)
+        clips, ch = self.pick([first(), cut(*early, outro_only=True), cut(*early, outro_only=True)])
+        self.assertEqual((ch.call_count, clips[0]["end"]), (3, 475))   # said twice: really an outro
+        clips, _ = self.pick([first()] + [cut(*early)] * 3)
+        self.assertEqual(clips[0]["parts"][-1], [529.8, 559.8])        # the last scene is added
+
     def test_too_long_drops_the_least_needed_middle(self):
-        clips, _ = self.pick([first(), cut((0, 50, 1), (100, 130, 1), (200, 260, 3), (300, 340, 2), (500, 550, 1))])
+        clips, _ = self.pick([first(), cut((0, 50, 1), (100, 130, 1), (200, 260, 3), (300, 340, 2), (500, 550, 1),
+                                          outro_only=True)])
         self.assertEqual(clips[0]["parts"], [[0, 50], [200, 260], [500, 550]])
 
     def test_story_that_fits_is_used_whole(self):
